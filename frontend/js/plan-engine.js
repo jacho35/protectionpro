@@ -386,6 +386,7 @@ const PlanEngine = {
 
     // z-order: rooms (zones, underneath) → trenches → crossings → routes → …
     for (const rm of (pm.rooms || [])) this._drawRoom(ctx, rm, sel.has(rm.id));
+    for (const fz of (pm.fireZones || [])) this._drawFireZone(ctx, fz, sel.has(fz.id));
     if (typeof WifiWS !== 'undefined' && PlanMarkup.context === 'wifi') WifiWS.draw(ctx, z);   // the WiFi tab's signal heatmap, under the devices
     if (typeof CctvWS !== 'undefined' && PlanMarkup.context === 'cctv') CctvWS.draw(ctx, z);   // the CCTV tab's DORI coverage, under the devices
     if (typeof PlanSolar !== 'undefined') PlanSolar.draw(ctx, z);   // solar roofs (settings.solar.roofs)
@@ -551,6 +552,28 @@ const PlanEngine = {
       if (r.points.length >= 3 && this._pointInPoly(pt, r.points)) return r;
     }
     return null;
+  },
+
+  // Fire zones sit over the rooms: only their outline is clickable, so a room under one stays pickable.
+  findFireZonesAt(pt) {
+    const tol = 8 / this.view.zoom, out = [];
+    for (const z of (AppState.planMarkup.fireZones || [])) if ((z.points || []).length >= 3 && this._nearPolyline(pt, z.points, true, tol)) out.push(z);
+    return out;
+  },
+
+  _drawFireZone(ctx, z, selected) {
+    if (!z.points || z.points.length < 3) return;
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(z.points[0].x, z.points[0].y);
+    for (let i = 1; i < z.points.length; i++) ctx.lineTo(z.points[i].x, z.points[i].y);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(124,58,237,0.06)'; ctx.fill();
+    ctx.strokeStyle = selected ? '#2563eb' : '#7c3aed'; ctx.lineWidth = (selected ? 2.4 : 1.6) / this.view.zoom;
+    ctx.setLineDash([10 / this.view.zoom, 5 / this.view.zoom]); ctx.stroke(); ctx.setLineDash([]);
+    const c = this._polyCentroid(z.points), f = this.factor();
+    ctx.font = `${12 / this.view.zoom}px system-ui, sans-serif`; ctx.fillStyle = '#7c3aed'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText((z.name || 'Fire zone') + (f ? `  ${(this._polyArea(z.points) * f * f).toFixed(0)} m²` : ''), c.x, c.y);
+    ctx.restore();
   },
 
   _nearPolyline(pt, pts, closed, tol) {
@@ -904,6 +927,7 @@ const PlanEngine = {
     // Markup, same z-order as the screen (no selection/tool overlay)
     this._lq = null;   // sheets draw every label (the screen's declutter queue is not used)
     for (const rm of (pm.rooms || [])) this._drawRoom(ctx, rm, false);
+    for (const fz of (pm.fireZones || [])) this._drawFireZone(ctx, fz, false);
     if (typeof WifiWS !== 'undefined' && WifiWS.exportHeat()) WifiWS.draw(ctx, scale);   // Heatmap on sheet / PNG exports (WiFi tab setting)
     if (typeof CctvWS !== 'undefined' && CctvWS.exportHeat()) CctvWS.draw(ctx, scale);   // CCTV coverage on sheet / PNG exports (CCTV tab setting)
     for (const t of pm.trenches) this._drawTrench(ctx, t, false);

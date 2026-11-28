@@ -58,7 +58,7 @@ const PLAN_DXF_LAYERS = {
     bd_socket: ['EL_SOCKET', ['POWER']], bd_isolator: ['EL_ISOLATOR', ['POWER']], bd_fcu: ['EL_SMALL_POWER', ['POWER']],
     bd_switch: ['EL_SWITCH', ['POWER']], bd_outlet: ['EL_OUTLET', ['POWER']],
     bd_smoke: ['EL_FIRE', ['FIRE']], bd_heat: ['EL_FIRE', ['FIRE']], bd_firecombo: ['EL_FIRE', ['FIRE']], bd_firedetector: ['EL_FIRE', ['FIRE']],
-    bd_call: ['EL_FIRE', ['FIRE']], bd_strobe: ['EL_FIRE', ['FIRE']], bd_sounder: ['EL_FIRE', ['FIRE']], bd_soundersstrobe: ['EL_FIRE', ['FIRE']],
+    bd_call: ['EL_FIRE', ['FIRE']], bd_exit: ['EL_FIRE', ['FIRE']], bd_strobe: ['EL_FIRE', ['FIRE']], bd_sounder: ['EL_FIRE', ['FIRE']], bd_soundersstrobe: ['EL_FIRE', ['FIRE']],
     bd_cctv: ['EL_CCTV', ['ELV']], bd_nvr: ['EL_CCTV', ['ELV']], bd_datapoint: ['EL_DATA', ['ELV']], bd_wap: ['EL_DATA', ['ELV']],
     bd_sensor: ['EL_CONTROL', ['ELV']], bd_dali: ['EL_CONTROL', ['ELV']],
     bd_groundbar: ['EL_EARTH', ['POWER']], bd_groundpoint: ['EL_EARTH', ['POWER']],
@@ -265,6 +265,7 @@ const PLAN_DEFS = {
     bd_firecombo: { name: 'Smoke/Heat Combo Detector', domain: 'building', group: 'ELV & Fire', color: '#c2410c', scale: 1, symbol: 'circle', dxf: { shape: 'circle', sizeM: 0.3 }, rotatable: false, schedule: null, namePrefix: 'SHD', dxfBlock: 'SMOKE-HEAT-DETECTOR', defaults: {}, fields: [{ key: 'name', label: 'Ref', type: 'text' }, { key: 'zone', label: 'Zone', type: 'text' }] },
     bd_firedetector: { name: 'Fire Detector (generic)', domain: 'building', group: 'ELV & Fire', color: '#ea580c', scale: 1, symbol: 'circle', dxf: { shape: 'circle', sizeM: 0.3 }, rotatable: false, schedule: null, namePrefix: 'FD', dxfBlock: 'FIRE-DETECTOR', defaults: {}, fields: [{ key: 'name', label: 'Ref', type: 'text' }, { key: 'zone', label: 'Zone', type: 'text' }] },
     bd_call: { name: 'Call Point', domain: 'building', group: 'ELV & Fire', color: '#991b1b', scale: 1, symbol: 'square', dxf: { shape: 'square', sizeM: 0.2 }, rotatable: false, schedule: null, namePrefix: 'CP', defaults: {}, fields: [{ key: 'name', label: 'Ref', type: 'text' }, { key: 'zone', label: 'Zone', type: 'text' }] },
+    bd_exit: { name: 'Fire Exit', domain: 'building', group: 'ELV & Fire', color: '#15803d', scale: 1, symbol: 'x', dxf: { shape: 'circle', sizeM: 0.3 }, rotatable: false, schedule: null, namePrefix: 'EX', dxfBlock: 'FIRE-EXIT', defaults: {}, fields: [{ key: 'name', label: 'Ref', type: 'text' }] },
     bd_strobe: { name: 'Strobe', domain: 'building', group: 'ELV & Fire', color: '#f97316', scale: 1, symbol: 'square', dxf: { shape: 'square', sizeM: 0.2 }, rotatable: false, schedule: null, namePrefix: 'STR', dxfBlock: 'STROBE', defaults: {}, fields: [{ key: 'name', label: 'Ref', type: 'text' }, { key: 'zone', label: 'Zone', type: 'text' }] },
     bd_sounder: { name: 'Sounder', domain: 'building', group: 'ELV & Fire', color: '#fb923c', scale: 1, symbol: 'square', dxf: { shape: 'square', sizeM: 0.2 }, rotatable: false, schedule: null, namePrefix: 'SND', dxfBlock: 'SOUNDER', defaults: {}, fields: [{ key: 'name', label: 'Ref', type: 'text' }, { key: 'zone', label: 'Zone', type: 'text' }] },
     bd_soundersstrobe: { name: 'Sounder/Strobe', domain: 'building', group: 'ELV & Fire', color: '#f59e0b', scale: 1, symbol: 'square', dxf: { shape: 'square', sizeM: 0.2 }, rotatable: false, schedule: null, namePrefix: 'SS', dxfBlock: 'SOUNDER-STROBE', defaults: {}, fields: [{ key: 'name', label: 'Ref', type: 'text' }, { key: 'zone', label: 'Zone', type: 'text' }] },
@@ -455,6 +456,7 @@ const PLAN_DEFS = {
     }
     // Rooms, areas, fences and escape routes are drawn on the Lighting tab
     // (lightingTools below); the Plan shows them but does not offer them.
+    if (domain === 'building') push('Other', { type: 'firezone', kind: 'firezone', name: 'Fire zone', color: '#7c3aed' });
     push('Annotate', { type: 'text', kind: 'text', name: 'Text', color: '#111827' });
     push('Annotate', { type: 'measurement', kind: 'measurement', name: 'Measure', color: this.annotations.measurement.color });
     return [...groups.entries()].map(([label, items]) => ({ label, items }));

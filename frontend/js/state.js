@@ -386,7 +386,7 @@ const AppState = {
   // the active floor's copies are mirrored onto planMarkup.<key> as the live
   // working set the engine + tools read/write directly (see switchFloor).
   _PLAN_FLOOR_KEYS: ['plans', 'scale', 'cropBox', 'workArea', 'dxfs', 'elements', 'routes',
-    'trenches', 'crossings', 'rooms', 'texts', 'measurements'],
+    'trenches', 'crossings', 'rooms', 'fireZones', 'texts', 'measurements'],
 
   // A fresh, empty per-floor data bundle.
   _newPlanFloorData() {
@@ -408,6 +408,7 @@ const AppState = {
       trenches: [],       // {id,name,excType,points:[{x,y}],widthOverride,depthOverride}
       crossings: [],      // {id,name,size,p1,p2}
       rooms: [],          // {id,name,points:[{x,y}],color}  (closed polygon zones)
+      fireZones: [],      // {id,name,points:[{x,y}],auto?}  fire-alarm zones (Building; the fire Auto design reads them)
       texts: [],          // {id,x,y,text,fontSize,color}
       measurements: [],   // {id,points:[{x,y}]}
     };
@@ -725,7 +726,7 @@ const AppState = {
     if (floors.length > 1) return false;
     const d = (floors[0] && floors[0].data) || {};
     return !((d.plans || []).length) && !((d.elements || []).length) && !((d.routes || []).length) &&
-      !((d.trenches || []).length) && !((d.crossings || []).length) && !((d.texts || []).length) &&
+      !((d.trenches || []).length) && !((d.fireZones || []).length) && !((d.crossings || []).length) && !((d.texts || []).length) &&
       !((d.measurements || []).length) && !((d.rooms || []).length) && !d.scale &&
       // An imported DXF is on its own worth persisting — it's a real import
       // the user is about to draw on top of, not an empty workspace.
@@ -1869,7 +1870,7 @@ const AppState = {
           plans: arr(d.plans), scale: d.scale || null, cropBox: d.cropBox || null, workArea: d.workArea || null,
           dxfs: this._planDxfsFrom(d),
           elements: arr(d.elements), routes: arr(d.routes), trenches: arr(d.trenches),
-          crossings: arr(d.crossings), rooms: arr(d.rooms), texts: arr(d.texts),
+          crossings: arr(d.crossings), rooms: arr(d.rooms), fireZones: arr(d.fireZones), texts: arr(d.texts),
           measurements: arr(d.measurements),
         };
       };
@@ -1962,7 +1963,7 @@ const AppState = {
         }
         for (const rt of d.routes) if (ROUTE_MIGRATE[rt.type]) rt.type = ROUTE_MIGRATE[rt.type];
         scanSeq(d.plans); scanSeq(d.elements); scanSeq(d.routes);
-        scanSeq(d.trenches); scanSeq(d.crossings); scanSeq(d.rooms);
+        scanSeq(d.trenches); scanSeq(d.crossings); scanSeq(d.rooms); scanSeq(d.fireZones);
         scanSeq(d.texts); scanSeq(d.measurements);
       }
       scanSeq(pm.floors);

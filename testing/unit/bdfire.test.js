@@ -173,4 +173,35 @@ ok('a whole floor: five mixed rooms designed with no errors, each detector in it
   assert(r.summary.heat >= 1 && r.summary.smoke >= 3 && r.summary.call >= 2);
 });
 
+ok('fix: a coverage gap offers "add a detector at the gap"; adding it (extras) raises coverage and keeps the proof honest', () => {
+  const big = room({ points: [[0, 0], [10, 0], [10, 4.8], [30, 4.8], [30, 5.2], [10, 5.2], [10, 10], [0, 10]] });   // a 20 m spur 0.4 m wide: no allowed position (0.5 m from the walls) reaches its end
+  const a = F.design({ rooms: [big], settings: { sounders: false, callPoints: false } });
+  const gap = errs(a).find(c => c.fix && c.fix.kind === 'addDevice'); assert(gap, 'a gap check with a fix');
+  assert.strictEqual(gap.fix.device, 'smoke'); assert.strictEqual(gap.fix.room, 'r1');
+  const b = F.design({ rooms: [big], extras: [{ kind: 'smoke', room: 'r1', x: gap.fix.at[0], y: gap.fix.at[1] }], settings: { sounders: false, callPoints: false } });
+  assert.strictEqual(kinds(b, 'smoke').length, kinds(a, 'smoke').length + 1);
+  assert(b.rooms[0].coverage.fraction > a.rooms[0].coverage.fraction);
+});
+
+ok('fix: devices outside every zone are one warning per room, with "make a zone from this room"', () => {
+  const r = F.design({ rooms: [room()], fireZones: [{ id: 'z', name: 'Far', points: rect(50, 50, 60, 60) }], exits: [{ x: 0, y: 3 }], settings: { sounders: false } });
+  const w = r.checks.filter(c => /outside every fire zone/.test(c.text)); assert.strictEqual(w.length, 1);
+  assert.deepStrictEqual(w[0].fix, { kind: 'zoneForRoom', room: 'r1', label: 'Make a fire zone from this room' });
+  assert(/2 devices are outside/.test(w[0].text));
+});
+
+ok('verify: placed devices are proved — none, wrong type, a gap, an uncovered exit, outside a zone', () => {
+  const rm = room({ points: rect(0, 0, 16, 6) });
+  const v = (placed, extra) => F.verify(Object.assign({ rooms: [rm], placed }, extra || {})).checks;
+  assert(v([]).some(c => c.level === 'error' && /no fire detector placed/.test(c.text)));
+  assert(!v([{ kind: 'smoke', x: 4, y: 3 }, { kind: 'smoke', x: 12, y: 3 }]).some(c => c.level === 'error'), 'two smoke detectors cover 16 x 6');
+  const gap = v([{ kind: 'smoke', x: 2, y: 3 }]).find(c => /coverage is not complete/.test(c.text));
+  assert(gap && gap.at[0] > 10, 'the far end is the worst point');
+  assert(v([{ kind: 'smoke', x: 4, y: 3 }, { kind: 'smoke', x: 12, y: 3 }], { rooms: [room({ points: rect(0, 0, 16, 6), use: 'kitchen' })] }).some(c => c.level === 'warn' && /heat detection suits/.test(c.text)));
+  assert(v([{ kind: 'smoke', x: 4, y: 3 }, { kind: 'smoke', x: 12, y: 3 }], { exits: [{ x: 0, y: 3 }] }).some(c => /exit has no call point/.test(c.text)));
+  assert(!v([{ kind: 'smoke', x: 4, y: 3 }, { kind: 'smoke', x: 12, y: 3 }, { kind: 'call', x: 0.2, y: 3 }], { exits: [{ x: 0, y: 3 }] }).some(c => c.level === 'error'));
+  assert(v([{ kind: 'smoke', x: 4, y: 3 }, { kind: 'smoke', x: 12, y: 3 }], { fireZones: [{ id: 'z', name: 'Far', points: rect(50, 50, 60, 60) }] }).some(c => /outside every fire zone/.test(c.text)));
+  assert(v([{ kind: 'smoke', x: 4, y: 3 }, { kind: 'smoke', x: 12, y: 3 }], { rooms: [room({ points: rect(0, 0, 16, 6), ceilH: 13 })] }).some(c => /above the smoke detector limit/.test(c.text)));
+});
+
 console.log(n + ' tests passed');

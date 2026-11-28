@@ -137,6 +137,7 @@ const Issues = {
     add(this._studies);
     add(this._validation);
     add(this._lighting);
+    add(this._fire);
     add(this._sync);
     add(this._roadSections);
     add(this._quantities);
@@ -375,6 +376,14 @@ const Issues = {
           text: `${r.name}: misses its lighting class` });
       }
     }
+  },
+
+  // ── Fire detection (Building plan): placed devices proved against the rooms set up for fire ──
+  _fire(out) {
+    if (typeof PlanBdFireUI === 'undefined' || !AppState.planMarkup || !this._vis('plan')) return;
+    const items = PlanBdFireUI.issues(AppState.planMarkup).map(r => ({ key: r.key, sev: r.sev, ws: 'plan', where: r.where, text: r.text,
+      run: () => { switchWorkspace('plan'); if (r.roomId && typeof PlanMarkup !== 'undefined') { PlanMarkup.selectOnly(r.roomId); if (typeof PlanEngine !== 'undefined') PlanEngine.requestDraw({ all: true }); } } }));
+    this._capped(out, items, (n) => ({ key: 'fire:more', sev: 'warn', ws: 'plan', where: 'Fire detection', run: () => switchWorkspace('plan'), text: `${n} more fire detection issues` }));
   },
 
   // ── The sync pass's questions ──

@@ -65,7 +65,7 @@ const PlanUI = {
   // kind → the tool id that draws it; disabled until that tool is registered.
   _toolFor(kind) {
     return { element: 'place', route: 'route', trench: 'trench',
-      crossing: 'crossing', text: 'text', measurement: 'measurement', room: 'room', roomdetect: 'roomdetect', erfdetect: 'erfdetect', roofdetect: 'roofdetect', roofedit: 'roofedit', roofkeepout: 'roofkeepout', solararray: 'solararray', solardesign: 'solardesign', layout: 'layout', sllayout: 'sllayout', roomshape: 'roomshape', perimeter: 'perimeter', sportsfield: 'sportsfield' }[kind];
+      crossing: 'crossing', text: 'text', measurement: 'measurement', firezone: 'firezone', room: 'room', roomdetect: 'roomdetect', erfdetect: 'erfdetect', roofdetect: 'roofdetect', roofedit: 'roofedit', roofkeepout: 'roofkeepout', solararray: 'solararray', solardesign: 'solardesign', layout: 'layout', sllayout: 'sllayout', roomshape: 'roomshape', perimeter: 'perimeter', sportsfield: 'sportsfield' }[kind];
   },
 
   // Folded palette groups (session only); the group last used stays open.
@@ -124,6 +124,7 @@ const PlanUI = {
     else if (kind === 'trench') g = `<rect x="2" y="5" width="14" height="8" rx="2" fill="${c}" stroke="${c}" stroke-width="1.2" stroke-dasharray="3 2"/>`;
     else if (kind === 'crossing') g = `<path d="M3 4 V14 M15 4 V14 M3 9 H15" stroke="${c}" stroke-width="2" stroke-linecap="round" fill="none"/>`;
     else if (kind === 'text') g = `<path d="M4 4 H14 M9 4 V14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/>`;
+    else if (kind === 'firezone') g = `<path d="M3 5 L9 3 L15 6 L14 14 L5 15 Z" stroke="${c}" stroke-width="1.6" fill="none" stroke-dasharray="3 2"/>`;
     else if (kind === 'measurement') g = `<path d="M3 12 L12 3 L15 6 L6 15 Z M6 9 L8 11 M9 6 L11 8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/>`;
     else if (kind === 'erfdetect' || kind === 'layout' || kind === 'sllayout') g = `<path d="M3 3 H8 V8 H3 Z M10 3 H15 V8 H10 Z M3 10 H8 V15 H3 Z M12.5 10 V15 M10 12.5 H15" stroke="${c}" stroke-width="1.5" fill="none" stroke-linecap="round"/>`;
     else if (sym === 'x') g = `<path d="M4 4 L14 14 M14 4 L4 14" stroke="${c}" stroke-width="1.8" stroke-linecap="round"/>`;
@@ -131,7 +132,7 @@ const PlanUI = {
     else g = `<rect x="3" y="3" width="12" height="12" rx="2.5" fill="${c}" fill-opacity=".2" stroke="${c}" stroke-width="1.6"/>`;
     return `<svg class="pf-glyph" viewBox="0 0 18 18" aria-hidden="true">${g}</svg>`;
   },
-  _verb(kind) { return kind === 'element' ? 'Placing' : (kind === 'route' || kind === 'trench' || kind === 'measurement') ? 'Drawing' : 'Active'; },
+  _verb(kind) { return kind === 'element' ? 'Placing' : (kind === 'route' || kind === 'trench' || kind === 'measurement' || kind === 'firezone') ? 'Drawing' : 'Active'; },
   // One part / route / tool as a row (the click hooks are the old palette item's: class plan-pal-item and the data- attributes).
   _pfRow(it, o = {}) {
     const toolId = this._toolFor(it.kind), ready = typeof PlanTools !== 'undefined' && PlanTools._tools[toolId];
@@ -273,7 +274,7 @@ const PlanUI = {
     const t = typeof PlanTools !== 'undefined' && PlanTools.active, id = t && t.id, opts = (typeof PlanTools !== 'undefined' && PlanTools.opts) || {};
     const el = (ty) => (PLAN_DEFS.element(ty) || {}).name || ty, rt = (ty) => (PLAN_DEFS.route(ty) || {}).name || ty;
     const TITLES = { place: () => 'Placing ' + el(opts.type), array: () => 'Placing ' + el(opts.type) + ' as an array', devpath: () => 'Placing ' + el(opts.type) + ' along a path', route: () => 'Drawing ' + rt(opts.type),
-      trench: () => 'Drawing a trench', crossing: () => 'Drawing a road crossing', measurement: () => 'Measuring', text: () => 'Adding text', erfdetect: () => 'Detect erven', layout: () => 'Auto layout',
+      trench: () => 'Drawing a trench', crossing: () => 'Drawing a road crossing', measurement: () => 'Measuring', firezone: () => 'Drawing a fire zone', text: () => 'Adding text', erfdetect: () => 'Detect erven', layout: () => 'Auto layout',
       sllayout: () => 'Street lighting layout', placeSld: () => 'Placing a linked board', placeRetic: () => 'Placing from Demand' };
     let html = '';
     if (id && TITLES[id]) {
@@ -770,6 +771,11 @@ const PlanUI = {
         : (item.kind === 'outdoor' ? 'Outdoor area' : item.kind === 'sports' ? 'Sports field' : 'Room / Area') + (area != null ? ` — ${area.toFixed(1)} m²` : '');
       fields = PLAN_DEFS.room.fields;
       getVal = (k) => item[k];
+    } else if (kind === 'firezone') {
+      const f = PlanEngine.factor();
+      title = 'Fire zone' + (f ? ` — ${(PlanEngine._polyArea(item.points) * f * f).toFixed(0)} m²` : '');
+      fields = [{ key: 'name', label: 'Name', type: 'text' }];
+      getVal = (k) => item[k];
     } else if (kind === 'text') {
       title = 'Text';
       fields = PLAN_DEFS.annotations.text.fields;
@@ -1080,6 +1086,7 @@ const PlanUI = {
       return { title: 'Text labels', fields: PLAN_DEFS.annotations.text.fields.filter(f => f.key !== 'text'), get: (it, k) => it[k] };
     }
     if (kind === 'room') return { title: 'Rooms / areas', fields: [], get: () => '' };
+    if (kind === 'firezone') return { title: 'Fire zones', fields: [], get: () => '' };
     return { title: kind === 'measurement' ? 'Measurements' : kind, fields: [], get: () => '' };
   },
 

@@ -7,8 +7,9 @@
  *
  * Data:  room.fire = { use, ceilH, detector }  (ceilH falls back to room.lighting.ceilH)
  *        planMarkup.settings.fire = { basis, useDetector, sounders, callPoints, strobes, sounderDb1m, heatOnly, reducedTravel,
- *                                     zones: [{ id, name, floor, points: [{x, y}] (plan px) }], exits: [{ id, floor, x, y }] }
- * Zones and exits are drawn in this dialog's preview (the plan has no door or zone tool yet), in plan px of the active floor.
+ *                                     extras: [{ id, floor, room, kind, x, y }] (devices added by a Check's fix, plan px) }
+ * Fire zones are `planMarkup.fireZones` ({ id, name, points, auto? }, drawn with the Fire zone tool on the plan or in this dialog)
+ * and exits are `bd_exit` plan elements (placed from the palette or by Mark exits here), so both are ordinary per-floor plan items.
  * Gestures (same set as everywhere): Zone mode — click adds a corner (snaps to a room corner), Enter / double-click finishes,
  * Backspace takes the last corner back, Esc leaves; Exit mode — click on a room outline marks an exit, Alt-click on one removes it.
  * `buildInput` and `previewSvg` are pure (node-testable: testing/unit/bdfireui.test.js).
@@ -22,7 +23,7 @@ const PlanBdFireUI = {
     const st = pm.settings = pm.settings || {};
     const f = st.fire = st.fire || {};
     for (const k of Object.keys(this.DEFAULTS)) if (f[k] == null) f[k] = (typeof this.DEFAULTS[k] === 'object') ? { ...this.DEFAULTS[k] } : this.DEFAULTS[k];
-    f.zones = f.zones || []; f.exits = f.exits || [];
+    f.extras = f.extras || [];
     return f;
   },
 
@@ -52,12 +53,13 @@ const PlanBdFireUI = {
         detector: fire.detector || 'auto', sleeping: use === 'sleeping', stair: use === 'stair', visual: !!fire.visual };
     });
     if (!rooms.length) return { error: 'No rooms on this floor yet. Draw or detect the rooms first (Lighting tab › Detect room).' };
-    const zones = (st.zones || []).filter(z => (z.floor || fl) === fl && (z.points || []).length >= 3).map(z => ({ id: z.id, name: z.name, points: z.points.map(p => [m(p.x), m(p.y)]) }));
-    const exits = (st.exits || []).filter(e => (e.floor || fl) === fl).map(e => ({ id: e.id, x: m(e.x), y: m(e.y) }));
+    const zones = (pm.fireZones || []).filter(z => (z.points || []).length >= 3).map(z => ({ id: z.id, name: z.name, points: z.points.map(p => [m(p.x), m(p.y)]) }));
+    const exits = (pm.elements || []).filter(e => e.type === 'bd_exit').map(e => ({ id: e.id, x: m(e.x), y: m(e.y) }));
+    const extras = (st.extras || []).filter(x => (x.floor || fl) === fl).map(x => ({ id: x.id, room: x.room, kind: x.kind, x: m(x.x), y: m(x.y) }));
     const settings = { useDetector: st.useDetector || {}, sounders: st.sounders !== false, callPoints: st.callPoints !== false, strobes: st.strobes,
       sounderDb1m: Number(st.sounderDb1m) > 0 ? Number(st.sounderDb1m) : undefined, heatOnly: !!st.heatOnly, reducedTravel: !!st.reducedTravel,
       listedHeatSpacing: Number(st.listedHeatSpacing) > 0 ? Number(st.listedHeatSpacing) : undefined };
-    return { input: { basis: st.basis, rooms, exits, fireZones: zones, settings } };
+    return { input: { basis: st.basis, rooms, exits, fireZones: zones, extras, settings } };
   },
 
   // ── Pure: the preview (metres) ──────────────────────────────────────────
@@ -128,7 +130,7 @@ const PlanBdFireUI = {
       else if (t.type === 'number') { const v = Number(t.value); if (t.value === '') delete st[k]; else if (v > 0) st[k] = v; else return; }
       else st[k] = t.value;
     } else if (t.dataset.pbfZone) {
-      const z = st.zones.find(x => x.id === t.dataset.pbfZone); if (z) z.name = t.value.trim() || z.name;
+      const z = (pm.fireZones || []).find(x => x.id === t.dataset.pbfZone); if (z) { z.name = t.value.trim() || z.name; this._planChanged(); }
     } else return;
     AppState.dirty = true; this.run();
   },
@@ -138,12 +140,16 @@ const PlanBdFireUI = {
     const mode = e.target.closest('[data-pbf-mode]'); if (mode) { this._setMode(mode.dataset.pbfMode); return; }
     const pm = AppState.planMarkup, st = this.settings(pm);
     const del = e.target.closest('[data-pbf-delzone]');
-    if (del) { st.zones = st.zones.filter(z => z.id !== del.dataset.pbfDelzone); AppState.dirty = true; this._renderPanel(); this.run(); return; }
+    if (del) { pm.fireZones = (pm.fireZones || []).filter(z => z.id !== del.dataset.pbfDelzone); this._planChanged(); this._renderPanel(); this.run(); return; }
+    const fix = e.target.closest('[data-pbf-fix]');
+    if (fix) { this._applyFix(Number(fix.dataset.pbfFix)); return; }
     const act = e.target.closest('[data-pbf]'); const a = act && act.dataset.pbf;
     if (a === 'zones-rooms') this._zonesFromRooms();
-    else if (a === 'zones-clear') { st.zones = st.zones.filter(z => (z.floor || this._floor(pm)) !== this._floor(pm)); AppState.dirty = true; this._renderPanel(); this.run(); }
-    else if (a === 'exits-clear') { st.exits = st.exits.filter(x => (x.floor || this._floor(pm)) !== this._floor(pm)); AppState.dirty = true; this.run(); }
+    else if (a === 'zones-clear') { pm.fireZones = []; this._planChanged(); this._renderPanel(); this.run(); }
+    else if (a === 'exits-clear') { pm.elements = (pm.elements || []).filter(x => x.type !== 'bd_exit'); this._planChanged(); this.run(); }
+    else if (a === 'extras-clear') { st.extras = []; AppState.dirty = true; this.run(); }
     else if (a === 'create') this._create();
+    else if (a === 'report' && typeof PlanBdFireReport !== 'undefined') PlanBdFireReport.export();
     else if (e.target.closest('#pbf-view svg')) this._onView(e, pm, st);
   },
 
@@ -165,15 +171,15 @@ const PlanBdFireUI = {
     } else if (this._mode === 'exit') {
       if (e.altKey) {                                     // Alt-click: remove the nearest exit
         let bi = -1, bd = tol;
-        st.exits.forEach((x, i) => { if ((x.floor || fl) !== fl) return; const d = Math.hypot(x.x * f - p[0], x.y * f - p[1]); if (d < bd) { bd = d; bi = i; } });
-        if (bi >= 0) { st.exits.splice(bi, 1); AppState.dirty = true; this.run(); }
+        (pm.elements || []).forEach((x, i) => { if (x.type !== 'bd_exit') return; const d = Math.hypot(x.x * f - p[0], x.y * f - p[1]); if (d < bd) { bd = d; bi = i; } });
+        if (bi >= 0) { pm.elements.splice(bi, 1); this._planChanged(); this.run(); }
         return;
       }
       let best = null;
       for (const P of rooms) { const n = this._nearestOutline(P, p); if (n && (!best || n.d < best.d)) best = n; }
       if (!best || best.d > tol * 1.5) { if (typeof UI !== 'undefined' && UI.toast) UI.toast('Click on a room outline to mark an exit.', 'info'); return; }
-      st.exits.push({ id: AppState.planGenId('pmfx'), floor: fl, x: best.p[0] / f, y: best.p[1] / f });
-      AppState.dirty = true; this.run();
+      pm.elements.push({ id: AppState.planGenId('pmel'), type: 'bd_exit', x: best.p[0] / f, y: best.p[1] / f, rotation: 0, name: PlanMarkup.nextName('bd_exit'), reticId: null, props: PLAN_DEFS.defaults('bd_exit') });
+      this._planChanged(); this.run();
     }
   },
   _drawDraft() {
@@ -183,17 +189,35 @@ const PlanBdFireUI = {
       + d.map(p => `<circle cx="${p[0].toFixed(2)}" cy="${p[1].toFixed(2)}" r="${(sw * 3).toFixed(2)}" fill="#7c3aed"/>`).join('') : '';
   },
   _finishZone() {
-    const pm = AppState.planMarkup, st = this.settings(pm);
+    const pm = AppState.planMarkup;
     if (this._draft.length < 3) { if (typeof UI !== 'undefined' && UI.toast) UI.toast('A fire zone needs at least 3 corners.', 'warn'); return; }
-    const f = pm.scale.factor, n = st.zones.length + 1;
-    st.zones.push({ id: AppState.planGenId('pmfz'), name: 'Zone ' + n, floor: this._floor(pm), points: this._draft.map(p => ({ x: p[0] / f, y: p[1] / f })) });
-    this._draft = []; AppState.dirty = true; this._setMode('view'); this._renderPanel(); this.run();
+    const f = pm.scale.factor; pm.fireZones = pm.fireZones || [];
+    pm.fireZones.push({ id: AppState.planGenId('pmfz'), name: PlanMarkup.nextCounter('_firezone', 'Zone '), points: this._draft.map(p => ({ x: p[0] / f, y: p[1] / f })) });
+    this._draft = []; this._planChanged(); this._setMode('view'); this._renderPanel(); this.run();
   },
   _zonesFromRooms() {
-    const pm = AppState.planMarkup, st = this.settings(pm), fl = this._floor(pm);
-    st.zones = st.zones.filter(z => (z.floor || fl) !== fl);
-    this._rooms(pm).forEach((r, i) => st.zones.push({ id: AppState.planGenId('pmfz'), name: 'Zone ' + (i + 1), floor: fl, points: r.points.map(p => ({ x: p.x, y: p.y })) }));
-    AppState.dirty = true; this._renderPanel(); this.run();
+    const pm = AppState.planMarkup; pm.fireZones = (pm.fireZones || []).filter(z => !z.auto);   // zones drawn by hand stay
+    this._rooms(pm).forEach(r => this._zoneFromRoom(pm, r));
+    this._planChanged(); this._renderPanel(); this.run();
+  },
+  _zoneFromRoom(pm, r) {
+    pm.fireZones = pm.fireZones || [];
+    pm.fireZones.push({ id: AppState.planGenId('pmfz'), name: PlanMarkup.nextCounter('_firezone', 'Zone '), auto: 'fire', points: r.points.map(p => ({ x: p.x, y: p.y })) });
+  },
+  // a zone, exit or room change made from here: the plan's own save / undo / redraw
+  _planChanged() {
+    AppState.dirty = true;
+    if (typeof PlanMarkup !== 'undefined') { PlanMarkup.markDirty(); PlanMarkup._snapshot(); }
+    if (typeof PlanUI !== 'undefined') PlanUI.renderProps();
+    if (typeof PlanEngine !== 'undefined') PlanEngine.requestDraw({ fg: true });
+  },
+  // A Check's fix: add a device at the gap (kept in settings.fire.extras, so it survives a re-run) or make a zone from a room.
+  _applyFix(i) {
+    const c = this._result && this._result.checks[i], f = c && c.fix; if (!f) return;
+    const pm = AppState.planMarkup, st = this.settings(pm), k = pm.scale.factor;
+    if (f.kind === 'addDevice') { st.extras.push({ id: AppState.planGenId('pmfe'), floor: this._floor(pm), room: f.room, kind: f.device, x: f.at[0] / k, y: f.at[1] / k }); AppState.dirty = true; }
+    else if (f.kind === 'zoneForRoom') { const r = (pm.rooms || []).find(x => x.id === f.room); if (r) { this._zoneFromRoom(pm, r); this._planChanged(); this._renderPanel(); } }
+    this.run();
   },
 
   run() {
@@ -233,7 +257,7 @@ const PlanBdFireUI = {
         <td>${sel(dets, f.detector || 'auto', `data-pbf-room="${escHtml(r.id)}" data-pbf-key="detector"`)}</td>
         <td><input type="checkbox" title="Visual alarm" ${f.visual ? 'checked' : ''} data-pbf-room="${escHtml(r.id)}" data-pbf-key="visual" data-pbf-bool="1"></td></tr>`;
     }).join('');
-    const zones = st.zones.filter(z => (z.floor || fl) === fl).map(z => `<div class="pbf-zone"><input value="${escHtml(z.name)}" data-pbf-zone="${escHtml(z.id)}" aria-label="Zone name"><button type="button" class="btn-small" data-pbf-delzone="${escHtml(z.id)}">Delete</button></div>`).join('');
+    const zones = (pm.fireZones || []).map(z => `<div class="pbf-zone"><input value="${escHtml(z.name)}" data-pbf-zone="${escHtml(z.id)}" aria-label="Zone name"><button type="button" class="btn-small" data-pbf-delzone="${escHtml(z.id)}">Delete</button></div>`).join('');
     const chk = (k, label) => `<label class="pbf-chk"><input type="checkbox" data-pbf-set="${k}"${st[k] ? ' checked' : ''}> ${label}</label>`;
     m.querySelector('#pbf-panel').innerHTML = `
       <section><h4>Design basis</h4>${sel(this.BASES, st.basis, 'data-pbf-set="basis"')}</section>
@@ -247,10 +271,11 @@ const PlanBdFireUI = {
         ${chk('callPoints', 'Call points at exits')}${chk('sounders', 'Sounders')}${chk('heatOnly', 'Combo detectors spaced as heat (smoke sensor can be disabled)')}${chk('reducedTravel', 'Reduced call-point travel (limited mobility)')}
         <label class="pba-num">Visual alarms ${sel([{ id: 'auto', name: 'Where a room asks' }, { id: 'all', name: 'Every room' }, { id: 'none', name: 'None' }], st.strobes, 'data-pbf-set="strobes"')}</label>
         <label class="pba-num">Sounder output at 1 m (dB(A))<input type="number" min="60" step="1" value="${escHtml(st.sounderDb1m)}" data-pbf-set="sounderDb1m"></label>
+        ${st.extras.length ? `<small class="pba-note">${st.extras.length} device${st.extras.length === 1 ? '' : 's'} added by a Check's fix · <button type="button" class="pba-link" data-pbf="extras-clear">remove</button></small>` : ''}
         <label class="pba-num">Heat detector listed spacing (m, NFPA)<input type="number" min="1" step="0.1" value="${st.listedHeatSpacing || ''}" placeholder="15.2" data-pbf-set="listedHeatSpacing"></label>
       </div></details>
       <div id="pbf-result"></div>
-      <div class="pba-foot"><button class="btn-small btn-primary" data-pbf="create" disabled>Create</button>
+      <div class="pba-foot"><button class="btn-small btn-primary" data-pbf="create" disabled>Create</button><button class="btn-small" data-pbf="report" disabled>Report (PDF)…</button>
         <small>Replaces what Auto design placed before. Fire devices you placed by hand are not touched or counted. One undo step.</small></div>`;
     // the visual-alarm column is a boolean, not a string
     m.querySelectorAll('[data-pbf-bool]').forEach(c => c.addEventListener('change', ev => {
@@ -263,8 +288,8 @@ const PlanBdFireUI = {
     const out = this._m.querySelector('#pbf-result'), s = res.summary, n = k => s[k] || 0;
     const det = n('smoke') + n('heat') + n('combo'), snd = n('sounder') + n('sounderstrobe'), strobe = n('strobe') + n('sounderstrobe');
     const order = { error: 0, warn: 1, info: 2 }, lab = { error: 'Fail', warn: 'Warn', info: 'Note' }, cls = { error: 'pba-fail', warn: 'pba-warn', info: 'pba-pass' };
-    const checks = res.checks.slice().sort((a, b) => order[a.level] - order[b.level]).map(c =>
-      `<div class="pba-chk ${cls[c.level]}"><b>${lab[c.level]}</b><span>${escHtml(c.text)}${c.ref ? ` <small>(${escHtml(c.ref)}${c.provisional ? ', provisional' : ''})</small>` : ''}</span></div>`).join('');
+    const checks = res.checks.map((c, i) => ({ c, i })).sort((a, b) => order[a.c.level] - order[b.c.level]).map(({ c, i }) =>
+      `<div class="pba-chk ${cls[c.level]}"><b>${lab[c.level]}</b><span>${escHtml(c.text)}${c.ref ? ` <small>(${escHtml(c.ref)}${c.provisional ? ', provisional' : ''})</small>` : ''}</span>${c.fix ? `<button type="button" class="btn-small" data-pbf-fix="${i}">${escHtml(c.fix.label)}</button>` : ''}</div>`).join('');
     const hand = (AppState.planMarkup.elements || []).filter(e => /^bd_(smoke|heat|firecombo|call|strobe|sounder|soundersstrobe)$/.test(e.type) && e.auto !== 'fire').length;
     out.innerHTML = `<div class="pba-tiles pbf-tiles"><div><b>${det}</b><small>detectors</small></div><div><b>${n('call')}</b><small>call points</small></div><div><b>${snd}</b><small>sounders${strobe ? ` · ${strobe} visual` : ''}</small></div></div>
       ${hand ? `<small class="pba-note">${hand} fire device${hand === 1 ? '' : 's'} placed by hand ${hand === 1 ? 'is' : 'are'} left as ${hand === 1 ? 'it is' : 'they are'} and not counted above.</small>` : ''}
@@ -273,7 +298,26 @@ const PlanBdFireUI = {
   _syncCreate() {
     const b = this._m && this._m.querySelector('[data-pbf="create"]'); if (!b) return;
     const r = this._result, n = r ? r.devices.length : 0, errs = r ? r.checks.filter(c => c.level === 'error').length : 0;
+    const rb = this._m.querySelector('[data-pbf="report"]'); if (rb) rb.disabled = !n;
     b.disabled = !n; b.textContent = n ? `Create ${n} devices${errs ? ` (${errs} fail)` : ''}` : 'Create';
+  },
+
+  // ── Issues ──────────────────────────────────────────────────────────────
+  // The fire devices on the floor (hand-placed or Auto design) proved against the rooms the user has set up for fire
+  // (room.fire present): rows for the Issues list. [{ key, sev: 'fail' | 'warn', where, text, roomId, at }]
+  KINDS: { bd_smoke: 'smoke', bd_heat: 'heat', bd_firecombo: 'combo', bd_call: 'call' },
+  issues(pm) {
+    if (!pm || !(pm.settings && pm.settings.domain === 'building')) return [];
+    const configured = this._rooms(pm).filter(r => r.fire);
+    if (!configured.length) return [];
+    const built = this.buildInput(pm);
+    if (built.error) return [];
+    const f = pm.scale.factor, ids = new Set(configured.map(r => r.id));
+    const input = Object.assign({}, built.input, { rooms: built.input.rooms.filter(r => ids.has(r.id)),
+      placed: (pm.elements || []).filter(e => this.KINDS[e.type]).map(e => ({ kind: this.KINDS[e.type], x: e.x * f, y: e.y * f })) });
+    const res = PlanBdFire.verify(input), room = id => input.rooms.find(r => r.id === id);
+    return res.checks.filter(c => c.level !== 'info').map((c, i) => ({ key: 'fire:' + i + ':' + c.text.slice(0, 40), sev: c.level === 'error' ? 'fail' : 'warn',
+      where: (c.room && room(c.room) ? room(c.room).name : 'Fire detection'), text: c.text, roomId: c.room, at: c.at ? { x: c.at[0] / f, y: c.at[1] / f } : null }));
   },
 
   // ── Create ──────────────────────────────────────────────────────────────

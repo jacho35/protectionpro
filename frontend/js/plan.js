@@ -608,7 +608,7 @@ const PlanMarkup = {
   findEntityById(id) {
     const pm = AppState.planMarkup;
     const tables = [['element', pm.elements], ['route', pm.routes], ['trench', pm.trenches],
-      ['crossing', pm.crossings], ['room', pm.rooms || []], ['text', pm.texts], ['measurement', pm.measurements]];
+      ['crossing', pm.crossings], ['room', pm.rooms || []], ['firezone', pm.fireZones || []], ['text', pm.texts], ['measurement', pm.measurements]];
     for (const [kind, arr] of tables) {
       const item = arr.find(x => x.id === id);
       if (item) return { kind, item };
@@ -642,7 +642,7 @@ const PlanMarkup = {
     }
     const kill = (arr) => { for (let i = arr.length - 1; i >= 0; i--) if (this.selectedIds.has(arr[i].id)) arr.splice(i, 1); };
     kill(pm.elements); kill(pm.routes); kill(pm.trenches);
-    kill(pm.crossings); if (pm.rooms) kill(pm.rooms); kill(pm.texts); kill(pm.measurements);
+    kill(pm.crossings); if (pm.rooms) kill(pm.rooms); if (pm.fireZones) kill(pm.fireZones); kill(pm.texts); kill(pm.measurements);
     this.selectedIds.clear();
     if (circuitTouched) {
       // Reflect the removed devices into the linked board schedules (zeroes
@@ -711,7 +711,7 @@ const PlanMarkup = {
     } else if (kind === 'trench') {
       add('Same excavation type', pm.trenches.filter(t => t.excType === item.excType));
     } else {
-      const tables = { crossing: ['All crossings', pm.crossings], room: ['All rooms', pm.rooms || []],
+      const tables = { crossing: ['All crossings', pm.crossings], room: ['All rooms', pm.rooms || []], firezone: ['All fire zones', pm.fireZones || []],
         text: ['All text labels', pm.texts], measurement: ['All measurements', pm.measurements] };
       const t = tables[kind];
       if (t) add(t[0], t[1]);
@@ -765,7 +765,7 @@ const PlanMarkup = {
   // cable keeps an end only when the part at that end was copied with it.
   _clip: null,
   _clipKinds: { element: ['elements', 'pmel'], route: ['routes', 'pmrt'], trench: ['trenches', 'pmtr'], crossing: ['crossings', 'pmcr'],
-    room: ['rooms', 'pmrm'], text: ['texts', 'pmtx'], measurement: ['measurements', 'pmms'] },
+    room: ['rooms', 'pmrm'], firezone: ['fireZones', 'pmfz'], text: ['texts', 'pmtx'], measurement: ['measurements', 'pmms'] },
   _clipPts(item) { return item.points ? item.points : item.p1 ? [item.p1, item.p2] : [item]; },
   copySelected() {
     const items = [];
@@ -895,7 +895,7 @@ const PlanMarkup = {
       items.push({ label: 'Delete', shortcut: 'Del', danger: true, action: () => this.deleteSelected() });
     } else {
       const pm = AppState.planMarkup;
-      const all = () => [...pm.elements, ...pm.routes, ...pm.trenches, ...pm.crossings, ...(pm.rooms || []),
+      const all = () => [...pm.elements, ...pm.routes, ...pm.trenches, ...pm.crossings, ...(pm.rooms || []), ...(pm.fireZones || []),
         ...pm.texts, ...pm.measurements].map(x => x.id);
       items.push({ label: 'Paste here', shortcut: 'Ctrl+V', disabled: !this.canPaste(), action: () => this.paste(pt) });
       items.push('---');
@@ -1025,6 +1025,7 @@ const PlanMarkup = {
       case 'route': return `Drawing ${rtName(t)} — click points; ✓ Done / Enter finishes, Esc cancels.`;
       case 'trench': return 'Trench — click points; ✓ Done / Enter finishes. Esc cancels.';
       case 'measurement': return 'Measure — click points; ✓ Done / Enter finishes. Esc cancels.';
+      case 'firezone': return 'Fire zone — click ≥3 corners; ✓ Done / Enter closes it. Esc cancels.';
       case 'room': return 'Room — click ≥3 points; ✓ Done / Enter closes it. Esc cancels.';
       case 'perimeter': return 'Perimeter — click points along the fence; ✓ Done / Enter finishes. Esc cancels.';
       case 'roomdetect': return 'Detect room — click inside a room, or Detect all. Shift-click adds, Alt-click subtracts. Esc to stop.';
@@ -1118,7 +1119,7 @@ const PlanMarkup = {
     const box = document.getElementById('plan-empty'), info = document.getElementById('plan-info');
     if (!box) return;
     const pm = AppState.planMarkup;
-    const empty = this.context === 'plan' && !['plans', 'dxfs', 'elements', 'routes', 'rooms', 'trenches', 'crossings', 'texts', 'measurements'].some(k => (pm[k] || []).length);
+    const empty = this.context === 'plan' && !['plans', 'dxfs', 'elements', 'routes', 'rooms', 'fireZones', 'trenches', 'crossings', 'texts', 'measurements'].some(k => (pm[k] || []).length);
     box.hidden = !empty;
     if (info) info.hidden = empty;
     if (!empty) return;

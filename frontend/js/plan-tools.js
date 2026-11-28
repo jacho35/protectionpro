@@ -76,7 +76,7 @@ const PlanTools = {
   // cable's terminals, so they're kept (and a straight 2-point cable has none).
   deleteVertexAt(pt) {
     if (typeof PlanSolar !== 'undefined' && PlanSolar.removeNodeAt(pt, PlanEngine.view.zoom)) return true;   // a solar roof's corner
-    for (const rm of (AppState.planMarkup.rooms || [])) {
+    for (const rm of this._polys()) {
       if (!PlanMarkup.selectedIds.has(rm.id) || rm.points.length <= ((rm.kind === 'perimeter' || rm.kind === 'escape' || rm.kind === 'obtrusive') ? 2 : 3)) continue;
       const vi = PlanEngine.findVertexAt(rm.points, pt, 9);
       if (vi < 0) continue;
@@ -186,10 +186,12 @@ PlanTools.register({
   _lastClick: null,  // {x, y, ids:[...], index} for tie-break cycling
 
   onActivate() { this._drag = null; this._marquee = null; },
+  // closed polygons the node gestures apply to: rooms and fire zones
+  _polys() { const pm = AppState.planMarkup; return (pm.rooms || []).concat(pm.fireZones || []); },
   // the edge of a room outline within 8 px of the point: { room, i } (edge i runs from point i to i + 1)
   _roomEdgeAt(pt) {
     const tol = 8 / PlanEngine.view.zoom;
-    for (const rm of (AppState.planMarkup.rooms || [])) {
+    for (const rm of this._polys()) {
       const n = rm.points.length, closed = !(rm.kind === 'perimeter' || rm.kind === 'escape' || rm.kind === 'obtrusive');
       for (let i = 0; i < (closed ? n : n - 1); i++) if (PlanEngine._distToSeg(pt, rm.points[i], rm.points[(i + 1) % n]) <= tol) return { room: rm, i };
     }
@@ -234,7 +236,7 @@ PlanTools.register({
     }
     // 1b) corner / edge midpoint of a selected room: drag to reshape, drag a
     // midpoint to add a corner there.
-    for (const rm of (pm.rooms || [])) {
+    for (const rm of this._polys()) {
       if (!PlanMarkup.selectedIds.has(rm.id)) continue;
       const vi = PlanEngine.findVertexAt(rm.points, pt, 8);
       if (vi >= 0) { this._drag = { kind: 'roomvertex', room: rm, index: vi, moved: false }; return; }
@@ -500,6 +502,7 @@ PlanTools.register({
     for (const m of PlanEngine.findMeasurementsAt(pt)) add(m.id);
     for (const c of PlanEngine.findCrossingsAt(pt)) add(c.id);
     const tx = this._textAt(pt); if (tx) out.push(tx.id);
+    for (const z of PlanEngine.findFireZonesAt(pt)) add(z.id);
     const rm = PlanEngine.findRoomAt(pt); if (rm) out.push(rm.id);
     return out;
   },
@@ -547,7 +550,7 @@ PlanTools.register({
     for (const c of pm.crossings) if (this._ptIn(c.p1, r) || this._ptIn(c.p2, r)) ids.push(c.id);
     for (const tx of pm.texts) if (this._ptIn(tx, r)) ids.push(tx.id);
     for (const m of pm.measurements) if (m.points.some(p => this._ptIn(p, r))) ids.push(m.id);
-    for (const rm of (pm.rooms || [])) if (rm.points.some(p => this._ptIn(p, r))) ids.push(rm.id);
+    for (const rm of this._polys()) if (rm.points.some(p => this._ptIn(p, r))) ids.push(rm.id);
     return ids;
   },
 
@@ -571,7 +574,7 @@ PlanTools.register({
       ctx.setLineDash([]);
       ctx.restore();
     }
-    for (const rm of (AppState.planMarkup.rooms || [])) {
+    for (const rm of this._polys()) {
       if (!PlanMarkup.selectedIds.has(rm.id) || rm.points.length < 3) continue;
       ctx.save();
       ctx.lineWidth = 1.5 / zoom; ctx.strokeStyle = '#2563eb';
@@ -933,7 +936,7 @@ PlanTools.register({
   // The floor's own markup (not the underlays): zones, devices, routes, text.
   _drawnLists() {
     const pm = AppState.planMarkup;
-    return ['rooms', 'elements', 'routes', 'trenches', 'crossings', 'texts', 'measurements'].map(k => pm[k]).filter(Array.isArray);
+    return ['rooms', 'fireZones', 'elements', 'routes', 'trenches', 'crossings', 'texts', 'measurements'].map(k => pm[k]).filter(Array.isArray);
   },
   _hasDrawn() { return this._drawnLists().some(a => a.length); },
   // Scale every drawn item by k about their common centre, so each keeps its
@@ -1045,6 +1048,16 @@ PlanTools.register(makePolylineTool('room', PLAN_DEFS.room.stroke, (pts, opts) =
   if (outdoor) r.kind = 'outdoor';
   AppState.planMarkup.rooms.push(r);
   PlanMarkup.selectOnly(r.id);
+  PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps();
+}));
+
+// FIRE ZONE — a closed polygon for the fire-alarm zone (Building); the fire Auto design names devices by it
+PlanTools.register(makePolylineTool('firezone', '#7c3aed', (pts) => {
+  if (pts.length < 3) { UI.toast('A fire zone needs at least 3 points.', 'warn'); return; }
+  const pm = AppState.planMarkup; pm.fireZones = pm.fireZones || [];
+  const z = { id: AppState.planGenId('pmfz'), name: PlanMarkup.nextCounter('_firezone', 'Zone '), points: pts };
+  pm.fireZones.push(z);
+  PlanMarkup.selectOnly(z.id);
   PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps();
 }));
 
