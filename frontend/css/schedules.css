@@ -1201,3 +1201,18 @@ body.dark-mode .dbm-tag:not(.grp) { color: #1e1e2e; }
 .pba-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
 .pba-foot .btn-primary { height: 40px; font-size: 14px; }
 .pba-link { background: none; border: 0; padding: 0; color: var(--accent-color, #1f5fd1); cursor: pointer; text-decoration: underline; }
+
+/* Building auto design — fire */
+.pbf-tablewrap { max-height: 220px; overflow: auto; border: 1px solid var(--border-color); border-radius: 6px; }
+.pbf-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pbf-table th { position: sticky; top: 0; background: var(--bg-secondary); text-align: left; padding: 4px 6px; }
+.pbf-table td { padding: 3px 6px; border-top: 1px solid var(--border-color); }
+.pbf-table select, .pbf-table input[type=number] { width: 100%; box-sizing: border-box; height: 26px; font-size: 12px; }
+.pbf-modes { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.pbf-modes .btn-small.on { background: var(--accent-color, #1f5fd1); color: #fff; }
+.pbf-zone { display: flex; gap: 6px; margin-bottom: 4px; }
+.pbf-zone input { flex: 1; height: 26px; }
+.pbf-opts { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.pbf-chk { font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
+.pbf-tiles { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 800px) { .pba-body { flex-direction: column; } .pba-panel { width: auto; border-left: 0; border-top: 1px solid var(--border-color); } }

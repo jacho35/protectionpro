@@ -16,7 +16,7 @@
  *   fireZones  [{ id, name, points }] user-drawn zone polygons
  *   settings   { useDetector: { useId: type }, listedHeatSpacing (NFPA heat, m), heatOnly (combo with the smoke sensor off),
  *               reducedTravel, sounders (default true), callPoints (true), strobes: 'auto' | 'all' | 'none',
- *               sounderDb1m (device output at 1 m, dB(A)), doorLossDb (sleeping rooms, doors closed), strobeRadius (m, manufacturer),
+ *               sounderDb1m (device output at 1 m, dB(A)), strobeRadius (m, manufacturer),
  *               defaultCeilH (3.0), step (coverage sample step 0.25), maxDetectors (150) }
  *
  * Every device: { id, kind: 'smoke'|'heat'|'combo'|'call'|'sounder'|'strobe'|'sounderstrobe', type (the plan def id), x, y (m),
@@ -25,7 +25,7 @@
  *
  * Not modelled (said in the checks, not hidden): beams / joists / honeycomb ceilings (Tables 1-2), the apex gain on a pitched
  * ceiling, walked travel distance (call points are proved on the straight line), loop and cable limits, sound loss through walls
- * other than the sleeping-room door.
+ * (a sounder outside a room serving it through the door).
  */
 const PlanBdFire = (() => {
   const Geom = typeof PlanBdGeom !== 'undefined' ? PlanBdGeom : require('./plan-bdgeom.js');
@@ -131,11 +131,11 @@ const PlanBdFire = (() => {
       if (st.sounders !== false) {
         const tgt = Rules.sounderTarget(basis, { areaM2: rr.area, stair: !!room.stair || room.use === 'stair', sleeping: !!room.sleeping || room.use === 'sleeping', backgroundDb: room.backgroundDb, private: room.private });
         const sleeping = !!room.sleeping || room.use === 'sleeping';
-        const out1 = st.sounderDb1m > 0 ? st.sounderDb1m : 100, loss = sleeping ? (st.doorLossDb != null ? st.doorLossDb : 20) : 0;
+        const out1 = st.sounderDb1m > 0 ? st.sounderDb1m : 100;
         if (tgt && tgt.target === 0) rr.sounders = { count: 0, note: 'exempt (area below ' + Rules.value(basis, 'sounder.skipBelowM2').v + ' m²)' };
         else {
           let radius = 12;
-          if (tgt && tgt.target != null) radius = Math.max(2, Math.pow(10, (out1 - loss - tgt.target) / 20));
+          if (tgt && tgt.target != null) radius = Math.max(2, Math.pow(10, (out1 - tgt.target) / 20));
           else check('warn', room, rr.name + ': sounder level needs the ambient noise (' + basis + ' sets it relative to ambient) — one sounder placed, check the level on site.', { ref: tgt ? tgt.ref : '' });
           if (tgt && tgt.max && out1 > tgt.max) check('warn', room, 'Sounder output ' + out1 + ' dB(A) at 1 m is above the ' + tgt.max + ' dB(A) limit.', { ref: tgt.ref });
           const lay = Geom.layout(P, { radius, clearance: 0.3, walls: room.walls, step: Math.max(0.5, (st.step || 0.25) * 2), maxDetectors: 30 });
@@ -164,7 +164,7 @@ const PlanBdFire = (() => {
           });
           strobes.forEach((p, j) => { if (!used.has(j)) add('strobe', room, p, { ref: '' }); });
           rr.sounders = { count: snd.length, target: tgt ? tgt.target : null, radius: r2(radius), visual: strobes.length };
-          if (sleeping) check('info', room, rr.name + ': ' + (tgt && tgt.target) + ' dB(A) at the pillow with doors closed, ' + loss + ' dB door loss assumed.', { ref: tgt ? tgt.ref : '' });
+          if (sleeping) check('info', room, rr.name + ': ' + (tgt && tgt.target) + ' dB(A) at the bedhead, sounders placed inside the room (a sounder outside would lose level through the door — not modelled).', { ref: tgt ? tgt.ref : '' });
         }
       }
     }

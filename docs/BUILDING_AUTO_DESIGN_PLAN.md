@@ -2,7 +2,7 @@
 
 Automated placement and checking of fire detection, switches and sockets on the Building floor plan, in the same pattern as the reticulation **Auto layout** (`plan-layout.js` / `plan-layout-ui.js`).
 
-Status: **planning agreed, geometry, rule tables and the fire engine built** (`plan-bdgeom.js`, `plan-bdrules.js`, `plan-bdfire.js`). The Auto design tool UI, `room.fire` / fire-zone data and the outputs are pending.
+Status: **planning agreed; geometry, rule tables, the fire engine and its dialog are built** (`plan-bdgeom.js`, `plan-bdrules.js`, `plan-bdfire.js`, `plan-bdfireui.js`). Zone / exit drawing on the plan itself, Fix buttons and the Issues / report outputs are pending; phase 2 (switches and sockets) has not started.
 
 ## 1. Decisions taken
 
@@ -37,7 +37,7 @@ Not there yet: a room-use model for non-lighting purposes, door / opening geomet
 | `frontend/js/plan-bdrules.js` | Design-basis rule tables (SANS / BS+EN 54 / NFPA 72), each value with a clause `ref` and a `provisional` flag | **SANS 10139:2021 done** (every value read from the standard, none provisional), `testing/unit/bdrules.test.js` + NFPA 72 (2016) done (22 tests in all; the heat detector's listed spacing is an input, its default is flagged provisional); BS 5839-1 starts from the SANS 10139 values (SANS is based on it), all provisional until checked against the BS text |
 | `frontend/js/plan-bdfire.js` | Pure fire engine: detector type, layout, call points, sounders / strobes, zoning, checks | **Done**, `testing/unit/bdfire.test.js` (20 tests). Call points are proved on the straight line (no walked-route graph yet); the sounder level uses a free-field model with an assumed 100 dB(A) at 1 m until a sounder library exists; SANS / BS give no visual-alarm coverage distance, so strobes take a manufacturer radius setting |
 | `frontend/js/plan-bdpower.js` | Pure switch and socket engine | Pending (phase 2) |
-| `frontend/js/plan-bdauto-ui.js` | The "Auto design" tool: Fire tab and Power tab | Pending |
+| `frontend/js/plan-bdfireui.js` | The "Auto design — fire…" dialog (Plan › Sync): room table, exits and zones drawn on the preview, live proposal, Checks, Create | **Done** (`testing/unit/bdfireui.test.js`). Zones / exits are drawn in the dialog and stored in `settings.fire`, not yet plan items. The Power tab is pending (phase 2) |
 
 Create writes real plan items tagged `auto: 'fire'` or `auto: 'power'`. The next Create replaces only that family. Hand-placed items are never touched.
 

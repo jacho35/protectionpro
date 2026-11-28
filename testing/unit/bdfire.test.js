@@ -105,8 +105,8 @@ ok('sounders: 65 dB(A) for a room over 60 m², 60 dB(A) at or under it (8.9.2.1(
   assert.strictEqual(kinds(tiny, 'sounder').length, 0);
 });
 
-ok('sleeping room: 75 dB(A) at the bedhead, door loss makes a quiet sounder add more (8.9.2.1(a)(3))', () => {
-  const r = F.design({ rooms: [room({ use: 'sleeping', points: rect(0, 0, 40, 4) })], settings: { callPoints: false, sounderDb1m: 90, doorLossDb: 20 } });
+ok('sleeping room: 75 dB(A) at the bedhead, a quiet sounder (90 dB at 1 m reaches 5.6 m) needs several along a long room (8.9.2.1(a)(3))', () => {
+  const r = F.design({ rooms: [room({ use: 'sleeping', points: rect(0, 0, 40, 4) })], settings: { callPoints: false, sounderDb1m: 90 } });
   assert.strictEqual(r.rooms[0].sounders.target, 75);
   assert(kinds(r, 'sounder').length >= 3, 'count ' + kinds(r, 'sounder').length);
 });
