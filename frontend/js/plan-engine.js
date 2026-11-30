@@ -1144,7 +1144,7 @@ const PlanEngine = {
       // Right-click a route node → delete it; otherwise cancel any tool gesture.
       const pt = this.screenToWorld(e.clientX, e.clientY);
       if (typeof PlanTools !== 'undefined' && PlanTools.deleteVertexAt && PlanTools.deleteVertexAt(pt)) return;
-      if (typeof PlanWalls !== 'undefined' && PlanTools.active && PlanTools.active.id === 'select' && PlanWalls.shiftClick(pt, this.view.zoom)) return;   // double-click a wall: a corner there
+      if (typeof PlanWalls !== 'undefined' && PlanTools.active && PlanTools.active.id === 'select' && (PlanWalls.roomShiftClick(pt, this.view.zoom) || PlanWalls.shiftClick(pt, this.view.zoom))) return;   // double-click a wall: a corner there
       // Select tool: the item menu (select similar, rotate, delete…). Any other
       // armed tool: right-click cancels the gesture as before.
       if (typeof PlanTools !== 'undefined' && PlanTools.active && PlanTools.active.id === 'select' &&

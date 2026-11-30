@@ -647,9 +647,11 @@ const PlanMarkup = {
     }
     const kill = (arr) => { for (let i = arr.length - 1; i >= 0; i--) if (this.selectedIds.has(arr[i].id)) arr.splice(i, 1); };
     kill(pm.elements); kill(pm.routes); kill(pm.trenches);
+    // a room on walls takes the walls that bound only it (a wall shared with a room that stays, stays)
+    const roomWalls = typeof PlanWalls !== 'undefined' ? PlanWalls.wallsOnlyOf((pm.rooms || []).filter(r => r.wall && this.selectedIds.has(r.id)).map(r => r.id)) : [];
     kill(pm.crossings); if (pm.rooms) kill(pm.rooms); kill(pm.texts); kill(pm.measurements);
-    const wallIds = (pm.walls || []).filter(w => this.selectedIds.has(w.id)).map(w => w.id);
-    if (wallIds.length && typeof PlanWalls !== 'undefined') { PlanWalls.deleteWalls(wallIds); PlanWalls.rebuild(); }   // the rooms they bounded keep their last outline
+    const wallIds = [...new Set((pm.walls || []).filter(w => this.selectedIds.has(w.id)).map(w => w.id).concat(roomWalls))];
+    if (wallIds.length && typeof PlanWalls !== 'undefined') { PlanWalls.deleteWalls(wallIds); PlanWalls.rebuild(); }   // rooms whose wall goes join their neighbour, or stay open
     this.selectedIds.clear();
     if (circuitTouched) {
       // Reflect the removed devices into the linked board schedules (zeroes
@@ -838,7 +840,13 @@ const PlanMarkup = {
         if (def && def.requiresEndpoints && (!it.fromId || !it.toId)) continue;   // a feeder / service needs both its ends
       }
       if (c.kind === 'room' && it.name) it.name = it.name + ' (copy)';
-      if (c.kind === 'room') delete it.wall;   // a copy is a plain room: the walls keep the original
+      if (c.kind === 'room') { delete it.wall; delete it.open; }
+      // an indoor room's copy gets walls of its own round it (rooms always have walls)
+      if (c.kind === 'room' && (it.kind || 'room') === 'room' && typeof PlanWalls !== 'undefined' && PlanWalls.wallsOn() && PlanEngine.factor()) {
+        const base = Object.assign({}, it); delete base.points; delete base.id;
+        const rm = PlanWalls.roomFromOutline(it.points, base);
+        if (rm) { made.push(rm.id); continue; }
+      }
       if (!pm[list]) pm[list] = [];
       pm[list].push(it); made.push(it.id);
     }

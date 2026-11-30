@@ -77,6 +77,7 @@ const PlanTools = {
   deleteVertexAt(pt) {
     if (typeof PlanSolar !== 'undefined' && PlanSolar.removeNodeAt(pt, PlanEngine.view.zoom)) return true;   // a solar roof's corner
     if (typeof PlanWalls !== 'undefined' && PlanWalls.removeAt(pt, PlanEngine.view.zoom)) return true;     // a wall corner (two walls join; a free end takes its wall)
+    if (typeof PlanWalls !== 'undefined' && PlanWalls.roomAltClick(pt, PlanEngine.view.zoom)) return true;  // a selected room's corner: that wall corner
     for (const rm of (AppState.planMarkup.rooms || [])) {
       if (rm.wall) continue;                                                                            // a room on walls: its corners are the walls'
       if (!PlanMarkup.selectedIds.has(rm.id) || rm.points.length <= ((rm.kind === 'perimeter' || rm.kind === 'escape' || rm.kind === 'obtrusive') ? 2 : 3)) continue;
@@ -239,6 +240,8 @@ PlanTools.register({
     if (typeof PlanWalls !== 'undefined') { const wn = PlanWalls.pressNode(pt, z); if (wn) { this._drag = wn; return; } }
     // 1a2) a door / window in a wall (no device on it): picks the wall, a drag slides the opening along it
     if (typeof PlanWalls !== 'undefined' && !e.shiftKey && !e.altKey && !PlanEngine.findElementAt(pt, 0)) { const od = PlanWalls.pressOpening(pt, z); if (od) { this._drag = od; return; } }
+    // 1a3) a selected room on walls: drag a corner (its wall corner moves) or an edge (that wall slides); the rooms on them follow
+    if (typeof PlanWalls !== 'undefined' && !e.shiftKey && !e.altKey) { const rd = PlanWalls.pressRoom(pt, z); if (rd) { this._drag = rd; return; } }
     // 1b) corner / edge midpoint of a selected room: drag to reshape, drag a
     // midpoint to add a corner there. (A room on walls follows its walls instead.)
     for (const rm of (pm.rooms || [])) {
@@ -298,7 +301,7 @@ PlanTools.register({
       if (rf) { const q = PlanTools.snap(pt, {}); PlanSolar.insertNode(rf.roof, rf.i, q); return; }
     }
     // 2a1) shift+click on a wall adds a corner there (the wall splits in two)
-    if (e.shiftKey && typeof PlanWalls !== 'undefined' && !PlanEngine.findElementAt(pt, 0) && PlanWalls.shiftClick(pt, z)) return;
+    if (e.shiftKey && typeof PlanWalls !== 'undefined' && !PlanEngine.findElementAt(pt, 0) && (PlanWalls.roomShiftClick(pt, z) || PlanWalls.shiftClick(pt, z))) return;
     // 2a) shift+click on the outline of a room / area inserts a corner there
     const roomShift = e.shiftKey && !rhShift ? this._roomEdgeAt(pt) : null;
     if (roomShift) {
@@ -590,7 +593,7 @@ PlanTools.register({
       ctx.restore();
     }
     for (const rm of (AppState.planMarkup.rooms || [])) {
-      if (!PlanMarkup.selectedIds.has(rm.id) || rm.points.length < 3 || rm.wall) continue;
+      if (!PlanMarkup.selectedIds.has(rm.id) || rm.points.length < 3 || (rm.wall && rm.open)) continue;   // a room on walls: its corners and edges are its walls'
       ctx.save();
       ctx.lineWidth = 1.5 / zoom; ctx.strokeStyle = '#2563eb';
       const n = rm.points.length, h = 5 / zoom;

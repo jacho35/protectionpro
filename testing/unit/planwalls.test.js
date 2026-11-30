@@ -299,4 +299,42 @@ ok('the room outline keeps its corner order (edge-keyed settings stay on their e
   near(rm.points[0].x, 100, 1e-6); near(rm.points[0].y, 100, 1e-6);
 });
 
+// ─── part 3: edit the room, its walls follow ───
+ok('a room corner maps to its wall corner, a room edge to the wall it runs along', () => {
+  const rm = W.roomFromOutline(R(0, 0, 4, 3));
+  const nd = W.roomCornerNode(rm, 0);
+  assert(nd && Math.abs(nd.x - rm.points[0].x) < 20 && Math.abs(nd.y - rm.points[0].y) < 20, 'the wall corner next to the room corner');
+  for (let i = 0; i < 4; i++) {
+    const w = W.roomEdgeWall(rm, i), a = rm.points[i], b = rm.points[(i + 1) % 4], g = W._geo(w);
+    assert(w, 'edge ' + i + ' has its wall');
+    near(W._distSeg({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, g.a, g.b).d, 11.5, 1e-6, 'edge on the wall face');
+  }
+});
+ok('dragging a room edge slides its wall: the room and its neighbour change together', () => {
+  const a = W.roomFromOutline(R(0, 0, 4, 3), { name: 'A' }), b = W.roomFromOutline(R(4.23, 0, 8, 3), { name: 'B' });
+  W.rebuild();
+  const ei = a.points.findIndex((p, i) => { const q = a.points[(i + 1) % 4]; return Math.abs(p.x - q.x) < 1e-6 && p.x > 300; });
+  const w = W.roomEdgeWall(a, ei);
+  const d = W.startMove(w, { x: 400, y: 150 }); W.dragMove(d, { x: 450, y: 150 }); W.rebuild();
+  near(m2(a), 4.5 * 3, 1e-6, 'A grows'); near(m2(b), 3.27 * 3, 1e-6, 'B shrinks');
+});
+ok('a wall drawn across a room splits it; the larger part keeps the room, the other is new', () => {
+  const rm = W.roomFromOutline(R(0, 0, 6, 4), { name: 'Hall' });
+  W.rebuild();
+  const made = W.addSegment({ x: 302, y: -20 }, { x: 302, y: 420 }, { t: 0.11 }, 1);
+  const r = W.rebuild({ newWalls: new Set(made) });
+  assert.strictEqual(pm().rooms.length, 2); assert.strictEqual(r.made.length, 1);
+  const other = r.made[0];
+  assert(m2(rm) > m2(other), `Hall (${m2(rm).toFixed(2)}) is the larger part, not ${m2(other).toFixed(2)}`);
+});
+ok('deleting a room takes the walls only it had; the wall shared with a neighbour stays', () => {
+  const a = W.roomFromOutline(R(0, 0, 4, 3), { name: 'A' }), b = W.roomFromOutline(R(4.23, 0, 8, 3), { name: 'B' });
+  W.rebuild();
+  const only = W.wallsOnlyOf([a.id]);
+  const shared = W.walls().filter(w => W.roomsOn(w.id).length === 2).map(w => w.id);
+  assert(only.length >= 3); assert(!only.some(id => shared.includes(id)), 'the shared wall is not taken');
+  pm().rooms = pm().rooms.filter(r => r !== a); W.deleteWalls(only); W.rebuild();
+  assert.strictEqual(pm().rooms.length, 1); assert(!b.open, 'B still closed'); near(m2(b), 3.77 * 3, 1e-6);
+});
+
 console.log(`${n} passed`);

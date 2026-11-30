@@ -617,6 +617,18 @@ const PlanWalls = {
         for (const id of fc.walls) { const l = this._faceRooms.get(id) || []; l.push(rm.id); this._faceRooms.set(id, l); }
       }
     }
+    // a wall drawn across a room splits it: the larger part keeps the room (its name and settings), the other is new
+    for (const m of made) {
+      const fm = faces.find(fc => fc.room && this._pip(this._interior(m.points), fc.pts)); if (!fm) continue;
+      for (const [r, fr] of placed) {
+        const pw = prev.get(r.id); if (!pw || fm.walls.filter(id => pw.has(id)).length < 2) continue;
+        if (Math.abs(this._sa(fm.room)) <= Math.abs(this._sa(fr.room))) continue;
+        const rp = r.points; r.points = this._alignTo(fm.room, rp); m.points = fr.room.map(p => ({ x: p.x, y: p.y }));
+        for (const [wid, rids] of this._faceRooms) this._faceRooms.set(wid, rids.map(id => id === r.id ? '\u0000' : id === m.id ? r.id : id).map(id => id === '\u0000' ? m.id : id));
+        placed.set(r, fm);
+        break;
+      }
+    }
     this._mapKey = this._mapKeyNow();
     if (!opts.quiet && typeof UI !== 'undefined') {
       if (merged.length) UI.toast(merged.map(m => `${m.drop.name || 'A room'} joined ${m.keep.name || 'its neighbour'}`).join(', ') + ': the wall between them is gone. Undo (Ctrl+Z) brings it back.', 'info', 6000);
@@ -1240,7 +1252,7 @@ const PlanWalls = {
 
   roomNote(rm) {
     if (rm.open) return `<div class="plan-field" style="font-size:12px;color:#b45309">The walls round this room don't close, so it keeps its last outline (dashed red). Draw the missing wall, or undo the change that opened it.</div>`;
-    return `<div class="plan-field" style="font-size:12px;color:var(--text-muted)">The room is the space inside its walls: move a wall to change it.</div>`;
+    return `<div class="plan-field" style="font-size:12px;color:var(--text-muted)">The room is the space inside its walls. Drag a corner or an edge to move its walls (the room next door follows); Shift-click an edge adds a corner, Alt-click a corner removes it. Delete takes the walls only this room has; delete the wall between two rooms to join them.</div>`;
   },
 
   // Clicks / changes inside the properties panel (routed here by plan-ui.js for any [data-pw]).
@@ -1297,10 +1309,16 @@ const PlanWalls = {
   },
   dragNode(d, pt) {
     const z = PlanEngine.view.zoom;
+    if (d.off) {                                         // grabbed by a room corner: the room corner follows the pointer, the wall corner keeps its offset
+      const q = PlanTools.snap(pt, { wantElements: false, ignoreIds: new Set([d.viaRoom && d.viaRoom.id]) });
+      d.node.x = q.x + d.off.x; d.node.y = q.y + d.off.y; d.moved = true;
+      this.rebuild({ quiet: true, live: true }); PlanEngine.requestDraw({ fg: true });
+      return;
+    }
     const other = this.nodes().find(n => n !== d.node && Math.hypot(n.x - pt.x, n.y - pt.y) <= 8 / z);
     const q = other ? { x: other.x, y: other.y } : PlanTools.snap(pt, { wantElements: false });
     d.node.x = q.x; d.node.y = q.y; d.moved = true;
-    this.rebuild({ quiet: true }); PlanEngine.requestDraw({ fg: true });
+    this.rebuild({ quiet: true, live: true }); PlanEngine.requestDraw({ fg: true });
   },
   endNode(d) {
     // dropped onto another corner: the two become one
@@ -1341,7 +1359,7 @@ const PlanWalls = {
     if (f && s.snapGrid) { const step = 0.05 / f; k = Math.round(k / step) * step; }   // 50 mm steps while the grid snap is on
     for (const o of d.p0) { o.n.x = o.x + d.nx * k; o.n.y = o.y + d.ny * k; }
     d.moved = true; d.offM = f ? k * f : null;
-    this.rebuild({ quiet: true }); PlanEngine.requestDraw({ fg: true });
+    this.rebuild({ quiet: true, live: true }); PlanEngine.requestDraw({ fg: true });
   },
   // A press on a door / window: its wall is picked and the opening drags along the wall.
   pressOpening(pt, zoom) {
@@ -1357,6 +1375,79 @@ const PlanWalls = {
     if (AppState.planMarkup.settings.snapGrid) { const st = 0.05 / f; s = Math.round(s / st) * st; }
     d.op.at = s * f; d.op.at = this._span(d.wall, d.op, f, g).c * f; d.moved = true;
     PlanEngine.requestDraw({ fg: true });
+  },
+
+  // ── a selected room on walls: its corners and edges are its walls' (rework part 3) ──
+  // The wall corner under a room corner: the nearest corner of its face's walls, within the walls' reach.
+  roomCornerNode(rm, i) {
+    const f = this._f(), p = rm.points[i]; if (!f || !p) return null;
+    const ws = this._faceWallsOf(rm).map(id => this.byId(id)).filter(Boolean); if (!ws.length) return null;
+    const reach = Math.max(...ws.map(w => w.t / 2 + (w.fin || 0))) / f * 1.6 + 1e-6, ids = new Set();
+    for (const w of ws) { ids.add(w.a); ids.add(w.b); }
+    let best = null, bd = reach;
+    for (const id of ids) { const n = this.node(id); const d = n ? Math.hypot(n.x - p.x, n.y - p.y) : Infinity; if (d < bd) { bd = d; best = n; } }
+    return best;
+  },
+  // The wall a room edge runs along (its face is the edge).
+  roomEdgeWall(rm, i) {
+    const f = this._f(), n = rm.points.length, a = rm.points[i], b = rm.points[(i + 1) % n]; if (!f || !a || !b) return null;
+    const L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 1e-9) return null;
+    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    let best = null, bd = Infinity;
+    for (const id of this._faceWallsOf(rm)) {
+      const w = this.byId(id), g = w && this._geo(w); if (!g) continue;
+      if (Math.abs(((b.x - a.x) * g.uy - (b.y - a.y) * g.ux) / L) > this.PARALLEL_SIN) continue;
+      const h = this._distSeg(m, g.a, g.b), off = Math.abs(h.d - (w.t / 2 + (w.fin || 0)) / f);
+      if (h.t <= 0 || h.t >= 1 || off > 0.02 / f + 1e-6 || off >= bd) continue;
+      bd = off; best = w;
+    }
+    return best;
+  },
+  _selRoomsOnWalls() { return (AppState.planMarkup.rooms || []).filter(r => r.wall && !r.open && PlanMarkup.selectedIds.has(r.id) && (r.points || []).length >= 3); },
+  _roomEdgeHit(rm, pt, zoom) {
+    const n = rm.points.length;
+    for (let i = 0; i < n; i++) if (PlanEngine._distToSeg(pt, rm.points[i], rm.points[(i + 1) % n]) <= 6 / zoom) return i;
+    return -1;
+  },
+  // A press on a selected room's corner (drag the wall corner) or edge (slide that wall).
+  pressRoom(pt, zoom) {
+    for (const rm of this._selRoomsOnWalls()) {
+      const vi = PlanEngine.findVertexAt(rm.points, pt, 8);
+      if (vi >= 0) { const nd = this.roomCornerNode(rm, vi); if (nd) return { kind: 'wallnode', node: nd, viaRoom: rm, off: { x: nd.x - rm.points[vi].x, y: nd.y - rm.points[vi].y }, moved: false }; }
+      const ei = this._roomEdgeHit(rm, pt, zoom);
+      if (ei >= 0) { const w = this.roomEdgeWall(rm, ei); if (w) return this.startMove(w, pt); }
+    }
+    return null;
+  },
+  // Shift-click a selected room's edge: a corner in its wall there.
+  roomShiftClick(pt, zoom) {
+    for (const rm of this._selRoomsOnWalls()) {
+      const ei = this._roomEdgeHit(rm, pt, zoom); if (ei < 0) continue;
+      const w = this.roomEdgeWall(rm, ei); if (!w) continue;
+      const g = this._geo(w), h = this._distSeg(pt, g.a, g.b);
+      this.splitWall(w, { x: h.x, y: h.y });
+      this.changed();
+      return true;
+    }
+    return false;
+  },
+  // Alt-click / double-click a selected room's corner: remove that wall corner.
+  roomAltClick(pt, zoom) {
+    for (const rm of this._selRoomsOnWalls()) {
+      const vi = PlanEngine.findVertexAt(rm.points, pt, 8); if (vi < 0) continue;
+      const nd = this.roomCornerNode(rm, vi); if (!nd) continue;
+      if (!this.removeNode(nd)) { UI.toast('A corner where three or more walls meet stays. Delete a wall instead.', 'info', 4000); return true; }
+      this.changed();
+      return true;
+    }
+    return false;
+  },
+  // The walls that bound only these rooms (none shared with a room that stays): deleting the rooms takes them.
+  wallsOnlyOf(roomIds) {
+    const gone = new Set(roomIds), out = [];
+    this._mapFresh();
+    for (const [wid, rids] of this._faceRooms) if (rids.length && rids.every(id => gone.has(id))) out.push(wid);
+    return out;
   },
 
   // Shift-click on a wall: a corner there (the wall splits in two)
