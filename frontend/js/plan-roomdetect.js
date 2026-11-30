@@ -886,7 +886,11 @@ Object.assign(PlanRoomDetect, {
     rd.hover = rd.hover !== false;        // preview the region under the pointer
     const ins = parseFloat(rd.insetM);
     rd.insetM = (!erf && Number.isFinite(ins)) ? Math.max(-2, Math.min(2, ins)) : 0;   // wall finish: + shrinks, − grows (rooms only; an erf is a point)
-    if (target === 'room') rd.walls = true;   // rooms always have walls (plan-walls.js): the strip between two rooms becomes one wall
+    if (target === 'room') {
+      rd.walls = true;   // rooms always have walls (plan-walls.js): the strip between two rooms becomes one wall
+      // one Building card (plan-walls.js): the finish is the inset, the door gap the gap to close
+      if (typeof PlanWalls !== 'undefined' && s.walls && typeof s.walls === 'object') { const w = PlanWalls.settings(); rd.insetM = w.fin; rd.gapM = w.doorMax; }
+    }
     return rd;
   },
 
@@ -1571,8 +1575,9 @@ Object.assign(PlanRoomDetect, {
     ctx.restore();
   },
 
-  renderOptions(el, target) {
+  renderOptions(el, target, embedded) {
     target = target || 'room';
+    if (target === 'room' && this.mode === 'draw') this.mode = 'create';   // drawing a room by hand is Draw › Room now
     const o = this.opts(target), lim = this.LIMITS[target], f = PlanEngine.factor();
     if (this.staged.target !== target) this.staged = { target, items: [] };
     const items = this.staged.items;
@@ -1598,14 +1603,15 @@ Object.assign(PlanRoomDetect, {
     const settings = `<details class="pf-settings" data-rd-settings${this._setOpen[target] ? ' open' : ''} style="border:1px solid var(--border-color,#d0d0d0);border-radius:6px;padding:6px 8px">
         <summary style="cursor:pointer"><b>Settings</b> <span style="color:var(--text-muted)">${summary.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))}</span></summary>
         <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
-        ${target === 'room' ? `<label>Wall finish: inset boundary by (m)
+        ${target === 'room' ? '<p style="margin:0;color:var(--text-muted)">Finish, door gap and wall layers are in the Building card.</p>' : ''}
+        ${target === 'room' && false ? `<label>Wall finish: inset boundary by (m)
           <input type="number" min="-2" max="2" step="0.01" data-rd="inset" style="width:100%"></label>
         <p style="margin:-4px 0 0;color:var(--text-muted)">${f ? 'Positive pulls the boundary in from the wall face (plaster, skirting); negative pushes it out, e.g. to the wall centre.' : 'Calibrate the plan to use an inset.'}</p>` : ''}
-        <label>Gap to close (m)
+        <label${target === 'room' ? ' hidden' : ''}>Gap to close (m)
           <input type="number" min="0" max="5" step="0.1" data-rd="gap" style="width:100%"></label>
-        <label>${target === 'erf' ? 'Boundary' : 'Wall'} layers (DXF, regex)
+        <label${target === 'room' ? ' hidden' : ''}>${target === 'erf' ? 'Boundary' : 'Wall'} layers (DXF, regex)
           <input type="text" data-rd="layers" style="width:100%"></label>
-        <label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-rd="hatch"> <span>Hatched and solid ${target === 'erf' ? 'boundaries' : 'walls'} on those layers count as ${target === 'erf' ? 'boundaries' : 'walls'} (their outline is the face)</span></label>
+        <label style="display:${target === 'room' ? 'none' : 'flex'};gap:6px;align-items:flex-start"><input type="checkbox" data-rd="hatch"> <span>Hatched and solid ${target === 'erf' ? 'boundaries' : 'walls'} on those layers count as ${target === 'erf' ? 'boundaries' : 'walls'} (their outline is the face)</span></label>
         <label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-rd="samelayer"> <span>Use one layer at a time: lines of different layers are never joined into one ${lim.noun} boundary</span></label>
         <label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-rd="hover"> <span>Preview the ${lim.noun} under the pointer${this._hoverOff ? ' (switched off: this drawing is too slow for it)' : ''}</span></label>
         </div></details>`;
@@ -1613,11 +1619,12 @@ Object.assign(PlanRoomDetect, {
         <p style="margin:0">A plain click ${target === 'erf' ? 'places an erf' : 'creates the ' + lim.noun} now. Shift-click adds it to the set, Alt-click takes it out. Esc to stop.${target === 'room' ? ' Rooms you Shift-click into the set become one room on Create: it spans the lines and walls (up to 400 mm) between them, and parts that do not touch are joined across the shortest gap. Detect all keeps one room per region.' : ''}</p>
         ${target === 'erf' ? '<p style="margin:0">An unserviced erf (a park, open space, servitude) gets no supply, service, fibre duct or Demand row; Auto layout\'s cables go round it. It is drawn hatched grey.</p>' : ''}
         <p style="margin:0">With a plan image the lines are the dark pixels. ${target === 'erf' ? 'Detected erven are placed as Erf points and appear in Demand.' : 'Drag a corner to reshape a room; drag a midpoint to add a corner; double-click a corner to remove it.'}</p></div></details>`;
-    el.innerHTML = `<div class="plan-props-title">Detect ${lim.nouns}</div>
+    el.innerHTML = `${embedded ? '' : `<div class="plan-props-title">Detect ${lim.nouns}</div>`}
       <div class="plan-props-body" style="display:flex;flex-direction:column;gap:10px;font-size:13px">
+        ${target === 'room' && typeof PlanWalls !== 'undefined' ? PlanWalls.buildingCard() : ''}
         ${settings}
         <button type="button" class="plan-btn" data-rd-all style="font-weight:600">Detect all ${lim.nouns}</button>
-        <div style="display:flex;gap:6px;flex-wrap:wrap" role="group" aria-label="Click action">${modeBtn('create', 'Create')}${modeBtn('add', 'Add to set')}${modeBtn('subtract', 'Subtract')}${modeBtn('draw', 'Draw')}${target === 'erf' ? modeBtn('mark', 'Mark unserviced') : ''}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap" role="group" aria-label="Click action">${modeBtn('create', 'Create')}${modeBtn('add', 'Add to set')}${modeBtn('subtract', 'Subtract')}${target === 'room' ? '' : modeBtn('draw', 'Draw')}${target === 'erf' ? modeBtn('mark', 'Mark unserviced') : ''}</div>
         ${target === 'erf' ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap" role="group" aria-label="New erven are"><span>New erven are</span>
           <button type="button" class="plan-btn" data-rd-serv="0" aria-pressed="${!this.erfServ}" style="${!this.erfServ ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">Serviced</button>
           <button type="button" class="plan-btn" data-rd-serv="1" aria-pressed="${this.erfServ}" style="${this.erfServ ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">Unserviced</button></div>
@@ -1633,6 +1640,7 @@ Object.assign(PlanRoomDetect, {
       </div>`;
     const sd = el.querySelector('[data-rd-settings]');
     if (sd) sd.addEventListener('toggle', () => { this._setOpen[target] = sd.open; });   // open / folded is remembered per tool
+    if (target === 'room' && typeof PlanWalls !== 'undefined') PlanWalls._bindCard(el);
     el.querySelector('[data-rd="gap"]').value = o.gapM;
     el.querySelector('[data-rd="layers"]').value = o.layers;
     const insEl = el.querySelector('[data-rd="inset"]');
@@ -1654,7 +1662,7 @@ Object.assign(PlanRoomDetect, {
     hb.addEventListener('change', (e) => { o.hatch = e.target.checked; PlanMarkup.markDirty(); this.leak = null; this._changed(); });
     hv.addEventListener('change', (e) => { o.hover = e.target.checked; PlanMarkup.markDirty(); this._setHover(null); });
     const fx = el.querySelector('[data-rd-fixgap]');
-    if (fx) fx.addEventListener('click', () => { o.gapM = parseFloat(fx.dataset.rdFixgap); PlanMarkup.markDirty(); this.leak = null; UI.toast(`Gap set to ${o.gapM.toFixed(1)} m. Click inside again.`, 'info', 4000); this._changed(); });
+    if (fx) fx.addEventListener('click', () => { o.gapM = parseFloat(fx.dataset.rdFixgap); if (target === 'room' && typeof PlanWalls !== 'undefined') PlanWalls.settings().doorMax = Math.max(0.5, Math.min(3, o.gapM)); PlanMarkup.markDirty(); this.leak = null; UI.toast(`Gap set to ${o.gapM.toFixed(1)} m. Click inside again.`, 'info', 4000); this._changed(); });
     el.querySelector('[data-rd-all]').addEventListener('click', () => this.detectAll(target));
     el.querySelector('[data-rd-create]').addEventListener('click', () => this.createStaged());
     el.querySelector('[data-rd-clear]').addEventListener('click', () => this.clearStaged());

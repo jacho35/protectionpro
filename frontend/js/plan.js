@@ -1037,9 +1037,11 @@ const PlanMarkup = {
       case 'route': return `Drawing ${rtName(t)} — click points; ✓ Done / Enter finishes, Esc cancels.`;
       case 'trench': return 'Trench — click points; ✓ Done / Enter finishes. Esc cancels.';
       case 'measurement': return 'Measure — click points; ✓ Done / Enter finishes. Esc cancels.';
-      case 'room': return 'Room — click ≥3 points; ✓ Done / Enter closes it. Esc cancels.';
+      case 'room': return t === 'outdoor' ? 'Outdoor area — click ≥3 points; ✓ Done / Enter closes it. Esc cancels.' : 'Room — click the room’s inside corners (the walls go outside); ✓ Done / Enter closes it. Esc cancels.';
+      case 'roomrect': return 'Rectangle room — click two opposite inside corners (or drag); the walls go outside. Esc cancels.';
+      case 'detect': return 'Detect — click inside a room to take it with its walls; Shift-click rooms into one; Alt-click a wall drops it. Enter creates, Esc clears.';
       case 'walldetect': return 'Detect walls — from the DXF wall lines (Detect walls on the drawing) or a drawn outline (Pick an outline). Enter creates, Esc clears.';
-      case 'wallopening': return `Placing ${t === 'window' ? 'windows' : 'doors'} — click on a wall. Drag one along its wall with Select; Esc stops.`;
+      case 'wallopening': return `Placing ${t === 'window' ? 'windows' : t === 'opening' ? 'openings' : 'doors'} — click on a wall. Drag one along its wall with Select; Esc stops.`;
       case 'wall': return 'Walls — click corner to corner; click the first corner again to close a room. Enter finishes, Backspace takes the last wall back.';
       case 'perimeter': return 'Perimeter — click points along the fence; ✓ Done / Enter finishes. Esc cancels.';
       case 'roomdetect': return 'Detect room — click inside a room, or Detect all. Shift-click adds, Alt-click subtracts. Esc to stop.';

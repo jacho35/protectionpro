@@ -197,7 +197,10 @@ const PlanWalls = {
     w.draw = ['centre', 'outer', 'inner'].includes(w.draw) ? w.draw : 'centre';   // the Wall tool's clicks are the centreline, the outside face or the inside face
     w.tExt = num(w.tExt, 0.05, 1, 0.23);     // Make walls from rooms: an outside edge's wall
     w.tInt = num(w.tInt, 0.05, 1, 0.11);     // … rooms drawn touching (no gap to measure); Detect walls: a single line inside an outline
-    w.doorMax = num(w.doorMax, 0.5, 3, 1.2); // Detect walls: a gap in a wall up to this is a door
+    w.doorMax = num(w.doorMax, 0.5, 3, 1.2); // a gap in a wall up to this is a door (Detect); also Detect room's gap to close
+    w.minWallLen = num(w.minWallLen, 0, 5, 0.6);   // Detect: shorter found pieces start dropped
+    if (!Array.isArray(w.skipLayers)) w.skipLayers = []; w.skipLayers = w.skipLayers.filter(v => typeof v === 'string').slice(0, 50);   // DXF layers Detect leaves out
+    w.drawMode = ['walls', 'room', 'rect', 'shape'].includes(w.drawMode) ? w.drawMode : 'rect';   // the Draw row's last mode
     return w;
   },
 
@@ -1142,40 +1145,98 @@ const PlanWalls = {
       <p style="font-size:12px;color:var(--text-muted);margin:4px 0 0">Drag a door or window along its wall to move it.</p>`;
   },
 
-  // The Wall tool's options (the panel while the tool is armed).
-  renderOptions(el) {
-    const s = this.settings(), f = this._f();
-    el.innerHTML = `<div class="plan-props-title">Walls</div>
+  // ─────────────────────────── the Space panels: Draw, Openings, the Building card ───────────────────────────
+  DRAW_TOOLS: { walls: 'wall', room: 'room', rect: 'roomrect', shape: 'roomshape' },
+  // The tool the Draw row arms: the last Draw mode used.
+  drawTool() { return this.DRAW_TOOLS[this.settings().drawMode] || 'roomrect'; },
+  isDrawTool(t) { return !!t && (t.id === 'wall' || t.id === 'roomrect' || (t.id === 'room' && !(t._opts && t._opts.type === 'outdoor'))); },
+
+  /**
+   * The one Building settings card (a folded <details>, its summary the values in use): outside / inside wall
+   * thickness, the finish, the door gap, the shortest wall a detection keeps and the DXF wall layers. Draw, Detect and
+   * the upgrade of old projects all read these (the door gap is also Detect room's gap to close; the finish its inset).
+   */
+  buildingCard() {
+    const s = this.settings(), rd = typeof PlanRoomDetect !== 'undefined' ? PlanRoomDetect.opts('room') : { layers: '', hatch: true };
+    const short = (v) => v.length > 18 ? v.slice(0, 17) + '…' : v;
+    const summary = `outside ${Math.round(s.tExt * 1000)} · inside ${Math.round(s.tInt * 1000)} · finish ${Math.round(s.fin * 1000)} mm · doors ≤ ${s.doorMax} m · layers ${short(rd.layers || '')}`;
+    const num = (k, label, v, min, max, step) => `<label class="plan-field" style="font-size:12px">${label}<input type="number" min="${min}" max="${max}" step="${step}" data-pw="${k}" value="${v}" style="width:100%"></label>`;
+    return `<details class="pf-settings" data-pw-settings${this._bOpen ? ' open' : ''} style="border:1px solid var(--border-color,#d0d0d0);border-radius:6px;padding:6px 8px;margin-bottom:8px">
+      <summary style="cursor:pointer;font-size:13px"><b>Building</b> <span style="color:var(--text-muted)">${escHtml(summary)}</span></summary>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;margin-top:6px">
+        ${num('b-text', 'Outside wall (mm)', Math.round(s.tExt * 1000), 50, 1000, 5)}
+        ${num('b-tint', 'Inside wall (mm)', Math.round(s.tInt * 1000), 50, 1000, 5)}
+        ${num('b-fin', 'Finish, each face (mm)', Math.round(s.fin * 1000), 0, 100, 1)}
+        ${num('b-door', 'Door gaps up to (m)', s.doorMax, 0.5, 3, 0.1)}
+      </div>
+      <div style="font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted);margin-top:6px">Detect</div>
+      <label class="plan-field" style="font-size:12px">Wall layers (DXF, regex)<input type="text" data-pw="b-layers" value="${escHtml(rd.layers || '')}" style="width:100%"></label>
+      <label style="display:flex;gap:6px;font-size:12px;margin:2px 0"><input type="checkbox" data-pw="b-hatch"${rd.hatch ? ' checked' : ''}> Hatched walls count as walls</label>
+      ${num('b-minlen', 'Shortest wall kept (m)', s.minWallLen, 0, 5, 0.1)}
+      ${(s.skipLayers || []).length ? `<div class="plan-field" style="font-size:12px">Layers left out: ${s.skipLayers.map(l => `<button type="button" class="plan-btn" data-pw="b-unskip" data-l="${escHtml(l)}" title="Use this layer again" style="padding:1px 8px">${escHtml(l)} ✕</button>`).join(' ')}</div>` : ''}
+      <p style="font-size:11px;color:var(--text-muted);margin:4px 0 0">Stored with the project. Draw, Detect and the clean-up of old projects all use these.</p>
+    </details>`;
+  },
+  _bindCard(el) { const d = el.querySelector('[data-pw-settings]'); if (d) d.addEventListener('toggle', () => { this._bOpen = d.open; }); },
+  _onCard(k, t, isClick, isChange) {
+    const s = this.settings(), rd = typeof PlanRoomDetect !== 'undefined' ? PlanRoomDetect.opts('room') : {};
+    const mm = (v, lo, hi) => { const x = parseFloat(v); return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) / 1000 : null; };
+    const num = (v, lo, hi) => { const x = parseFloat(v); return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : null; };
+    if (k === 'b-unskip' && isClick) s.skipLayers = (s.skipLayers || []).filter(l => l !== t.dataset.l);
+    else if (k === 'b-hatch' && isChange) rd.hatch = t.checked;
+    else if (!isChange) return false;
+    else if (k === 'b-text') { const v = mm(t.value, 50, 1000); if (v) s.tExt = v; }
+    else if (k === 'b-tint') { const v = mm(t.value, 50, 1000); if (v) s.tInt = v; }
+    else if (k === 'b-fin') { const v = mm(t.value, 0, 100); s.fin = v || 0; }
+    else if (k === 'b-door') { const v = num(t.value, 0.5, 3); if (v != null) { s.doorMax = v; rd.gapM = v; } }
+    else if (k === 'b-layers') rd.layers = t.value || (typeof PlanRoomDetect !== 'undefined' ? PlanRoomDetect._defLayers('room') : '');
+    else if (k === 'b-minlen') { const v = num(t.value, 0, 5); if (v != null) s.minWallLen = v; }
+    else return false;
+    PlanMarkup.markDirty();
+    if (typeof PlanWallDetect !== 'undefined' && PlanWallDetect.settingsChanged) PlanWallDetect.settingsChanged(k);
+    PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true });
+    return true;
+  },
+
+  // The Draw panel: Walls · Room · Rectangle · Shape, the Building card, then the mode's own options.
+  renderDrawPanel(el, tool) {
+    const s = this.settings(), f = this._f(), cur = tool.id === 'wall' ? 'walls' : tool.id === 'roomrect' ? 'rect' : 'room';
+    const chip = (v, l) => `<button type="button" class="plan-btn" data-pw="dmode" data-v="${v}" aria-pressed="${cur === v}" style="${cur === v ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${l}</button>`;
+    el.innerHTML = `<div class="plan-props-title">Draw</div>
       ${f ? '' : '<p style="color:#b45309;font-size:13px">Calibrate the plan first: walls are drawn at their real thickness.</p>'}
-      <div class="plan-field"><label>Thickness of new walls</label>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px" role="group" aria-label="Draw">${chip('walls', 'Walls')}${chip('room', 'Room')}${chip('rect', 'Rectangle')}${chip('shape', 'Shape…')}</div>
+      ${this.buildingCard()}
+      ${cur === 'walls' ? this._wallOptsHtml() : this._roomOptsHtml(cur === 'rect')}`;
+    this._bindCard(el);
+  },
+  _roomOptsHtml(rect) {
+    const s = this.settings(), f = this._f();
+    return `<p style="font-size:13px;margin:4px 0 8px"><b>The corners you click are the inside of the room</b> (its clear floor). The walls are built outside them, ${Math.round(s.tExt * 1000)} mm thick (Building), so the room’s area is exactly what you click.</p>
+      ${rect ? '<p style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Click two opposite corners, or press, drag and let go. Esc cancels.</p>' : '<p style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Click the corners; Enter or the first corner closes it. Backspace takes one back, Esc cancels.</p>'}
+      ${f ? '<p style="font-size:12px;color:var(--text-muted);margin:4px 0">A side drawn along a wall that is already there (on its face, or closer than a wall’s thickness) uses that wall, so rooms drawn side by side share one wall.</p>' : '<p style="color:#b45309;font-size:13px">Calibrate the plan to build the walls; until then the room is drawn without them.</p>'}`;
+  },
+  _wallOptsHtml() {
+    const s = this.settings();
+    return `<div class="plan-field"><label>Thickness of the walls you draw</label>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${this._chips(s.t, 'st')}
           <label style="display:flex;align-items:center;gap:4px"><input type="number" min="50" max="1000" step="5" data-pw="stmm" value="${Math.round(s.t * 1000)}" aria-label="Thickness in mm" style="width:72px"> mm</label></div></div>
       <div class="plan-field"><label>Clicks are the</label>
         <div style="display:flex;gap:6px;flex-wrap:wrap" role="group" aria-label="Clicks are the">${[['centre', 'Centreline'], ['outer', 'Outside face'], ['inner', 'Inside face']].map(([k, l]) => `<button type="button" class="plan-btn" data-pw="sdraw" data-v="${k}" aria-pressed="${s.draw === k}" style="${s.draw === k ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${l}</button>`).join('')}</div>
-        ${s.draw === 'centre' ? '' : '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">The wall goes on one side of the line you click (shown as you draw); press F to put it on the other side. When you close a loop, the wall goes inside an outside face and outside an inside face, whichever way you drew.</div>'}</div>
+        ${s.draw === 'centre' ? '' : '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">The wall goes on one side of the line you click (shown as you draw); press F to put it on the other side. When you close a loop, the wall goes inside an outside face and outside an inside face, whichever way you drew. Tracing a building outline on its outside face gives its outside walls.</div>'}</div>
       <div class="plan-field"><label>Wall type ${this._kindSel(s.kind, 'skind')}</label></div>
-      <div class="plan-field"><label>Finish each side (mm)
-        <input type="number" min="0" max="100" step="1" data-pw="sfin" value="${Math.round(s.fin * 1000)}" style="width:100%"></label></div>
-      <p style="font-size:12px;color:var(--text-muted);margin:4px 0 10px">Click from corner to corner; clicks snap to wall corners and onto walls (a T). Click the first corner again to close the loop: a room appears inside it. Enter finishes, Backspace takes back the last wall, Esc leaves the tool. Rooms are measured to the wall faces, less the finish.</p>
-      <div class="plan-props-sec">Doors and windows</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 10px"><button type="button" class="plan-btn" data-pw="op-tool" data-v="door"${f ? '' : ' disabled'}>Place doors</button><button type="button" class="plan-btn" data-pw="op-tool" data-v="window"${f ? '' : ' disabled'}>Place windows</button></div>
-      <div class="plan-props-sec">Rooms</div>
-      <p style="font-size:12px;color:var(--text-muted);margin:4px 0">Rooms drawn with Room, Rectangle room or Room from a shape get walls of their own: the corners you click are the room's inside and the walls go outside them, ${Math.round(s.tExt * 1000)} mm thick. A side along a wall already there uses that wall.</p>`;
+      <p style="font-size:12px;color:var(--text-muted);margin:4px 0 10px">Click from corner to corner; clicks snap to wall corners and onto walls (a T). Click the first corner again to close the loop: a room appears inside it. Enter finishes, Backspace takes back the last wall, Esc leaves the tool. A wall drawn along one already there becomes part of it.</p>`;
   },
-
-  // The panel while Room or Rectangle room is armed: the clicks are the room's inside, the walls go outside.
-  renderRoomOptions(el, rect) {
-    const s = this.settings(), f = this._f(), on = this.wallsOn();
-    el.innerHTML = `<div class="plan-props-title">${rect ? 'Rectangle room' : 'Room'}</div>
-      <p style="font-size:13px;margin:4px 0 8px"><b>The corners you click are the inside of the room</b> (its clear floor). ${on ? 'The walls are built outside them, so the room’s area is exactly what you click.' : ''}</p>
-      ${rect ? '<p style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Click two opposite corners, or press, drag and let go. Esc cancels.</p>' : '<p style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Click the corners; Enter or the first corner closes it. Backspace takes one back, Esc cancels.</p>'}
-      ${on && f ? `<div class="plan-field"><label>Walls built round it (mm)
-        <input type="number" min="50" max="1000" step="5" data-pw="stext" value="${Math.round(s.tExt * 1000)}" style="width:100%"></label></div>
-      <div class="plan-field"><label>Finish each side (mm)
-        <input type="number" min="0" max="100" step="1" data-pw="sfin" value="${Math.round(s.fin * 1000)}" style="width:100%"></label></div>
-      <p style="font-size:12px;color:var(--text-muted);margin:4px 0">A side drawn along a wall that is already there (on its face, or closer than a wall's thickness) uses that wall, so rooms drawn side by side share one wall.</p>`
-      : on ? '<p style="color:#b45309;font-size:13px">Calibrate the plan to build the walls; until then the room is drawn without them.</p>' : ''}`;
+  // The Openings panel: the type to place, then click on a wall.
+  renderOpeningsPanel(el, type) {
+    const f = this._f(), chip = (v, l) => `<button type="button" class="plan-btn" data-pw="op-tool" data-v="${v}" aria-pressed="${type === v}" style="${type === v ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${l}</button>`;
+    el.innerHTML = `<div class="plan-props-title">Openings</div>
+      ${f ? '' : '<p style="color:#b45309;font-size:13px">Calibrate the plan first.</p>'}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px" role="group" aria-label="Type">${chip('door', 'Door')}${chip('window', 'Window')}${chip('opening', 'Opening')}</div>
+      <p style="font-size:12px;color:var(--text-muted);margin:4px 0">Click on a wall to put a ${(this.OPENING[type] || this.OPENING.door).name.toLowerCase()} there (${Math.round((this.OPENING[type] || this.OPENING.door).w * 1000)} mm wide; 50 mm steps with the grid snap). Select its wall to set the width, hinge, the side it opens to and its material; drag it along the wall to move it. Esc stops.</p>`;
   },
+  // Kept for callers that still ask for the Walls panel by name.
+  renderOptions(el) { this.renderDrawPanel(el, { id: 'wall' }); },
+  renderRoomOptions(el, rect) { this.renderDrawPanel(el, { id: rect ? 'roomrect' : 'room' }); },
 
   roomNote(rm) {
     if (rm.open) return `<div class="plan-field" style="font-size:12px;color:#b45309">The walls round this room don't close, so it keeps its last outline (dashed red). Draw the missing wall, or undo the change that opened it.</div>`;
@@ -1193,6 +1254,8 @@ const PlanWalls = {
     if (k === 'st' && isClick) { s.t = +t.dataset.v / 1000; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); return true; }
     if (k === 'stmm' && isChange) { const v = mm(t.value, 50, 1000); if (v) s.t = v; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); return true; }
     if (k === 'skind' && isChange) { s.kind = t.value; if (s.kind === 'internal' && s.t > 0.2) s.t = 0.11; if (s.kind === 'external' && s.t < 0.2) s.t = 0.23; if (s.kind === 'partition' && s.t > 0.12) s.t = 0.1; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); return true; }
+    if (k.startsWith('b-')) return this._onCard(k, t, isClick, isChange) || true;
+    if (k === 'dmode' && isClick) { s.drawMode = t.dataset.v; PlanMarkup.markDirty(); PlanTools.set(this.DRAW_TOOLS[s.drawMode] || 'roomrect'); PlanMarkup.refreshProps(); return true; }
     if (k === 'stext' && isChange) { const v = mm(t.value, 50, 1000); if (v) s.tExt = v; PlanMarkup.markDirty(); PlanEngine.requestDraw({ fg: true }); return true; }
     if (k === 'sfin' && isChange) { const v = mm(t.value, 0, 100); s.fin = v || 0; PlanMarkup.markDirty(); return true; }
     if (k === 'op-tool' && isClick) { PlanTools.set('wallopening', { type: t.dataset.v }); return true; }
