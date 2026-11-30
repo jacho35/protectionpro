@@ -192,4 +192,14 @@ ok('the house outline is the outside perimeter plus every room’s, nothing insi
   near(len, 2 * (12.23 + 8.23) + 2 * (4.83 + 7.77) + 2 * (6.83 + 4.33) + 2 * (3.39 + 3.33) + 2 * (3.33 + 3.33), 1e-6, 'outline m');
 });
 
+ok('drawing along a face: an open chain moves to one side with mitred corners; a closed one inwards (outside face) or outwards (inside face)', () => {
+  const L = W.offsetChain([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }], 10, false);
+  assert.deepStrictEqual(L.map(p => [Math.round(p.x), Math.round(p.y)]), [[0, 10], [90, 10], [90, 100]]);   // right of travel on screen
+  const sq = [{ x: 0, y: 0 }, { x: 600, y: 0 }, { x: 600, y: 400 }, { x: 0, y: 400 }];
+  for (const p of [sq, sq.slice().reverse()]) {                       // either way round
+    near(PlanEngine._polyArea(W.offsetChain(p, 11.5, true)), 577 * 377, 1e-6, 'outside face: centreline inside');
+    near(PlanEngine._polyArea(W.offsetChain(p, -11.5, true)), 623 * 423, 1e-6, 'inside face: centreline outside');
+  }
+});
+
 console.log(`${n} passed`);

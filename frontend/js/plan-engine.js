@@ -404,6 +404,7 @@ const PlanEngine = {
     if (typeof RoadSectionsUI !== 'undefined' && RoadSectionsUI.overlayOn() && PlanLayers.alpha('routeTypes', ['street'])) RoadSectionsUI.drawOverlay(ctx, z);   // roads in their road section's colour   // kerb lines and kerb returns of the streets that have a carriageway
     this._drawLoadFeeds(ctx);
     for (const el of pm.elements) this._drawElementEntity(ctx, el, sel.has(el.id));
+    if (typeof WifiWS !== 'undefined' && WifiWS.ownsMarker(false)) WifiWS.drawMarkers(ctx, z, sel);   // access points over the heat map
     this._drawServedOver(ctx, served, z);
     for (const tx of pm.texts) this._drawText(ctx, tx, sel.has(tx.id));
     for (const m of pm.measurements) this._drawMeasurement(ctx, m, sel.has(m.id));
@@ -637,6 +638,7 @@ const PlanEngine = {
   },
 
   _drawElementEntity(ctx, el, selected) {
+    if (el.type === 'bd_wap' && typeof WifiWS !== 'undefined' && WifiWS.ownsMarker(this._exportingWifi)) return;   // the WiFi tab draws its own marker over the heat map
     const def = PLAN_DEFS.element(el.type);
     const color = this._colourOf(el.id) || (el.type === 'load' ? PlanLoads.color(el) : PLAN_DEFS.elementColor(el.type, AppState.planMarkup.styles));
     const half = this.glyphHalf(el.type, el.props, el);
@@ -922,7 +924,9 @@ const PlanEngine = {
     for (const c of pm.crossings) this._drawCrossing(ctx, c, false);
     for (const r of pm.routes) this._drawRoute(ctx, r, false);
     this._drawLoadFeeds(ctx);
-    for (const el of pm.elements) this._drawElementEntity(ctx, el, false);
+    this._exportingWifi = true;
+    try { for (const el of pm.elements) this._drawElementEntity(ctx, el, false); } finally { this._exportingWifi = false; }
+    if (typeof WifiWS !== 'undefined' && WifiWS.ownsMarker(true)) WifiWS.drawMarkers(ctx, scale, new Set());
     for (const tx of pm.texts) this._drawText(ctx, tx, false);
     for (const m of pm.measurements) this._drawMeasurement(ctx, m, false);
     } finally {
