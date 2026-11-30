@@ -1032,6 +1032,7 @@ const PlanMarkup = {
       case 'trench': return 'Trench — click points; ✓ Done / Enter finishes. Esc cancels.';
       case 'measurement': return 'Measure — click points; ✓ Done / Enter finishes. Esc cancels.';
       case 'room': return 'Room — click ≥3 points; ✓ Done / Enter closes it. Esc cancels.';
+      case 'wallopening': return `Placing ${t === 'window' ? 'windows' : 'doors'} — click on a wall. Drag one along its wall with Select; Esc stops.`;
       case 'wall': return 'Walls — click corner to corner; click the first corner again to close a room. Enter finishes, Backspace takes the last wall back.';
       case 'perimeter': return 'Perimeter — click points along the fence; ✓ Done / Enter finishes. Esc cancels.';
       case 'roomdetect': return 'Detect room — click inside a room, or Detect all. Shift-click adds, Alt-click subtracts. Esc to stop.';
