@@ -22,6 +22,7 @@ const PlanSpace = {
       { kind: 'roomshape', type: 'roomshape', name: 'Room from a shape', color: c, desc: 'Rectangle, L, T, U or any outline' },
       { kind: 'roomdetect', type: 'roomdetect', name: 'Detect room', color: c, desc: 'Every closed room at once from the drawing, or click inside one' },
       { kind: 'wall', type: 'wall', name: 'Walls', color: '#475569', desc: 'Corner to corner; rooms fill in between' },
+      { kind: 'walldetect', type: 'walldetect', name: 'Detect walls', color: '#475569', desc: 'From the architect’s DXF wall lines, or a building outline' },
       { kind: 'wallopening', type: 'door', name: 'Doors', color: '#475569', desc: 'Click on a wall' },
       { kind: 'wallopening', type: 'window', name: 'Windows', color: '#475569', desc: 'Click on a wall' },
       { kind: 'room', type: 'outdoor', name: 'Outdoor area', color: '#16a34a', desc: 'Draw it round everything: the building is cut out' },
