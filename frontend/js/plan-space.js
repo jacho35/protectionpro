@@ -18,7 +18,8 @@ const PlanSpace = {
   rows(dom) {
     const c = (typeof PLAN_DEFS !== 'undefined' && PLAN_DEFS.room) ? PLAN_DEFS.room.stroke : '#0ea5e9';
     return [
-      { kind: 'room', type: 'room', name: dom === 'retic' ? 'Building' : 'Room', color: c, desc: dom === 'retic' ? 'Click the corners: it blocks the view' : 'Click the corners' },
+      { kind: 'room', type: 'room', name: dom === 'retic' ? 'Building' : 'Room', color: c, desc: dom === 'retic' ? 'Click the corners: it blocks the view' : 'Click the room’s inside corners; the walls go outside them' },
+      ...(dom === 'retic' ? [] : [{ kind: 'roomrect', type: 'roomrect', name: 'Rectangle room', color: c, desc: 'Two opposite inside corners; the walls go outside' }]),
       { kind: 'roomshape', type: 'roomshape', name: 'Room from a shape', color: c, desc: 'Rectangle, L, T, U or any outline' },
       { kind: 'roomdetect', type: 'roomdetect', name: 'Detect room', color: c, desc: 'Every closed room at once from the drawing, or click inside one' },
       { kind: 'wall', type: 'wall', name: 'Walls', color: '#475569', desc: 'Corner to corner; rooms fill in between' },

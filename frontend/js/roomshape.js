@@ -351,7 +351,13 @@ const RoomShape = {
       room.section = Object.assign({ type: st.ceil, wall },
         st.ceil === 'gable' ? { eaves: lo, apex: hi, apexAt: 0.5 } : st.ceil === 'mono' ? { low: lo, high: hi } : { eaves: lo, crown: hi });
     }
-    pm.rooms.push(room);
+    // The shape's sizes are the room's inside; its walls are built outside them (plan-walls.js).
+    if (typeof PlanWalls !== 'undefined' && PlanWalls.wallsOn() && f) {
+      const base = Object.assign({}, room); delete base.points; delete base.id;
+      const rm = PlanWalls.roomFromOutline(room.points, base);
+      if (rm) { Object.assign(room, rm); pm.rooms[pm.rooms.indexOf(rm)] = room; }
+      else pm.rooms.push(room);
+    } else pm.rooms.push(room);
     PlanMarkup.selectOnly(room.id);
     PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps();
     if (PlanEngine.zoomToPoints) PlanEngine.zoomToPoints(room.points);

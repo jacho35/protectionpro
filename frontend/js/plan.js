@@ -357,6 +357,12 @@ const PlanMarkup = {
     this._undoIndex = -1;
     this._undoNames = [];
     this._snapshot();
+    // A project made before rooms always had walls: overlapping walls merged, free rooms given walls (one undo step back).
+    if (typeof PlanWalls !== 'undefined' && PlanWalls.upgradeAll) {
+      let rep = null;
+      try { rep = PlanWalls.upgradeAll(); } catch (err) { console.error('Walls upgrade failed', err); this._restore(this._undoStack[this._undoIndex]); }
+      if (rep) { this._snapshot(); setTimeout(() => PlanWalls.reportUpgrade(rep), 0); }
+    }
     if (typeof PlanImages !== 'undefined') PlanImages.syncCache();
     if (typeof PlanDxfImport !== 'undefined') PlanDxfImport.syncFloor();
     if (this._active) {

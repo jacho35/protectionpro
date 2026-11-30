@@ -594,9 +594,9 @@ const PlanEngine = {
       } else ctx.fill();
       ctx.globalAlpha = 1;
     }
-    ctx.strokeStyle = selected ? '#2563eb' : (solid ? rm.color : rm.kind === 'escape' ? '#dc2626' : rm.kind === 'obtrusive' ? '#b45309' : perim ? '#7c3aed' : outdoor ? '#16a34a' : PLAN_DEFS.room.stroke);
-    ctx.lineWidth = (selected ? 2.2 : (perim ? 2 : 1.2)) / this.view.zoom;
-    if (perim) ctx.setLineDash([8 / this.view.zoom, 5 / this.view.zoom]);
+    ctx.strokeStyle = rm.open ? '#dc2626' : selected ? '#2563eb' : (solid ? rm.color : rm.kind === 'escape' ? '#dc2626' : rm.kind === 'obtrusive' ? '#b45309' : perim ? '#7c3aed' : outdoor ? '#16a34a' : PLAN_DEFS.room.stroke);
+    ctx.lineWidth = (selected || rm.open ? 2.2 : (perim ? 2 : 1.2)) / this.view.zoom;
+    if (perim || rm.open) ctx.setLineDash([8 / this.view.zoom, 5 / this.view.zoom]);   // an open room: its walls don't close (plan-walls.js)
     ctx.stroke();
     ctx.setLineDash([]);
     // Label: name + area (or length for a perimeter)

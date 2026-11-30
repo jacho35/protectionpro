@@ -886,7 +886,7 @@ Object.assign(PlanRoomDetect, {
     rd.hover = rd.hover !== false;        // preview the region under the pointer
     const ins = parseFloat(rd.insetM);
     rd.insetM = (!erf && Number.isFinite(ins)) ? Math.max(-2, Math.min(2, ins)) : 0;   // wall finish: + shrinks, − grows (rooms only; an erf is a point)
-    if (target === 'room') rd.walls = rd.walls !== false;   // the rooms made get walls (plan-walls.js): the strip between two rooms becomes one wall
+    if (target === 'room') rd.walls = true;   // rooms always have walls (plan-walls.js): the strip between two rooms becomes one wall
     return rd;
   },
 
@@ -1476,7 +1476,7 @@ Object.assign(PlanRoomDetect, {
         pm.rooms.push(room); made.push(room); ids.push(room.id);
       }
     }
-    if (target === 'room' && made.length && this.opts('room').walls && typeof PlanWalls !== 'undefined' && PlanEngine.factor()) {
+    if (target === 'room' && made.length && typeof PlanWalls !== 'undefined' && PlanWalls.wallsOn() && PlanEngine.factor()) {
       // the strips between the rooms become walls: one shared wall where two rooms face each other, outside walls elsewhere
       PlanWalls.rebuild({ quiet: true });
       PlanWalls.regenerate(made, { fin: Math.max(0, this.opts('room').insetM || 0) });
@@ -1593,7 +1593,7 @@ Object.assign(PlanRoomDetect, {
       ? `${plan.parts.length} parts → one ${lim.noun}${mArea != null ? ` · ${mArea.toFixed(1)} m²` : ''}${plan.rest.length ? ` · ${plan.rest.length} more from Detect all` : ''}`
       : `${items.length} ${items.length === 1 ? lim.noun : lim.nouns}${f ? ` · ${total.toFixed(0)} m²` : ''}`;
     const short = (v) => v.length > 22 ? v.slice(0, 21) + '…' : v;
-    const summary = [`gap ${o.gapM} m`, target === 'room' ? `finish ${o.insetM} m` : '', target === 'room' ? `walls ${o.walls ? 'on' : 'off'}` : '', `layers ${short(o.layers)}`].filter(Boolean).join(' · ');
+    const summary = [`gap ${o.gapM} m`, target === 'room' ? `finish ${o.insetM} m` : '', `layers ${short(o.layers)}`].filter(Boolean).join(' · ');
     this._setOpen = this._setOpen || {};
     const settings = `<details class="pf-settings" data-rd-settings${this._setOpen[target] ? ' open' : ''} style="border:1px solid var(--border-color,#d0d0d0);border-radius:6px;padding:6px 8px">
         <summary style="cursor:pointer"><b>Settings</b> <span style="color:var(--text-muted)">${summary.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))}</span></summary>
@@ -1605,7 +1605,6 @@ Object.assign(PlanRoomDetect, {
           <input type="number" min="0" max="5" step="0.1" data-rd="gap" style="width:100%"></label>
         <label>${target === 'erf' ? 'Boundary' : 'Wall'} layers (DXF, regex)
           <input type="text" data-rd="layers" style="width:100%"></label>
-        ${target === 'room' ? `<label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-rd="walls"${f ? '' : ' disabled'}> <span>Build walls between the rooms: where two rooms face each other the strip becomes one shared wall (moving it changes both); outside edges get an outside wall</span></label>` : ''}
         <label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-rd="hatch"> <span>Hatched and solid ${target === 'erf' ? 'boundaries' : 'walls'} on those layers count as ${target === 'erf' ? 'boundaries' : 'walls'} (their outline is the face)</span></label>
         <label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-rd="samelayer"> <span>Use one layer at a time: lines of different layers are never joined into one ${lim.noun} boundary</span></label>
         <label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-rd="hover"> <span>Preview the ${lim.noun} under the pointer${this._hoverOff ? ' (switched off: this drawing is too slow for it)' : ''}</span></label>
@@ -1650,8 +1649,6 @@ Object.assign(PlanRoomDetect, {
     el.querySelector('[data-rd="layers"]').addEventListener('change', (e) => { o.layers = e.target.value || this._defLayers(target); PlanMarkup.markDirty(); });
     const hb = el.querySelector('[data-rd="hatch"]'), hv = el.querySelector('[data-rd="hover"]');
     hb.checked = o.hatch; hv.checked = o.hover && !this._hoverOff; hv.disabled = !!this._hoverOff;
-    const wb = el.querySelector('[data-rd="walls"]');
-    if (wb) { wb.checked = !!o.walls; wb.addEventListener('change', (e) => { o.walls = e.target.checked; PlanMarkup.markDirty(); }); }
     const sl = el.querySelector('[data-rd="samelayer"]'); sl.checked = o.sameLayer;
     sl.addEventListener('change', (e) => { o.sameLayer = e.target.checked; PlanMarkup.markDirty(); this.leak = null; this._changed(); });
     hb.addEventListener('change', (e) => { o.hatch = e.target.checked; PlanMarkup.markDirty(); this.leak = null; this._changed(); });

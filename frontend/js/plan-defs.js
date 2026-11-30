@@ -471,7 +471,8 @@ const PLAN_DEFS = {
   // The Lighting tab's drawing tools: zones the lighting is calculated over.
   lightingTools() {
     return [
-      { type: 'room', kind: 'room', name: 'Room / area', color: this.room.stroke, desc: 'Click the corners' },
+      { type: 'room', kind: 'room', name: 'Room', color: this.room.stroke, desc: 'Click the room’s inside corners; the walls go outside them' },
+      { type: 'roomrect', kind: 'roomrect', name: 'Rectangle room', color: this.room.stroke, desc: 'Two opposite inside corners; the walls go outside' },
       { type: 'roomshape', kind: 'roomshape', name: 'Room from a shape', color: this.room.stroke, desc: 'Rectangle, L, T, U or any outline — no plan needed' },
       { type: 'roomdetect', kind: 'roomdetect', name: 'Detect room', color: this.room.stroke, desc: 'Find every closed room at once, or click inside one' },
       { type: 'wall', kind: 'wall', name: 'Walls', color: '#475569', desc: 'Draw walls corner to corner; rooms fill in between' },

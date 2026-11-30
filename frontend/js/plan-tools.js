@@ -1059,6 +1059,15 @@ PlanTools.register(makePolylineTool('measurement', '#0ea5e9', (pts) => {
 PlanTools.register(makePolylineTool('room', PLAN_DEFS.room.stroke, (pts, opts) => {
   if (pts.length < 3) { UI.toast('A room needs at least 3 points.', 'warn'); return; }
   const outdoor = !!(opts && opts.type === 'outdoor');
+  // An indoor room: the corners clicked are its inside, and its walls are built outside them (plan-walls.js).
+  if (!outdoor && typeof PlanWalls !== 'undefined' && PlanWalls.wallsOn() && PlanEngine.factor()) {
+    const rm = PlanWalls.roomFromOutline(pts);
+    if (!rm) { UI.toast('That room is too small for its walls.', 'warn', 4000); return; }
+    PlanMarkup.selectOnly(rm.id);
+    PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps();
+    PlanEngine.requestDraw({ fg: true });
+    return;
+  }
   const r = { id: AppState.planGenId('pmrm'), name: PlanMarkup.nextCounter(outdoor ? '_outdoor' : '_room', outdoor ? 'Area ' : 'Room '), points: pts, color: null };
   if (outdoor) r.kind = 'outdoor';
   AppState.planMarkup.rooms.push(r);
