@@ -440,7 +440,8 @@ const PlanDXF = {
       });
     const roomStroke = this._hex(PLAN_DEFS.room.stroke) || '#0ea5e9';
     const rooms = (pm.rooms || []).filter(rm => rm.points && rm.points.length >= 3)
-      .map(rm => ({ label: rm.name || '', pts: rm.points.map(p => [p.x, p.y]), color: this._hex(rm.color) || roomStroke, lw: this.lineweight(1.2) }));
+      .map(rm => ({ label: rm.name || '', pts: rm.points.map(p => [p.x, p.y]), color: this._hex(rm.color) || roomStroke, lw: this.lineweight(1.2),
+        holes: typeof PlanSpace !== 'undefined' ? PlanSpace.holesOf(rm).flatMap(fp => [fp.outer, ...fp.inner]).map(r => r.map(p => [p.x, p.y])) : [] }));   // the building cut out of an outdoor area
     const dimCol = this._hex(PLAN_DEFS.annotations && PLAN_DEFS.annotations.measurement && PLAN_DEFS.annotations.measurement.color) || '#0f766e';
     const measurements = (pm.measurements || []).filter(m => m.points && m.points.length >= 2)
       .map(m => ({ pts: m.points.map(p => [p.x, p.y]), color: dimCol }));

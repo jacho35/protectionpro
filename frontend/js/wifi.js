@@ -120,6 +120,7 @@ const WifiWS = {
     if (a === 'view') this.setView(b.dataset.v);
     else if (a === 'autoplace') this.autoPlace();
     else if (a === 'autochannel') this.assignChannels();
+    else if (a === 'roomwalls') { const r = AppState.planMarkup.rooms.find(x => x.id === b.dataset.id); if (r && typeof PlanWalls !== 'undefined') { PlanMarkup.setSelection(PlanWalls._faceWallsOf(r)); PlanMarkup.refreshProps(); } }
     else if (a === 'runs') this.drawRuns();
     else if (a === 'rack') this.setRack();
     else if (a === 'norack') { S.rack = null; this._changed(); this.refresh(); }
@@ -156,7 +157,8 @@ const WifiWS = {
     if (t.dataset.wfWall) { S.wallMats[t.dataset.wfWall] = t.value; this._changed(); this.refresh(); return; }
     if (t.dataset.wfRoomWalls) {                               // every wall of one room
       const r = AppState.planMarkup.rooms.find(x => x.id === t.dataset.wfRoomWalls);
-      if (r) (r.points || []).forEach((_, i) => { S.wallMats[r.id + ':' + i] = t.value; });
+      if (r && r.wall && typeof PlanWalls !== 'undefined') { for (const id of PlanWalls._faceWallsOf(r)) { const w = PlanWalls.byId(id); if (w) w.material = t.value; } PlanMarkup.snapshot(); }   // a room on walls: its walls' own material
+      else if (r) (r.points || []).forEach((_, i) => { S.wallMats[r.id + ':' + i] = t.value; });
       this._changed(); this.refresh(); return;
     }
     if (t.dataset.wfLink) {
@@ -173,7 +175,7 @@ const WifiWS = {
     const f = this.scale(), pm = AppState.planMarkup, S = this.S();
     if (!f) return { error: 'Set the plan scale first (Underlays › calibrate from two points, or import a DXF with units): lengths and signal need metres.' };
     const rooms = (pm.rooms || []).filter(r => (!r.kind || r.kind === 'room') && (r.points || []).length >= 3)
-      .map(r => ({ id: r.id, name: r.name || r.id, points: r.points.map(p => [p.x * f, p.y * f]), use: S.uses[r.id] || 'general' }));
+      .map(r => ({ id: r.id, name: r.name || r.id, points: r.points.map(p => [p.x * f, p.y * f]), use: S.uses[r.id] || 'general', wall: !!r.wall }));
     const aps = (pm.elements || []).filter(e => e.type === 'bd_wap').map(e => {
       const p = e.props || {}, ch = parseInt(p.channel, 10), sp = this.apSpec(p, S.band);
       return { id: e.id, name: e.name || (e.props && e.props.name) || e.id, x: e.x * f, y: e.y * f, tx: sp.tx, gain: sp.gain, streams: sp.streams, off: sp.off,
@@ -187,7 +189,9 @@ const WifiWS = {
 
   _settings() {
     const S = this.S();
-    return { band: S.band, width: S.width, exponent: S.exponent, defaultWall: S.defaultWall, wallMats: S.wallMats, density: S.density, devices: S.devices, mbps: S.mbps,
+    const f = this.scale();
+    return { extraWalls: typeof PlanWalls !== 'undefined' && f ? PlanWalls.segmentsM(f) : [],   // the drawn walls, doors and windows with their materials
+      band: S.band, width: S.width, exponent: S.exponent, defaultWall: S.defaultWall, wallMats: S.wallMats, density: S.density, devices: S.devices, mbps: S.mbps,
       concurrency: S.concurrency, streams: S.streams, persons: S.persons };
   },
 
@@ -199,7 +203,7 @@ const WifiWS = {
     const sig = JSON.stringify([m.rooms, m.aps, m.dps, m.rack, s]);
     if (this._calc && this._sig === sig) return this._calc;
     const live = m.aps.filter(a => !a.off), off = m.aps.filter(a => a.off);        // an AP with no radio on this band does not radiate here
-    const ch = E.channels(live, s, E.walls(m.rooms, s.wallMats, s.defaultWall));
+    const ch = E.channels(live, s, E.walls(m.rooms, s.wallMats, s.defaultWall, 0.12, s.extraWalls));
     const aps = live.map(a => Object.assign({}, a, { channel: a.fixed ? a.channel : (ch.channels.find(c => c.id === a.id) || {}).channel }));
     const pred = E.predict(Object.assign({ rooms: m.rooms, aps }, s));
     const rooms = E.roomStats(pred, m.rooms, s);
@@ -298,7 +302,7 @@ const WifiWS = {
   },
   assignChannels() {
     const c = this.calc(); if (c.error) { UI.toast(c.error, 'warn'); return; }
-    const pm = AppState.planMarkup, r = WifiEngine.channels(c.m.aps, c.s, WifiEngine.walls(c.m.rooms, c.s.wallMats, c.s.defaultWall));
+    const pm = AppState.planMarkup, r = WifiEngine.channels(c.m.aps, c.s, WifiEngine.walls(c.m.rooms, c.s.wallMats, c.s.defaultWall, 0.12, c.s.extraWalls));
     for (const x of r.channels) { const el = pm.elements.find(e => e.id === x.id); if (el && !(c.m.aps.find(a => a.id === x.id) || {}).fixed) { el.props = el.props || {}; el.props.channel = x.channel; el.props.chAuto = true; } }
     this._changed(); this.refresh();
     UI.toast(r.clash.length ? `${r.clash.length} neighbouring pair${r.clash.length === 1 ? '' : 's'} still share a channel: add channels (wider bands help) or reduce Tx power.` : 'Channels assigned: no neighbours share one.', r.clash.length ? 'warn' : 'success');
@@ -329,7 +333,8 @@ const WifiWS = {
     const opt = (v, t, cur) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${esc(t)}</option>`;
     let body = '';
     if (c.error) body += `<div class="wf-note wf-warn">${esc(c.error)}</div>`;
-    body += `<div class="wf-h">Place</div><div class="pf-tools wf-tools">${row('element', 'bd_wap', 'Access point', 'Click to place; Tx, channel and PoE are in Properties')}${row('element', 'bd_datapoint', 'Data outlet', 'A wired point: counts in the switch ports')}${row('room', 'room', 'Room', 'Click the corners; the outline is the walls')}</div>`;
+    body += `<div class="wf-h">Place</div><div class="pf-tools wf-tools">${row('element', 'bd_wap', 'Access point', 'Click to place; Tx, channel and PoE are in Properties')}${row('element', 'bd_datapoint', 'Data outlet', 'A wired point: counts in the switch ports')}</div>`;
+    if (typeof PlanSpace !== 'undefined') body = PlanSpace.sectionHtml('building') + body;   // the floor's rooms, walls, doors and windows: the same tools as Lighting
     const aps = c.error ? [] : c.aps;
     body += `<div class="wf-h">Access points <span class="pf-n">${aps.length}</span></div>`;
     body += aps.length ? `<div class="wf-list">${aps.map((a, i) => { const cp = c.cap[i]; return `<button type="button" class="wf-ap${PlanMarkup.selectedIds.has(a.id) ? ' sel' : ''}" data-wf="ap" data-id="${esc(a.id)}"><b>${esc(a.name)}</b><span>ch ${a.channel == null ? '–' : a.channel} · ${cp ? Math.round(cp.clients) + ' clients' : ''}${cp && !cp.pass ? ' · <i class="wf-bad">over</i>' : ''}</span></button>`; }).join('')}</div>`
@@ -344,7 +349,7 @@ const WifiWS = {
       return `<details class="wf-room"><summary><span class="wf-rn">${esc(r.name || r.id)}</span>${rs && rs.pass != null ? `<span class="${rs.pass ? 'wf-ok' : 'wf-bad'}">${rs.pass ? 'Pass' : 'Fail'}</span>` : ''}</summary>
         <label class="wf-wall">Use <select data-wf-room="${esc(r.id)}" data-f="use">${this.USES.map(u => opt(u, (E.DEFAULTS.uses[u] || {}).name + ((E.DEFAULTS.uses[u] || {}).rssi != null ? ` (≥ ${E.DEFAULTS.uses[u].rssi} dBm)` : ''), use)).join('')}</select></label>
         <label class="wf-wall">People (blank = from area) <input type="number" min="0" step="1" data-wf-room="${esc(r.id)}" data-f="persons" value="${esc(S.persons[r.id] != null ? S.persons[r.id] : '')}"></label>
-        <label class="wf-wall">All walls <select data-wf-room-walls="${esc(r.id)}"><option value="">Set every wall…</option>${Object.keys(E.MATERIALS).map(k => opt(k, E.MATERIALS[k].name, '')).join('')}</select></label>${walls}</details>`;
+        <label class="wf-wall">All walls <select data-wf-room-walls="${esc(r.id)}"><option value="">Set every wall…</option>${Object.keys(E.MATERIALS).map(k => opt(k, E.MATERIALS[k].name, '')).join('')}</select></label>${r.wall ? `<button type="button" class="wf-btn" data-wf="roomwalls" data-id="${esc(r.id)}" title="Each wall's material is set on the wall itself (its Properties)">Select its walls</button>` : walls}</details>`;
     }).join('') : `<div class="wf-note">No rooms on this floor. Draw them with the Room tool: they hold the walls the signal passes through.</div>`;
     const lib = (typeof VENDOR_APS !== 'undefined' ? VENDOR_APS : []);
     body += `<div class="wf-h">Model</div><div class="wf-form">

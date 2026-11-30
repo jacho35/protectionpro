@@ -82,9 +82,16 @@ const WifiEngine = (() => {
    * An edge lying on another room's edge (collinear, overlapping, within `tol`) is one wall: the first room's wins unless
    * only the later one was set by hand. Returns [{ax, ay, bx, by, mat, key, loss: [..]}].
    */
-  function walls(rooms, wallMats = {}, defaultWall = DEFAULTS.defaultWall, tol = 0.12) {
+  function walls(rooms, wallMats = {}, defaultWall = DEFAULTS.defaultWall, tol = 0.12, extra = []) {
     const out = [];
+    // drawn walls (plan-walls.js segmentsM): one segment per wall piece / opening with its own material, counted once
+    for (const w of extra || []) {
+      const m = w.mat && MATERIALS[w.mat] ? w.mat : defaultWall;
+      if (hyp(w.bx - w.ax, w.by - w.ay) < 1e-6) continue;
+      out.push({ ax: w.ax, ay: w.ay, bx: w.bx, by: w.by, mat: m, set: !!(w.mat && MATERIALS[w.mat]), key: w.key, loss: (MATERIALS[m] || MATERIALS.drywall).loss });
+    }
     for (const r of rooms) {
+      if (r.wall) continue;                       // a room on drawn walls: its walls are those, not its outline
       const P = poly(r); if (P.length < 3) continue;
       for (let i = 0; i < P.length; i++) {
         const a = P[i], b = P[(i + 1) % P.length], key = r.id + ':' + i;
@@ -130,7 +137,7 @@ const WifiEngine = (() => {
     const s = Object.assign({}, DEFAULTS, input);
     const rooms = (input.rooms || []).filter(r => poly(r).length >= 3);
     const aps = input.aps || [];
-    const segs = walls(rooms, s.wallMats || {}, s.defaultWall);
+    const segs = walls(rooms, s.wallMats || {}, s.defaultWall, 0.12, s.extraWalls || []);
     const ctx = { band: s.band, exponent: s.exponent, segs };
     const polys = rooms.map(poly);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -277,7 +284,7 @@ const WifiEngine = (() => {
   function autoPlace(input) {
     const s = Object.assign({}, DEFAULTS, input), uses = Object.assign({}, DEFAULTS.uses, s.uses || {});
     const rooms = (input.rooms || []).filter(r => poly(r).length >= 3 && r.use !== 'none' && ((uses[r.use || 'general'] || uses.general).rssi != null));
-    const polys = rooms.map(poly), segs = walls(input.rooms || [], s.wallMats || {}, s.defaultWall), ctx = { band: s.band, exponent: s.exponent, segs };
+    const polys = rooms.map(poly), segs = walls(input.rooms || [], s.wallMats || {}, s.defaultWall, 0.12, s.extraWalls || []), ctx = { band: s.band, exponent: s.exponent, segs };
     const grid = (step, edge) => {
       const out = [];
       rooms.forEach((r, ri) => {

@@ -143,3 +143,26 @@ def test_area_grid_step_set_by_the_user():
     assert not any("Grid" in n for n in auto["notes"])
     coarse = run(gridStep=5)
     assert coarse["workplane"]["step"] == 5 and any("coarser than the EN 12464-2 maximum" in n for n in coarse["notes"])
+
+
+def test_building_cut_out_of_an_area_drawn_round_it():
+    """An outdoor area drawn over a building (holes from plan-space.js): no grid point inside the building, and the
+    area, W/m² and Ēm are those of the ground outside it. A courtyard inside the building is outdoor again."""
+    webs, _ = _webs()
+    L = AL._Lums([_lum(10, 10)], webs)
+    sq = [[0, 0], [40, 0], [40, 40], [0, 40]]
+    bld = {"outer": [[10, 10], [30, 10], [30, 30], [10, 30]], "inner": []}
+    full = AL.evaluate_area(_area(sq, gridStep=1.0), L, with_gr=False)
+    cut = AL.evaluate_area(_area(sq, gridStep=1.0, holes=[bld]), L, with_gr=False)
+    assert full["area"] == pytest.approx(1600) and cut["area"] == pytest.approx(1200)
+    assert cut["workplane"]["n"] == full["workplane"]["n"] - 400
+    vals = cut["grid"]["values"]; nx = cut["grid"]["nx"]
+    assert vals[20 * nx + 20] is None                         # the middle of the building: no point
+    assert cut["power"]["wm2"] == pytest.approx(150 / 1200, rel=1e-3)
+    court = {"outer": bld["outer"], "inner": [[[15, 15], [25, 15], [25, 25], [15, 25]]]}
+    cc = AL.evaluate_area(_area(sq, gridStep=1.0, holes=[court]), L, with_gr=False)
+    assert cc["area"] == pytest.approx(1300) and cc["workplane"]["n"] == full["workplane"]["n"] - 300
+    # a building only partly inside: only that part is taken off (sampled)
+    half = {"outer": [[30, 10], [50, 10], [50, 30], [30, 30]], "inner": []}
+    ph = AL.evaluate_area(_area(sq, gridStep=1.0, holes=[half]), L, with_gr=False)
+    assert ph["area"] == pytest.approx(1400, rel=2e-3)

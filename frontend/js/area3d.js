@@ -195,7 +195,7 @@ const Area3D = {
     const n = this._lums(f).length;
     let m = '';
     if (perim) { const L = AreaCalc.readPerim(room); m = `Ev ≥ ${L.evMin} lx at ${L.height} m`; }
-    else { const L = AreaCalc.readArea(room); m = `Ēm ≥ ${L.em} lx · U₀ ≥ ${L.uo} · ${(PlanEngine._polyArea(room.points) * f * f).toFixed(0)} m²`; }
+    else { const L = AreaCalc.readArea(room); m = `Ēm ≥ ${L.em} lx · U₀ ≥ ${L.uo} · ${((typeof PlanSpace !== 'undefined' && PlanSpace.isOutdoor(room) ? PlanSpace.netAreaPx(room) : PlanEngine._polyArea(room.points)) * f * f).toFixed(0)} m²`; }
     return `<b>${escHtml(room.name || (perim ? 'Fence' : 'Area'))}</b><span>${perim ? 'Perimeter' : 'Outdoor area'} · ${m} · ${n} outdoor luminaire${n === 1 ? '' : 's'}</span>`;
   },
 

@@ -619,6 +619,11 @@ def build_dxf(payload: Dict[str, Any], load_image=None, notes: List[str] | None 
             _set_meta(ent, {"KIND": "room", "NAME": rm.get("label")})
             if rm.get("lw"):
                 lw_of.setdefault(L_ROOMS, []).append((ent, int(rm["lw"])))
+            for hole in rm.get("holes") or []:           # an outdoor area drawn round a building: the building cut out
+                hp = [(X(p[0]), Y(p[1])) for p in hole]
+                if len(hp) >= 3:
+                    he = msp.add_lwpolyline(hp, close=True, dxfattribs={"layer": L_ROOMS, **_color_attribs(rm.get("color"), layer_hex.get(L_ROOMS))})
+                    _set_meta(he, {"KIND": "roomhole", "NAME": rm.get("label")})
         if rm.get("label") and pts:
             cx = sum(p[0] for p in pts) / len(pts)
             cy = sum(p[1] for p in pts) / len(pts)
