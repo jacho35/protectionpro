@@ -112,6 +112,60 @@ const VENDOR_APS = [
   "source": "https://techspecs.ui.com/unifi/wifi/u6-enterprise"
  },
  {
+  "id": "ubnt-u7-lite",
+  "vendor": "Ubiquiti",
+  "model": "UniFi U7 Lite",
+  "standard": "Wi-Fi 7",
+  "mount": "ceiling",
+  "poe": "PoE",
+  "watts": 13,
+  "bands": {
+   "2.4": {
+    "tx": 23,
+    "gain": 4,
+    "streams": 2
+   },
+   "5": {
+    "tx": 24,
+    "gain": 5,
+    "streams": 2
+   }
+  },
+  "widths": {
+   "2.4": 40,
+   "5": 160
+  },
+  "source": "https://techspecs.ui.com/unifi/wifi/u7-lite"
+ },
+ {
+  "id": "ubnt-u7-mesh",
+  "vendor": "Ubiquiti",
+  "model": "UniFi U7 Mesh",
+  "standard": "Wi-Fi 7",
+  "mount": "wall / pole (outdoor, IPX6)",
+  "poe": "PoE",
+  "watts": 13,
+  "bands": {
+   "2.4": {
+    "tx": 23,
+    "gain": 3,
+    "streams": 2
+   },
+   "5": {
+    "tx": 24,
+    "gain": 6,
+    "streams": 2
+   }
+  },
+  "widths": {
+   "2.4": 40,
+   "5": 160
+  },
+  "note": "5 GHz gain is the omnidirectional figure (6 dBi); the page also lists 10 dBi directional.",
+  "border": "#2563eb",
+  "source": "https://techspecs.ui.com/unifi/wifi/u7-mesh"
+ },
+ {
   "id": "ubnt-u7-pro",
   "vendor": "Ubiquiti",
   "model": "UniFi U7 Pro",
@@ -141,7 +195,8 @@ const VENDOR_APS = [
    "5": 160,
    "6": 160
   },
-  "source": "https://techspecs.ui.com/unifi/wifi/u7-pro"
+  "source": "https://techspecs.ui.com/unifi/wifi/u7-pro",
+  "border": "#16a34a"
  },
  {
   "id": "cisco-c9130axi",

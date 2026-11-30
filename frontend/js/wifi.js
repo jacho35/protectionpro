@@ -311,6 +311,8 @@ const WifiWS = {
         ctx.lineWidth = 5 * u; ctx.strokeStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, 19 * u, 0, 6.2832); ctx.stroke();
         ctx.lineWidth = 3 * u; ctx.strokeStyle = '#2563eb'; ctx.stroke();
       }
+      const border = PLAN_DEFS.apBorder ? PLAN_DEFS.apBorder(el) : null;   // the model's ring (U7 Mesh blue, U7 Pro green), white-edged so it reads on any heat colour
+      if (border && !picked) { ctx.lineWidth = 5.5 * u; ctx.strokeStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, 17 * u, 0, 6.2832); ctx.stroke(); ctx.lineWidth = 3 * u; ctx.strokeStyle = border; ctx.stroke(); }
       ctx.fillStyle = fill; ctx.strokeStyle = ring; ctx.lineWidth = (isOff ? 2 : 2.5) * u;
       if (isOff) ctx.setLineDash([4 * u, 3 * u]);
       ctx.beginPath(); ctx.arc(x, y, R, 0, 6.2832); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);

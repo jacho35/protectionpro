@@ -274,7 +274,7 @@ const PLAN_DEFS = {
     bd_datapoint: { name: 'Data Outlet', domain: 'building', group: 'ELV & Fire', color: '#db2777', scale: 1, symbol: 'square', dxf: { shape: 'square', sizeM: 0.2 }, rotatable: false, schedule: null, namePrefix: 'DP', defaults: {}, fields: [{ key: 'name', label: 'Ref', type: 'text' }] },
     bd_wap: { name: 'Wireless AP', domain: 'building', group: 'ELV & Fire', color: '#0e7490', scale: 1, symbol: 'circle', dxf: { shape: 'circle', sizeM: 0.3 }, rotatable: false, schedule: null, namePrefix: 'AP',
       // The WiFi tab predicts from these (wifi-engine.js): Tx power and antenna gain per radio, the channel (blank = Auto), PoE draw.
-      defaults: { libId: '', model: '', tx: '', gain: '', channel: '', mountH: 2.7, watts: '' },
+      defaults: { libId: '', model: '', tx: '', gain: '', channel: '', mountH: 2.7, watts: '' },   // libId: a new one takes the WiFi tab's *New access points use* (PLAN_DEFS.defaults)
       fields: [{ key: 'name', label: 'Ref', type: 'text' },
         { key: 'libId', label: 'Manufacturer model', type: 'select', options: [{ value: '', label: 'Generic (17 dBm, 4 dBi)' }].concat(typeof VENDOR_APS !== 'undefined' ? VENDOR_APS.map(a => ({ value: a.id, label: `${a.vendor} ${a.model}` })) : []) },
         { key: 'model', label: 'Note / part number', type: 'text' },
@@ -402,11 +402,18 @@ const PLAN_DEFS = {
   route(type) { return this.routes[type] || null; },
 
   // Default props object for a freshly placed element/route of `type`.
+  // The ring colour of an access point's manufacturer model (VENDOR_APS `border`), or null.
+  apBorder(el) {
+    const id = el && el.props && el.props.libId, a = id && typeof VENDOR_APS !== 'undefined' ? VENDOR_APS.find(x => x.id === id) : null;
+    return (a && a.border) || null;
+  },
   defaults(type) {
     const d = (this.elements[type] || this.routes[type] || {}).defaults;
     const out = d ? { ...d } : {};
     // A light placed on the Lighting tab takes the luminaire picked in its Luminaires step.
     if (type === 'bd_light' && typeof LightingWS !== 'undefined' && LightingWS.placeDefaults) LightingWS.placeDefaults(out);
+    // An access point takes the WiFi tab's model (Model › New access points use).
+    if (type === 'bd_wap') { const w = typeof AppState !== 'undefined' && AppState.planMarkup && AppState.planMarkup.settings && AppState.planMarkup.settings.wifi; if (w && w.apModel) out.libId = w.apModel; }
     return out;
   },
 
