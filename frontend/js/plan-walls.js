@@ -185,7 +185,8 @@ const PlanWalls = {
     w.fin = num(w.fin, 0, 0.1, 0);           // finish on each face, m
     w.kind = this.KINDS[w.kind] ? w.kind : 'external';
     w.tExt = num(w.tExt, 0.05, 1, 0.23);     // Make walls from rooms: an outside edge's wall
-    w.tInt = num(w.tInt, 0.05, 1, 0.11);     // … rooms drawn touching (no gap to measure)
+    w.tInt = num(w.tInt, 0.05, 1, 0.11);     // … rooms drawn touching (no gap to measure); Detect walls: a single line inside an outline
+    w.doorMax = num(w.doorMax, 0.5, 3, 1.2); // Detect walls: a gap in a wall up to this is a door
     return w;
   },
 

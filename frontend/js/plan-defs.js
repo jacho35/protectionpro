@@ -468,6 +468,7 @@ const PLAN_DEFS = {
       { type: 'roomshape', kind: 'roomshape', name: 'Room from a shape', color: this.room.stroke, desc: 'Rectangle, L, T, U or any outline — no plan needed' },
       { type: 'roomdetect', kind: 'roomdetect', name: 'Detect room', color: this.room.stroke, desc: 'Find every closed room at once, or click inside one' },
       { type: 'wall', kind: 'wall', name: 'Walls', color: '#475569', desc: 'Draw walls corner to corner; rooms fill in between' },
+      { type: 'walldetect', kind: 'walldetect', name: 'Detect walls', color: '#475569', desc: 'From the architect’s DXF wall lines, or a building outline' },
       { type: 'door', kind: 'wallopening', name: 'Doors', color: '#475569', desc: 'Click on a wall' },
       { type: 'window', kind: 'wallopening', name: 'Windows', color: '#475569', desc: 'Click on a wall' },
       { type: 'outdoor', kind: 'room', name: 'Outdoor area', color: '#16a34a', desc: 'Car park, yard, walkway; drawn round the building, the building is cut out' },

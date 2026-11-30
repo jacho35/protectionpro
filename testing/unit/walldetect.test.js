@@ -1,0 +1,65 @@
+// Tests for frontend/js/plan-walldetect.js (walls from an architect's wall lines / a building outline), no browser.
+//   node testing/unit/walldetect.test.js
+const assert = require('assert');
+let seq = 1;
+global.AppState = { planMarkup: { walls: [], wallNodes: [], rooms: [], settings: {} }, planGenId(p) { return `${p}_${seq++}`; } };
+global.PlanEngine = { factor: () => 0.01, view: { zoom: 1 }, requestDraw() {},
+  _polyArea(p) { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a.x * b.y - b.x * a.y; } return Math.abs(s / 2); } };
+let rn = 0;
+global.PlanMarkup = { selectedIds: new Set(), nextCounter: () => `Room ${++rn}`, snapshot() {}, markDirty() {}, refreshProps() {} };
+global.UI = { toast() {} };
+global.escHtml = (s) => String(s);
+global.PlanWalls = require('../../frontend/js/plan-walls.js');
+global.PlanSpace = require('../../frontend/js/plan-space.js');
+const D = require('../../frontend/js/plan-walldetect.js');
+const W = global.PlanWalls;
+
+let n = 0; const ok = (name, fn) => { AppState.planMarkup = { walls: [], wallNodes: [], rooms: [], settings: {} }; rn = 0; fn(); n++; console.log('ok', name); };
+const near = (a, b, tol, what) => assert(Math.abs(a - b) <= (tol || 1e-6), `${what || ''} ${a} ≠ ${b}`);
+const rect = (x0, y0, x1, y1) => [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]];
+// the walls into the plan (1 px = 1 cm), then the rooms the faces give
+const apply = (res) => {
+  const made = [];
+  for (const w of res.walls) made.push(...W.addSegment({ x: w.a.x * 100, y: w.a.y * 100 }, { x: w.b.x * 100, y: w.b.y * 100 }, { t: w.t, kind: w.kind }, 3));
+  for (const d of res.doors) { const h = W.wallAt({ x: d.x * 100, y: d.y * 100 }, 3); if (h) W.addOpening(h.wall, 'door', h.t * W._geo(h.wall).len / 100, d.w); }
+  W.rebuild({ newWalls: new Set(made) });
+  return AppState.planMarkup.rooms.map(r => PlanEngine._polyArea(r.points) * 1e-4).sort((a, b) => a - b);
+};
+
+ok('the design house drawn as double wall lines (with a door gap) gives its walls, a door and the four rooms', () => {
+  const L = rect(-0.115, -0.115, 12.115, 8.115)
+    .concat(rect(0.115, 0.115, 4.945, 7.885).filter((_, i) => i !== 1), [[4.945, 0.115, 4.945, 6], [4.945, 7, 4.945, 7.885]])      // Lounge, door to Bed 1 at y 6–7
+    .concat(rect(5.055, 0.115, 11.885, 4.445))
+    .concat(rect(5.055, 4.555, 8.445, 7.885).filter((_, i) => i !== 3), [[5.055, 7.885, 5.055, 7], [5.055, 6, 5.055, 4.555]])     // Bed 1, the same door
+    .concat(rect(8.555, 4.555, 11.885, 7.885));
+  const res = D.fromLines(L, { door: 1.2 });
+  assert.strictEqual(res.doors.length, 1); near(res.doors[0].w, 1, 1e-9, 'door width');
+  const ts = new Set(res.walls.map(w => w.t)); assert(ts.has(0.23) && ts.has(0.11), [...ts].join(','));
+  const areas = apply(res);
+  assert.strictEqual(areas.length, 4, areas.join(','));
+  const want = [3.33 * 3.33, 3.39 * 3.33, 6.83 * 4.33, 4.83 * 7.77].sort((a, b) => a - b);
+  areas.forEach((a, i) => near(a, want[i], 1e-3, 'room ' + i));
+  assert.strictEqual(W.walls().flatMap(w => w.openings || []).length, 1);
+  const ext = W.walls().filter(w => w.kind === 'external'); assert(ext.length >= 4 && ext.every(w => w.t === 0.23));
+});
+ok('a building outline drawn as one closed line, with a single line across it: outside walls inside it and an inside wall', () => {
+  const res = D.fromLines(rect(0, 0, 10, 8).concat([[5, 0, 5, 8]]), { tExt: 0.23, tInt: 0.11 });
+  const areas = apply(res);
+  assert.strictEqual(areas.length, 2, areas.join(','));
+  near(areas[0], (5 - 0.23 - 0.055) * (8 - 0.46), 1e-3); near(areas[1], (5 - 0.23 - 0.055) * (8 - 0.46), 1e-3);
+});
+ok('lines that are not walls (too far apart, too close, not parallel) give no wall', () => {
+  const res = D.fromLines([[0, 0, 5, 0], [0, 1, 5, 1], [0, 2, 5, 2], [0, 2.02, 5, 2.02], [0, 3, 5, 4]], {});
+  assert.strictEqual(res.walls.length, 0);
+});
+ok('hatched walls (outline of each hatch) pair like double lines', () => {
+  // a 230 mm L of hatched wall drawn as two closed outlines meeting at the corner
+  const res = D.fromLines([[0, 0, 6, 0], [6, 0, 6, 0.23], [6, 0.23, 0.23, 0.23], [0.23, 0.23, 0, 0.23], [0, 0.23, 0, 0],
+    [0, 0.23, 0.23, 0.23], [0.23, 0.23, 0.23, 5], [0.23, 5, 0, 5], [0, 5, 0, 0.23]], {});
+  assert.strictEqual(res.walls.length, 2);
+  for (const w of res.walls) near(w.t, 0.23, 1e-9);
+  const pts = res.walls.flatMap(w => [w.a, w.b]);
+  assert(pts.some(p => Math.hypot(p.x - 0.115, p.y - 0.115) < 1e-6), 'the corner meets on the centrelines');
+});
+
+console.log(`${n} passed`);
