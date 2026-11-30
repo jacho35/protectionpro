@@ -667,6 +667,8 @@ const PlanEngine = {
     if (!drew) {
       PLAN_DEFS.drawElement(ctx, def, { sizePx: half, color, selected, strokeW: 1.5 / this.view.zoom });
     }
+    const border = el.type === 'bd_wap' ? PLAN_DEFS.apBorder(el) : null;   // the model's ring (vendor-aps.js `border`: U7 Mesh blue, U7 Pro green)
+    if (border) { ctx.strokeStyle = border; ctx.lineWidth = 2.5 / this.view.zoom; ctx.beginPath(); ctx.arc(0, 0, half * 0.5 + 3 / this.view.zoom, 0, Math.PI * 2); ctx.stroke(); }
     ctx.restore();
     // Label + selection ring in unrotated space
     ctx.save();
