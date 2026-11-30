@@ -105,6 +105,7 @@ const AreaCalc = {
   _areaReq(room, f) {
     const L = this.readArea(room);
     return { id: room.id, name: room.name, polygon: room.points.map(p => [p.x * f, -p.y * f]), mf: L.mf, groundRho: L.groundRho,
+      holes: typeof PlanSpace !== 'undefined' ? PlanSpace.holesM(room, f, true) : [],   // the building cut out of an area drawn round it
       gridStep: L.grid > 0 ? L.grid : undefined, targets: { em: L.em, uo: L.uo, gr: L.gr } };
   },
   _perimReq(room, f) {
@@ -185,7 +186,7 @@ const AreaCalc = {
       const opts = Object.entries(groups).map(([g, items]) => `<optgroup label="${escHtml(g)}">${items.map(([k, n]) => `<option value="${k}"${k === L.task ? ' selected' : ''}>${escHtml(n)}</option>`).join('')}</optgroup>`).join('')
         + `<option value="custom"${L.task === 'custom' ? ' selected' : ''}>Custom targets</option>`;
       const f = PlanEngine.factor();
-      const area = f ? PlanEngine._polyArea(room.points) * f * f : null;
+      const area = f ? (typeof PlanSpace !== 'undefined' && PlanSpace.isOutdoor(room) ? PlanSpace.netAreaPx(room) : PlanEngine._polyArea(room.points)) * f * f : null;
       body = `${type}
         <label class="plan-field"><span>Task${area != null ? ` — ${area.toFixed(0)} m²` : ''}</span><select data-ac="task" style="width:100%">${opts}</select></label>
         <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">

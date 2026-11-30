@@ -577,10 +577,20 @@ const PlanEngine = {
     // A room colour with no transparency of its own (a picked / imported one) is a tint, so the circuits,
     // fittings and underlay stay readable through it; the outline carries the full colour.
     const solid = !perim && typeof rm.color === 'string' && /^(#[0-9a-f]{3}|#[0-9a-f]{6}|rgb\()/i.test(rm.color.trim());
+    // an outdoor area drawn round the building: the building is cut out (plan-space.js); the fill is clipped to the area
+    const holes = outdoor && typeof PlanSpace !== 'undefined' ? PlanSpace.holesOf(rm) : [];
     if (!perim) {
       ctx.fillStyle = rm.color || (outdoor ? 'rgba(34,197,94,0.13)' : PLAN_DEFS.room.fill);
       if (solid) ctx.globalAlpha *= 0.16;
-      ctx.fill();
+      if (holes.length) {
+        ctx.save(); ctx.clip();
+        ctx.beginPath();
+        const ring = (pts) => { ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y); ctx.closePath(); };
+        ring(rm.points); for (const fp of holes) { ring(fp.outer); fp.inner.forEach(ring); }
+        ctx.fill('evenodd');
+        ctx.restore();
+        ctx.beginPath(); ctx.moveTo(rm.points[0].x, rm.points[0].y); for (let i = 1; i < rm.points.length; i++) ctx.lineTo(rm.points[i].x, rm.points[i].y); ctx.closePath();
+      } else ctx.fill();
       ctx.globalAlpha = 1;
     }
     ctx.strokeStyle = selected ? '#2563eb' : (solid ? rm.color : rm.kind === 'escape' ? '#dc2626' : rm.kind === 'obtrusive' ? '#b45309' : perim ? '#7c3aed' : outdoor ? '#16a34a' : PLAN_DEFS.room.stroke);
@@ -589,12 +599,12 @@ const PlanEngine = {
     ctx.stroke();
     ctx.setLineDash([]);
     // Label: name + area (or length for a perimeter)
-    const c = perim ? rm.points[Math.floor(rm.points.length / 2)] : this._polyCentroid(rm.points);
+    const c = perim ? rm.points[Math.floor(rm.points.length / 2)] : ((holes.length && PlanSpace.labelPoint(rm)) || this._polyCentroid(rm.points));
     const f = this.factor();
     let size = '';
     if (f) {
       if (perim) size = `  ${(this._polyLen(rm.points) * f).toFixed(0)} m`;
-      else size = `  ${(this._polyArea(rm.points) * f * f).toFixed(1)} m²`;
+      else size = `  ${((holes.length ? PlanSpace.netAreaPx(rm) : this._polyArea(rm.points)) * f * f).toFixed(1)} m²`;
     }
     const fpx = 12 / this.view.zoom;
     ctx.font = `${fpx}px system-ui, sans-serif`;

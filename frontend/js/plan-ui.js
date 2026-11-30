@@ -30,6 +30,7 @@ const PlanUI = {
     propsEl.addEventListener('click', (e) => {
       if (e.target.closest('[data-role="delete"]')) { PlanMarkup.deleteSelected(); return; }
       if (typeof PlanWalls !== 'undefined' && e.target.closest('[data-pw]') && PlanWalls.onPanel(e)) return;
+      if (e.target.closest('[data-ps]') && typeof PlanSpace !== 'undefined') return;
       if (e.target.closest('[data-role="space-go"]')) { this._spaceGo(); return; }
       const sm = e.target.closest('button[data-space="mode"]');
       if (sm) { this._space.mode = sm.dataset.v; this.renderProps(); return; }
@@ -66,7 +67,7 @@ const PlanUI = {
   // kind → the tool id that draws it; disabled until that tool is registered.
   _toolFor(kind) {
     return { element: 'place', route: 'route', trench: 'trench',
-      crossing: 'crossing', text: 'text', measurement: 'measurement', room: 'room', wall: 'wall', roomdetect: 'roomdetect', erfdetect: 'erfdetect', roofdetect: 'roofdetect', roofedit: 'roofedit', roofkeepout: 'roofkeepout', solararray: 'solararray', solardesign: 'solardesign', layout: 'layout', sllayout: 'sllayout', roomshape: 'roomshape', perimeter: 'perimeter', sportsfield: 'sportsfield' }[kind];
+      crossing: 'crossing', text: 'text', measurement: 'measurement', room: 'room', wall: 'wall', wallopening: 'wallopening', roomdetect: 'roomdetect', erfdetect: 'erfdetect', roofdetect: 'roofdetect', roofedit: 'roofedit', roofkeepout: 'roofkeepout', solararray: 'solararray', solardesign: 'solardesign', layout: 'layout', sllayout: 'sllayout', roomshape: 'roomshape', perimeter: 'perimeter', sportsfield: 'sportsfield' }[kind];
   },
 
   // Folded palette groups (session only); the group last used stays open.
@@ -766,13 +767,14 @@ const PlanUI = {
       getVal = (k) => item[k];
     } else if (kind === 'room') {
       const f = PlanEngine.factor();
-      const area = f ? (PlanEngine._polyArea(item.points) * f * f) : null;
+      const area = f ? ((typeof PlanSpace !== 'undefined' && PlanSpace.isOutdoor(item) ? PlanSpace.netAreaPx(item) : PlanEngine._polyArea(item.points)) * f * f) : null;
       title = item.kind === 'obtrusive' ? 'Obtrusive light check' + (f ? ` — ${(PlanEngine._polyLen(item.points) * f).toFixed(0)} m` : '')
         : item.kind === 'perimeter' ? 'Perimeter / fence' + (f ? ` — ${(PlanEngine._polyLen(item.points) * f).toFixed(0)} m` : '')
         : (item.kind === 'outdoor' ? 'Outdoor area' : item.kind === 'sports' ? 'Sports field' : 'Room / Area') + (area != null ? ` — ${area.toFixed(1)} m²` : '');
       fields = PLAN_DEFS.room.fields;
       getVal = (k) => item[k];
       if (item.wall && typeof PlanWalls !== 'undefined') this._pendingCrossNote = PlanWalls.roomNote(item);   // its shape comes from the walls
+      if (typeof PlanSpace !== 'undefined' && PlanSpace.coversRooms(item)) this._pendingCrossNote = PlanSpace.cutHtml(item, f);   // an outdoor area drawn over the building
     } else if (kind === 'text') {
       title = 'Text';
       fields = PLAN_DEFS.annotations.text.fields;
@@ -1764,6 +1766,7 @@ const PlanUI = {
 
   _onPropsChange(e) {
     if (e.target.dataset && e.target.dataset.pw) { if (typeof PlanWalls !== 'undefined') PlanWalls.onPanel(e); return; }
+    if (e.target.dataset && e.target.dataset.ps) { if (e.type === 'change' && typeof PlanSpace !== 'undefined') PlanSpace.onPanel(e); return; }
     if (e.target.dataset && e.target.dataset.space && e.target.dataset.space !== 'mode') { this._onSpaceInput(e); return; }
     if (e.target.dataset && e.target.dataset.rsSx) { if (e.type === 'change' && typeof RoadSectionsUI !== 'undefined') RoadSectionsUI.onStretchChange(e.target); return; }
     if (e.target.matches && e.target.matches('[data-ul-lw]')) {

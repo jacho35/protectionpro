@@ -219,7 +219,8 @@ const PlanCSV = {
     for (const fl of this._floors()) {
       const f = this._floorFactor(fl);
       for (const rm of (fl.data.rooms || [])) {
-        const area = f ? +(PlanEngine._polyArea(rm.points) * f * f).toFixed(2) : 0;
+        const net = fl.id === AppState.planMarkup.activeFloorId && typeof PlanSpace !== 'undefined' && PlanSpace.isOutdoor(rm);   // an outdoor area with the building cut out
+        const area = f ? +((net ? PlanSpace.netAreaPx(rm) : PlanEngine._polyArea(rm.points)) * f * f).toFixed(2) : 0;
         let per = 0;
         for (let i = 0; i < rm.points.length; i++) {
           const a = rm.points[i], b = rm.points[(i + 1) % rm.points.length];

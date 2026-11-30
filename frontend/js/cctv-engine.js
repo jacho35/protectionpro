@@ -43,6 +43,12 @@ const CctvEngine = (() => {
     }
     return c;
   }
+  // In an area and not in one of its cut-outs (an outdoor area round a building: holes [{outer, inner}]).
+  function inArea(a, P, x, y) {
+    if (!inside(P, x, y)) return false;
+    for (const h of (a && a.holes) || []) if (inside(h.outer, x, y) && !(h.inner || []).some(I => inside(I, x, y))) return false;
+    return true;
+  }
   function area(P) { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a) / 2; }
   function crosses(ax, ay, bx, by, cx, cy, dx, dy) {
     const r1 = bx - ax, r2 = by - ay, s1 = dx - cx, s2 = dy - cy, den = r1 * s2 - r2 * s1;
@@ -52,9 +58,16 @@ const CctvEngine = (() => {
   }
 
   /** The edges that block the view. obstacles: [{id, points}], wallMats { '<id>:<edge>': 'solid'|'glass'|'open' }. [{ax, ay, bx, by, key}] */
-  function walls(obstacles, wallMats = {}, defaultWall = DEFAULTS.defaultWall) {
+  function walls(obstacles, wallMats = {}, defaultWall = DEFAULTS.defaultWall, extra = []) {
     const out = [];
+    // drawn walls (plan-walls.js segmentsM, material from the one list): open and glass see through, other materials block;
+    // a wall with no material blocks or not as the CCTV default wall
+    for (const w of extra || []) {
+      const block = w.mat ? !(w.mat === 'open' || w.mat === 'glass') : (WALLS[defaultWall] || WALLS.solid).block;
+      if (block && hyp(w.bx - w.ax, w.by - w.ay) > 1e-6) out.push({ ax: w.ax, ay: w.ay, bx: w.bx, by: w.by, key: w.key });
+    }
     for (const r of obstacles) {
+      if (r.wall) continue;                       // a room on drawn walls: those block, not its outline
       const P = poly(r); if (P.length < 3) continue;
       for (let i = 0; i < P.length; i++) {
         const a = P[i], b = P[(i + 1) % P.length], key = r.id + ':' + i, m = WALLS[wallMats[key]] ? wallMats[key] : defaultWall;
@@ -119,7 +132,7 @@ const CctvEngine = (() => {
     const best = new Float32Array(nx * ny), room = new Int16Array(nx * ny).fill(-1), cam = new Int16Array(nx * ny).fill(-1);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const x = x0 + (i + 0.5) * step, y = y0 + (j + 0.5) * step, k = j * nx + i;
-      let ai = -1; for (let q = 0; q < polys.length; q++) if (inside(polys[q], x, y)) { ai = q; break; }
+      let ai = -1; for (let q = 0; q < polys.length; q++) if (inArea(areas[q], polys[q], x, y)) { ai = q; break; }
       if (ai < 0) continue;
       room[k] = ai;
       let b = 0, bi = -1;
@@ -215,7 +228,7 @@ const CctvEngine = (() => {
     if (!isFinite(x0)) return { cams: [], uncovered: 0, samples: 0 };
     const sstep = Math.max(1, Math.sqrt(((x1 - x0) * (y1 - y0)) / 1500)), S = [];
     for (let y = y0 + sstep / 2; y < y1; y += sstep) for (let x = x0 + sstep / 2; x < x1; x += sstep) {
-      const ai = polys.findIndex(P => inside(P, x, y)); if (ai >= 0) S.push({ x, y, ppm: areas[ai].ppm });
+      const ai = polys.findIndex((P, q) => inArea(areas[q], P, x, y)); if (ai >= 0) S.push({ x, y, ppm: areas[ai].ppm });
     }
     const covered = new Array(S.length).fill(false);
     for (const c of (args.existing || [])) {

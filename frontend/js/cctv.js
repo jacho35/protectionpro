@@ -123,6 +123,7 @@ const CctvWS = {
     else if (a === 'runs') this.drawRuns();
     else if (a === 'rack') this.setRack();
     else if (a === 'norack') { S.rack = null; this._changed(); this.refresh(); }
+    else if (a === 'roomwalls') { const r = AppState.planMarkup.rooms.find(x => x.id === b.dataset.id); if (r && typeof PlanWalls !== 'undefined') { PlanMarkup.setSelection(PlanWalls._faceWallsOf(r)); PlanMarkup.refreshProps(); } }
     else if (a === 'cam') { const el = AppState.planMarkup.elements.find(x => x.id === b.dataset.id); if (el) { PlanMarkup.selectOnly(el.id); PlanMarkup.refreshProps(); } }
     else if (a === 'csv') this.exportCsv(b.dataset.what);
     else if (a === 'pdf') CctvReport.export();
@@ -165,15 +166,16 @@ const CctvWS = {
     if (!f) return { error: 'Set the plan scale first (Underlays › calibrate from two points, or import a DXF with units): coverage needs metres.' };
     const shape = r => (r.points || []).map(p => [p.x * f, p.y * f]);
     const all = (pm.rooms || []).filter(r => (r.points || []).length >= 3);
-    const areas = all.filter(r => this._isArea(r)).map(r => ({ id: r.id, name: r.name || r.id, points: shape(r), kind: r.kind === 'outdoor' ? 'outdoor' : 'room', use: S.uses[r.id] || this.defaultUse(r), ppm: CctvEngine.USES[S.uses[r.id] || this.defaultUse(r)].ppm }));
-    const obstacles = all.filter(r => this._isObstacle(r)).map(r => ({ id: r.id, name: r.name || r.id, points: shape(r) }));
+    const areas = all.filter(r => this._isArea(r)).map(r => ({ id: r.id, name: r.name || r.id, points: shape(r), holes: typeof PlanSpace !== 'undefined' ? PlanSpace.holesM(r, f) : [], kind: r.kind === 'outdoor' ? 'outdoor' : 'room', use: S.uses[r.id] || this.defaultUse(r), ppm: CctvEngine.USES[S.uses[r.id] || this.defaultUse(r)].ppm }));
+    const obstacles = all.filter(r => this._isObstacle(r)).map(r => ({ id: r.id, name: r.name || r.id, points: shape(r), wall: !!r.wall }));
+    const wallSegs = typeof PlanWalls !== 'undefined' ? PlanWalls.segmentsM(f) : [];   // drawn walls, doors and windows with their materials
     const cams = (pm.elements || []).filter(e => e.type === this.camType()).map(e => {
       const sp = this.camSpec(e.props, dom);
       return { id: e.id, name: e.name || (e.props && e.props.name) || e.id, x: e.x * f, y: e.y * f, pan: +e.rotation || 0, tilt: sp.tilt, H: sp.H, hfov: sp.hfov, vfov: sp.vfov,
         resW: sp.resW, resH: sp.resH, kind: sp.kind, watts: sp.watts, fps: sp.fps || S.fps, codec: sp.codec || S.codec, minLux: sp.minLux, model: sp.label + (e.props && e.props.model ? ' ' + e.props.model : ''), lib: sp.lib };
     });
     const rk = S.rack ? pm.elements.find(e => e.id === S.rack) : null;
-    return { f, dom, areas, obstacles, cams, rack: rk ? { id: rk.id, name: rk.name || rk.id, x: rk.x * f, y: rk.y * f } : null };
+    return { f, dom, areas, obstacles, wallSegs, cams, rack: rk ? { id: rk.id, name: rk.name || rk.id, x: rk.x * f, y: rk.y * f } : null };
   },
   _settings() { const S = this.S(); return { targetH: S.targetH, passPct: S.passPct, fps: S.fps, codec: S.codec, duty: S.duty, days: S.days, overhead: S.overhead }; },
   /** Scene light of an area, lux (lowest): the project's own figure, else the Lighting module's Em × U0. */
@@ -188,9 +190,9 @@ const CctvWS = {
     const m = this.model();
     if (m.error) return { error: m.error };
     const s = this._settings(), E = CctvEngine, S = this.S();
-    const sig = JSON.stringify([m.areas, m.obstacles, m.cams.map(c => [c.id, c.x, c.y, c.pan, c.tilt, c.H, c.hfov, c.vfov, c.resW, c.resH, c.fps, c.codec, c.watts]), m.rack, s, S.wallMats, S.defaultWall, S.lux]);
+    const sig = JSON.stringify([m.areas, m.obstacles, m.wallSegs, m.cams.map(c => [c.id, c.x, c.y, c.pan, c.tilt, c.H, c.hfov, c.vfov, c.resW, c.resH, c.fps, c.codec, c.watts]), m.rack, s, S.wallMats, S.defaultWall, S.lux]);
     if (this._calc && this._sig === sig) return this._calc;
-    const segs = E.walls(m.obstacles, S.wallMats, S.defaultWall);
+    const segs = E.walls(m.obstacles, S.wallMats, S.defaultWall, m.wallSegs);
     const pred = E.predict(Object.assign({ areas: m.areas, cams: m.cams, segs }, s));
     const stats = E.areaStats(pred, m.areas, s).map((st, i) => {
       const a = m.areas[i], ls = this.sceneLux(a.id);
@@ -290,7 +292,7 @@ const CctvWS = {
     const sp = this.camSpec({ libId: S.camModel }, m.dom), retic = m.dom === 'retic';
     const poles = retic ? pm.elements.filter(e => e.type === 'pole').map(e => ({ x: e.x * m.f, y: e.y * m.f })) : [];
     const spec = { resW: sp.resW, resH: sp.resH, hfov: sp.hfov, vfov: sp.vfov, H: sp.H, tilt: sp.tilt };
-    const r = CctvEngine.autoPlace(Object.assign({ areas: m.areas, segs: CctvEngine.walls(m.obstacles, S.wallMats, S.defaultWall), existing: m.cams.filter(c => !isAuto(c.id)).map(c => Object.assign({}, c)), spec,
+    const r = CctvEngine.autoPlace(Object.assign({ areas: m.areas, segs: CctvEngine.walls(m.obstacles, S.wallMats, S.defaultWall, m.wallSegs), existing: m.cams.filter(c => !isAuto(c.id)).map(c => Object.assign({}, c)), spec,
       candidates: poles.length ? poles : null, inset: retic ? 0 : 0.4, spacing: retic ? 8 : 3 }, this._settings()));
     pm.elements = pm.elements.filter(e => !(e.type === this.camType() && e.props && e.props.auto));
     for (const a of r.cams) {
@@ -340,7 +342,8 @@ const CctvWS = {
     let body = '';
     if (c.error) body += `<div class="wf-note wf-warn">${esc(c.error)}</div>`;
     const place = row('element', this.camType(), 'Camera', 'Click to place, rotate to aim; lens, height and tilt are in Properties') + row('element', this.hubType(), dom === 'retic' ? 'Control room / NVR' : 'NVR', 'Where the camera cables end')
-      + (dom === 'retic' ? row('room', 'room', 'Building', 'Click the corners: it blocks the view') + row('room', 'outdoor', 'Outdoor area to watch', 'Street, gate, car park: needs a DORI target') : row('room', 'room', 'Room', 'Click the corners; the outline is the walls'));
+      + (typeof PlanSpace === 'undefined' ? (dom === 'retic' ? row('room', 'room', 'Building', 'Click the corners: it blocks the view') + row('room', 'outdoor', 'Outdoor area to watch', 'Street, gate, car park: needs a DORI target') : row('room', 'room', 'Room', 'Click the corners; the outline is the walls')) : '');
+    if (typeof PlanSpace !== 'undefined') body += PlanSpace.sectionHtml(dom);   // rooms, walls, doors, windows, outdoor areas: the same tools as Lighting
     body += `<div class="wf-h">Place</div><div class="pf-tools wf-tools">${place}</div>`;
     const cams = c.error ? [] : c.m.cams;
     body += `<div class="wf-h">Cameras <span class="pf-n">${cams.length}</span></div>`;
@@ -350,7 +353,8 @@ const CctvWS = {
     const areas = (pm.rooms || []).filter(r => this._isArea(r) && (r.points || []).length >= 3);
     const wallRow = r => (r.points || []).map((p, i) => { const q = r.points[(i + 1) % r.points.length], f = this.scale(), len = f ? Math.hypot(q.x - p.x, q.y - p.y) * f : 0, key = r.id + ':' + i, cur = S.wallMats[key] || '';
       return `<label class="wf-wall">Wall ${i + 1}${f ? ` · ${len.toFixed(1)} m` : ''}<select data-ct-wall="${esc(key)}">${opt('', 'Default (' + E.WALLS[S.defaultWall].name + ')', cur)}${Object.keys(E.WALLS).map(k => opt(k, E.WALLS[k].name, cur)).join('')}</select></label>`; }).join('');
-    const wallsBlock = r => `<label class="wf-wall">All walls <select data-ct-room-walls="${esc(r.id)}"><option value="">Set every wall…</option>${Object.keys(E.WALLS).map(k => opt(k, E.WALLS[k].name, '')).join('')}</select></label>${wallRow(r)}`;
+    const wallsBlock = r => r.wall ? `<button type="button" class="wf-btn" data-ct="roomwalls" data-id="${esc(r.id)}" title="Each wall's material is set on the wall itself (its Properties): open and glass see through">Select its walls</button>`
+      : `<label class="wf-wall">All walls <select data-ct-room-walls="${esc(r.id)}"><option value="">Set every wall…</option>${Object.keys(E.WALLS).map(k => opt(k, E.WALLS[k].name, '')).join('')}</select></label>${wallRow(r)}`;
     body += areas.length ? areas.map(r => {
       const use = S.uses[r.id] || this.defaultUse(r), rs = c.error ? null : c.stats.find(x => x.id === r.id), ls = this.sceneLux(r.id);
       return `<details class="wf-room"><summary><span class="wf-rn">${esc(r.name || r.id)}</span>${rs && rs.verdict != null ? `<span class="${rs.verdict ? 'wf-ok' : 'wf-bad'}">${rs.verdict ? 'Pass' : 'Fail'}</span>` : ''}</summary>

@@ -192,7 +192,8 @@ const PlanWalls = {
   _newNode(x, y) { const n = { id: AppState.planGenId('pmwn'), x, y }; this._pm().wallNodes.push(n); return n; },
   _newWall(a, b, p) {
     const w = { id: AppState.planGenId('pmwl'), a, b, t: p.t, fin: p.fin || 0, kind: p.kind || 'internal' };
-    if (p.src) w.src = p.src;   // 'rooms': made by fromRooms, so remade when rooms are added next to it
+    if (p.src) w.src = p.src;
+    if (p.material) w.material = p.material;   // 'rooms': made by fromRooms, so remade when rooms are added next to it
     this._pm().walls.push(w); return w;
   },
   _between(a, b) { return this.walls().find(w => (w.a === a && w.b === b) || (w.a === b && w.b === a)) || null; },
@@ -284,6 +285,36 @@ const PlanWalls = {
     const pm = this._pm(), set = new Set(ids);
     pm.walls = pm.walls.filter(w => !set.has(w.id));
     this._tidy();
+  },
+
+  // ─────────────────────────── materials (WiFi loss, CCTV sight) ───────────────────────────
+  // One list for both: WiFi's materials; CCTV sees through open and glass, every other material blocks the view.
+  // A wall with no material takes each study's own default; an opening its type's (door timber, window glass, opening open).
+  OPENING_MAT: { door: 'timber', window: 'glass', opening: 'open' },
+  materials() {
+    return (typeof WifiEngine !== 'undefined' && WifiEngine.MATERIALS) || { open: { name: 'Open / no wall', loss: [0, 0, 0] }, glass: { name: 'Glass', loss: [2, 3, 4] },
+      drywall: { name: 'Drywall / partition', loss: [3, 4, 5] }, timber: { name: 'Timber / door', loss: [3, 4, 5] }, brick: { name: 'Brick', loss: [8, 10, 12] },
+      concrete: { name: 'Concrete / block', loss: [12, 15, 18] }, metal: { name: 'Metal / lift shaft', loss: [20, 25, 30] } };
+  },
+  seeThrough(mat) { return mat === 'open' || mat === 'glass'; },
+  /**
+   * The walls as centreline segments in metres (x·f, y·f, the frame WiFi and CCTV work in), each with its material
+   * (null = the study's default): the pieces between the openings, and each opening with its own material. Pure.
+   * → [{ ax, ay, bx, by, mat, key }]
+   */
+  segmentsM(f) {
+    const out = [];
+    if (!f) return out;
+    for (const w of this.walls()) {
+      const g = this._geo(w); if (!g) continue;
+      const P = (s) => [(g.a.x + g.ux * s) * f, (g.a.y + g.uy * s) * f];
+      const seg = (u, v, mat, key) => { if (v - u > 1e-6) { const p = P(u), q = P(v); out.push({ ax: p[0], ay: p[1], bx: q[0], by: q[1], mat: mat || null, key }); } };
+      const cuts = (w.openings || []).map(op => Object.assign({ op }, this._span(w, op, f, g))).sort((p, q) => p.s0 - q.s0);
+      let s0 = 0;
+      for (const c of cuts) { seg(s0, c.s0, w.material, 'w:' + w.id); seg(c.s0, c.s1, c.op.material || this.OPENING_MAT[c.op.type] || 'open', 'o:' + c.op.id); s0 = Math.max(s0, c.s1); }
+      seg(s0, g.len, w.material, 'w:' + w.id);
+    }
+    return out;
   },
 
   // ─────────────────────────── doors and windows ───────────────────────────
@@ -423,12 +454,14 @@ const PlanWalls = {
         for (const id of fc.walls) { const l = this._faceRooms.get(id) || []; l.push(rm.id); this._faceRooms.set(id, l); }
       }
     }
+    this._mapKey = this._mapKeyNow();
     if (lost.length && !opts.quiet && typeof UI !== 'undefined') UI.toast(`${lost.map(r => r.name || 'A room').join(', ')} no longer ${lost.length === 1 ? 'has' : 'have'} walls all round and keep${lost.length === 1 ? 's' : ''} the last outline.`, 'info', 6000);
     return { lost, made };
   },
 
   // Rooms on a wall (from the last rebuild).
   roomsOn(wid) {
+    this._mapFresh();
     const ids = this._faceRooms.get(wid) || [];
     return (AppState.planMarkup.rooms || []).filter(r => ids.includes(r.id));
   },
@@ -550,14 +583,25 @@ const PlanWalls = {
     const others = (pm.rooms || []).filter(r => r.wall && !rooms.includes(r) && (this._faceWallsOf(r).some(id => autoIds.has(id))));
     const hints = auto.map(w => ({ p: { ...this.node(w.a) }, q: { ...this.node(w.b) }, t: w.t, kind: w.kind }));
     const before = new Map(others.map(r => [r, r.points.map(p => ({ ...p }))]));
+    const outlines = rooms.concat(others).map(r => ({ id: r.id, pts: r.points.map(p => ({ ...p })) }));   // edge materials are keyed by these outlines' edges
     const ops = this._capture(auto);                    // their doors and windows go back onto the walls made again
     this.deleteWalls([...autoIds]);
     const res = this.fromRooms(rooms.concat(others), Object.assign({ hints }, o || {}));
     this._reassign(ops, this.walls());
+    res.mats = this.migrateEdgeMats(outlines);
     res.changed = res.changed.filter(c => !before.has(c.room) || Math.abs(c.after - c.before) >= 0.05);
     return res;
   },
-  _faceWallsOf(rm) { const out = []; for (const [wid, rids] of this._faceRooms) if (rids.includes(rm.id)) out.push(wid); return out; },
+  // The wall → room map is filled by rebuild; after a load, a floor switch or an undo it is re-made on first use.
+  _mapFresh() {
+    const key = this._mapKeyNow();
+    if (this._mapKey === key) return;
+    if ((AppState.planMarkup.walls || []).length && this._f()) this.rebuild({ quiet: true });
+    else this._faceRooms = new Map();
+    this._mapKey = this._mapKeyNow();
+  },
+  _mapKeyNow() { const pm = AppState.planMarkup; return (pm.activeFloorId || '') + '|' + (pm.walls || []).map(w => w.id + w.a + w.b).join(',') + '|' + (pm.rooms || []).filter(r => r.wall).map(r => r.id).join(','); },
+  _faceWallsOf(rm) { this._mapFresh(); const out = []; for (const [wid, rids] of this._faceRooms) if (rids.includes(rm.id)) out.push(wid); return out; },
 
   convertRooms(rooms) {
     rooms = rooms || this.convertible();
@@ -571,12 +615,51 @@ const PlanWalls = {
     return res;
   },
 
+  /**
+   * The WiFi / CCTV materials set on room edges move onto the wall each edge now lies on (outlines: the rooms' outlines
+   * before they were tied to walls). Where the two faces of a wall disagree the higher WiFi loss wins.
+   * → { moved, conflicts: [wall ids] }
+   */
+  migrateEdgeMats(outlines) {
+    const st = AppState.planMarkup.settings, wm = (st.wifi && st.wifi.wallMats) || {}, cm = (st.cctv && st.cctv.wallMats) || {};
+    const f = this._f(), M = this.materials(), out = { moved: 0, conflicts: [] };
+    if (!f) return out;
+    const loss = (k) => (M[k] && M[k].loss ? M[k].loss[1] : 0);
+    for (const r of outlines) {
+      const n = r.pts.length;
+      for (let i = 0; i < n; i++) {
+        const key = r.id + ':' + i;
+        let mat = wm[key] && M[wm[key]] ? wm[key] : null;
+        if (!mat && cm[key] === 'glass') mat = 'glass';
+        if (!mat && cm[key] === 'open') mat = 'open';
+        if (!mat) continue;
+        const a = r.pts[i], b = r.pts[(i + 1) % n], L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 1e-9) continue;
+        const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        let best = null;
+        for (const w of this.walls()) {
+          const g = this._geo(w); if (!g) continue;
+          if (Math.abs(((b.x - a.x) * g.uy - (b.y - a.y) * g.ux) / L) > 0.05) continue;
+          const h = this._distSeg(m, g.a, g.b);
+          if (h.t <= 0 || h.t >= 1 || h.d > (w.t / 2 + (w.fin || 0) + 0.25) / f || (best && h.d >= best.d)) continue;
+          best = { w, d: h.d };
+        }
+        if (!best) continue;
+        const w = best.w;
+        if (w.material && w.material !== mat) { if (!out.conflicts.includes(w.id)) out.conflicts.push(w.id); if (loss(mat) <= loss(w.material)) continue; }
+        if (w.material !== mat) { w.material = mat; out.moved++; }
+      }
+    }
+    return out;
+  },
+
   reportChanges(res, n) {
     if (typeof UI === 'undefined') return;
     const ch = res.changed;
+    const mc = res.mats && res.mats.conflicts.length ? `\n\n${res.mats.conflicts.length} wall${res.mats.conflicts.length === 1 ? ' had' : 's had'} a different WiFi / CCTV material on each face; the one that stops more signal was kept.` : '';
+    if (mc && !ch.length) { UI.alert(`${res.walls} wall${res.walls === 1 ? '' : 's'} made round ${n} room${n === 1 ? '' : 's'}. No room area changed.${mc}`, { title: 'Walls made from rooms' }); return; }
     if (!ch.length) { UI.toast(`${res.walls} wall${res.walls === 1 ? '' : 's'} made round ${n} room${n === 1 ? '' : 's'}. No room area changed.`, 'success', 5000); return; }
     const rows = ch.map(c => `• ${c.room.name || 'Room'}: ${c.before.toFixed(1)} m² → ${c.after.toFixed(1)} m²`).join('\n');
-    const msg = `${res.walls} wall${res.walls === 1 ? '' : 's'} made round ${n} room${n === 1 ? '' : 's'}. These rooms did not line up with their walls (or were drawn touching, with no wall between them) and were laid onto them, which changed their area:\n\n${rows}\n\nUndo (Ctrl+Z) puts the rooms back as they were.`;
+    const msg = `${res.walls} wall${res.walls === 1 ? '' : 's'} made round ${n} room${n === 1 ? '' : 's'}. These rooms did not line up with their walls (or were drawn touching, with no wall between them) and were laid onto them, which changed their area:\n\n${rows}${mc}\n\nUndo (Ctrl+Z) puts the rooms back as they were.`;
     if (UI.alert) UI.alert(msg, { title: 'Walls made from rooms' }); else UI.toast(`${res.walls} walls made; ${ch.length} room areas changed.`, 'success', 6000);
   },
 
@@ -602,13 +685,13 @@ const PlanWalls = {
     return this._patSrc ? ctx.createPattern(this._patSrc, 'repeat') : '#6b7280';
   },
   // The fill pieces of every wall: its band less its openings, plus a mitred join at every node where walls meet.
-  _shapes(f) {
+  _shapes(f, noOpenings) {
     const pos = new Map(this.nodes().map(n => [n.id, n])), polys = [];
     const at = new Map();
     for (const w of this.walls()) {
       const g = this._geo(w); if (!g) continue;
       const { a, b, ux, uy } = g, h = w.t / 2 / f, px = -uy * h, py = ux * h;
-      const cuts = (w.openings || []).map(op => this._span(w, op, f, g)).sort((p, q) => p.s0 - q.s0);
+      const cuts = noOpenings ? [] : (w.openings || []).map(op => this._span(w, op, f, g)).sort((p, q) => p.s0 - q.s0);
       let s0 = 0;
       const piece = (u, v) => { if (v - u > 1e-6) polys.push({ w, pts: [{ x: a.x + ux * u + px, y: a.y + uy * u + py }, { x: a.x + ux * v + px, y: a.y + uy * v + py }, { x: a.x + ux * v - px, y: a.y + uy * v - py }, { x: a.x + ux * u - px, y: a.y + uy * u - py }] }); };
       for (const c of cuts) { piece(s0, c.s0); s0 = Math.max(s0, c.s1); }
@@ -789,11 +872,23 @@ const PlanWalls = {
       <div class="plan-field"><label>Finish each side (mm)
         <input type="number" min="0" max="100" step="1" data-pw="fin" value="${same('fin') ? Math.round((w0.fin || 0) * 1000) : ''}" style="width:100%"></label></div>
       <div class="plan-field"><label>Wall type ${this._kindSel(same('kind') ? w0.kind : '', 'kind')}</label></div>
+      <div class="plan-field"><label>Material (WiFi signal, CCTV view) ${this._matSel(same('material') ? (w0.material || '') : '-', 'mat', null, 'Each study’s default')}</label>
+        <div style="font-size:12px;color:var(--text-muted)">${this._matNote(same('material') ? w0.material : null)}</div></div>
       ${one ? `<div class="plan-props-sec">Rooms on this wall</div>
         ${rooms.length ? `<div style="display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:13px">${rooms.map(r => `<span>${escHtml(r.name || 'Room')}</span><span>${f ? (PlanEngine._polyArea(r.points) * f * f).toFixed(1) + ' m²' : ''}</span>`).join('')}</div>` : '<div style="font-size:13px;color:var(--text-muted)">None yet: a room appears when walls close round it.</div>'}` : ''}
       ${one ? this._openingsHtml(one) : ''}
       <p style="font-size:12px;color:var(--text-muted);margin:8px 0">Drag the wall to slide it; the rooms on it follow. Drag a corner (white square) to move it. Shift-click a wall to add a corner, Alt-click or double-click a corner to remove it.</p>
       <button class="plan-props-delete" data-role="delete">Delete</button>`;
+  },
+
+  _matSel(cur, attr, opId, blank) {
+    const M = this.materials();
+    return `<select data-pw="${attr}"${opId ? ` data-op="${escHtml(opId)}"` : ''} aria-label="Material" style="width:100%">${cur === '-' ? '<option value="-" selected>(mixed)</option>' : ''}<option value=""${cur === '' ? ' selected' : ''}>${escHtml(blank)}</option>${Object.entries(M).map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${escHtml(v.name)}</option>`).join('')}</select>`;
+  },
+  _matNote(mat) {
+    const M = this.materials();
+    if (!mat || !M[mat]) return 'WiFi uses its default wall material; CCTV its default wall.';
+    return `WiFi: ${M[mat].loss.join(' · ')} dB at 2.4 · 5 · 6 GHz. CCTV: ${this.seeThrough(mat) ? 'sees through' : 'blocks the view'}.`;
   },
 
   _openingsHtml(w) {
@@ -802,6 +897,7 @@ const PlanWalls = {
     const rows = ops.map(op => `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 0;border-top:1px solid var(--border-color,#ddd)${op.id === this._selOp ? ';background:rgba(37,99,235,0.08)' : ''}">
         ${typeSel(op)}
         <label style="display:flex;align-items:center;gap:4px"><input type="number" min="300" max="6000" step="50" data-pw="op-w" data-op="${escHtml(op.id)}" value="${Math.round(op.w * 1000)}" aria-label="Width in mm" style="width:72px"> mm</label>
+        ${this._matSel(op.material || '', 'op-mat', op.id, ((this.materials()[this.OPENING_MAT[op.type]] || {}).name || 'Open') + ' (default)')}
         ${op.type === 'door' ? `<button type="button" class="plan-btn" data-pw="op-hinge" data-op="${escHtml(op.id)}" title="Hinge at the other jamb">Flip hinge</button><button type="button" class="plan-btn" data-pw="op-side" data-op="${escHtml(op.id)}" title="Open to the other side">Flip side</button>` : ''}
         <button type="button" class="plan-btn" data-pw="op-del" data-op="${escHtml(op.id)}" aria-label="Remove this ${escHtml((this.OPENING[op.type] || {}).name || 'opening').toLowerCase()}">✕</button></div>`).join('');
     return `<div class="plan-props-sec">Doors and windows</div>${rows || '<div style="font-size:13px;color:var(--text-muted)">None on this wall.</div>'}
@@ -857,6 +953,7 @@ const PlanWalls = {
         if (!this.addOpening(w, t.dataset.v, this._lenM(w) / 2)) { UI.toast('The wall is too short for it.', 'warn', 3000); return true; }
       } else if (!op) return true;
       else if (k === 'op-type' && isChange) { op.type = t.value; }
+      else if (k === 'op-mat' && isChange) { if (t.value) op.material = t.value; else delete op.material; }
       else if (k === 'op-w' && isChange) { const v = mm(t.value, 300, 6000); if (!v) return true; if (v > this._lenM(w) - 0.02) { UI.toast('Wider than the wall.', 'warn', 3000); PlanMarkup.refreshProps(); return true; } op.w = v; }
       else if (k === 'op-hinge' && isClick) op.hinge = op.hinge ? 0 : 1;
       else if (k === 'op-side' && isClick) op.side = (op.side || 1) > 0 ? -1 : 1;
@@ -871,6 +968,7 @@ const PlanWalls = {
     else if (k === 'tmm' && isChange) { const v = mm(t.value, 50, 1000); if (v) set = (w) => { w.t = v; }; }
     else if (k === 'fin' && isChange) { const v = mm(t.value, 0, 100); set = (w) => { w.fin = v || 0; }; }
     else if (k === 'kind' && isChange) set = (w) => { w.kind = t.value; };
+    else if (k === 'mat' && isChange && t.value !== '-') set = (w) => { if (t.value) w.material = t.value; else delete w.material; };
     if (set) { sel.forEach(set); this.changed(); }
     return true;
   },

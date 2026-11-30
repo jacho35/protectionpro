@@ -152,6 +152,51 @@ def _grid(P, step):
     return X, Y, xs, ys, step
 
 
+def _holes(a: dict):
+    """The cut-outs of an area (an outdoor area drawn round a building): [(outer, [inner…])] as arrays."""
+    out = []
+    for h in (a.get("holes") or []):
+        o = np.array([(_f(p[0], 0.0), _f(p[1], 0.0)) for p in (h.get("outer") or [])], float)
+        if len(o) < 3:
+            continue
+        inner = [np.array([(_f(p[0], 0.0), _f(p[1], 0.0)) for p in I], float) for I in (h.get("inner") or []) if len(I) >= 3]
+        out.append((o, inner))
+    return out
+
+
+def _in_holes(holes, x, y):
+    m = np.zeros(np.shape(x), bool)
+    for o, inner in holes:
+        hm = _pip(o, x, y)
+        for I in inner:
+            hm &= ~_pip(I, x, y)
+        m |= hm
+    return m
+
+
+def _cut_area(P, holes) -> float:
+    """Area taken off P by its cut-outs: exact for a cut-out wholly inside, else sampled on a fine grid."""
+    if not holes:
+        return 0.0
+    cut = 0.0
+    for o, inner in holes:
+        if _pip(P, o[:, 0], o[:, 1]).all():
+            cut += abs(_signed_area(o)) - sum(abs(_signed_area(I)) for I in inner)
+            continue
+        x0, y0 = max(P[:, 0].min(), o[:, 0].min()), max(P[:, 1].min(), o[:, 1].min())
+        x1, y1 = min(P[:, 0].max(), o[:, 0].max()), min(P[:, 1].max(), o[:, 1].max())
+        if x1 <= x0 or y1 <= y0:
+            continue
+        n = 200
+        xs = x0 + (np.arange(n) + 0.5) * (x1 - x0) / n
+        ys = y0 + (np.arange(n) + 0.5) * (y1 - y0) / n
+        X, Y = np.meshgrid(xs, ys)
+        fx, fy = X.ravel(), Y.ravel()
+        m = _pip(P, fx, fy) & _in_holes([(o, inner)], fx, fy)
+        cut += float(m.sum()) * (x1 - x0) * (y1 - y0) / (n * n)
+    return cut
+
+
 def evaluate_area(a: dict, lums: _Lums, with_gr: bool = True) -> dict:
     t0 = time.time()
     name = a.get("name") or "Area"
@@ -160,7 +205,10 @@ def evaluate_area(a: dict, lums: _Lums, with_gr: bool = True) -> dict:
         P = P[:-1]
     if len(P) < 3 or abs(_signed_area(P)) < 1e-6:
         raise ValueError(f"{name}: an area needs an outline with at least 3 corners")
-    area = abs(_signed_area(P))
+    holes = _holes(a)
+    area = abs(_signed_area(P)) - _cut_area(P, holes)       # the building cut out of an area drawn round it
+    if area <= 1e-6:
+        raise ValueError(f"{name}: the building covers the whole area")
     mf = min(max(_f(a.get("mf"), 0.8), 0.05), 1.0)
     d = max(np.ptp(P[:, 0]), np.ptp(P[:, 1]))
     en_max = 0.2 * 5.0 ** math.log10(max(d, 1.0))         # EN 12464-2 maximum grid size
@@ -169,6 +217,8 @@ def evaluate_area(a: dict, lums: _Lums, with_gr: bool = True) -> dict:
     X, Y, xs, ys, step = _grid(P, step)
     fx, fy = X.ravel(), Y.ravel()
     inside = _pip(P, fx, fy)
+    if holes:
+        inside &= ~_in_holes(holes, fx, fy)                  # no calculation points inside the building
     pts = np.stack([fx[inside], fy[inside], np.zeros(int(inside.sum()))], axis=1)
     res = {"id": a.get("id"), "name": name, "area": round(area, 2), "luminaires": lums.n,
            "warnings": list(lums.warnings), "notes": []}
@@ -196,6 +246,8 @@ def evaluate_area(a: dict, lums: _Lums, with_gr: bool = True) -> dict:
         so = float(np.clip(3.0 * hm, 4.0, 30.0))
         OX, OY, oxs, oys, so = _grid(P, so)
         ins = _pip(P, OX.ravel(), OY.ravel())
+        if holes:
+            ins &= ~_in_holes(holes, OX.ravel(), OY.ravel())
         obs = np.stack([OX.ravel()[ins], OY.ravel()[ins]], axis=1)
         if len(obs) > 150:
             obs = obs[np.linspace(0, len(obs) - 1, 150).astype(int)]
@@ -364,8 +416,14 @@ def suggest_area_layout(req: dict) -> dict:
         return sum(max(0.0, (k["req"] - k["value"]) / max(abs(k["req"]), 1e-9)) if k["op"] == ">=" else max(0.0, (k["value"] - k["req"]) / max(abs(k["req"]), 1e-9))
                    for k in r["checks"] if k["pass"] is False)
 
+    holes = _holes(area)
+
     def assess(pts):
         """Both headings — every pole facing the centre, and all alike — keep the better."""
+        if holes and len(pts):                     # no pole inside the building cut out of the area
+            arr = np.array(pts, float)
+            keep = ~_in_holes(holes, arr[:, 0], arr[:, 1])
+            pts = [p for p, k in zip(pts, keep) if k] or pts
         best = None
         for facing in (True, False):
             pl = poles(pts)

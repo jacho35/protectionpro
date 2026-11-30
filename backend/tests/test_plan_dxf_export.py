@@ -286,3 +286,9 @@ def test_walls_hatched_with_outline_doors_and_windows():
 def test_no_walls_no_wall_layers():
     doc = _read(build_dxf(_payload()))
     assert "EL_WALLS" not in doc.layers
+
+
+def test_outdoor_area_writes_its_cut_out():
+    room = {"label": "Yard", "pts": [[0, 0], [400, 0], [400, 400], [0, 400]], "holes": [[[100, 100], [300, 100], [300, 300], [100, 300]]]}
+    doc = _read(build_dxf(_payload(rooms=[room])))
+    assert len(doc.modelspace().query("LWPOLYLINE[layer=='EL_ROOMS']")) == 2
