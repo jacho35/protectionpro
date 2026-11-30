@@ -23,6 +23,8 @@ const WifiWS = {
     for (const k of ['width', 'exponent', 'density', 'devices', 'mbps', 'concurrency', 'streams']) { const v = Number(w[k]); w[k] = isFinite(v) && v > 0 ? v : D[k]; }
     if (!WifiEngine.BANDS[w.band].widths.includes(w.width)) w.width = w.band === '2.4' ? 20 : 80;
     if (!['rssi', 'snr', 'overlap', 'capacity'].includes(w.show)) w.show = 'rssi';
+    if (!['contrast', 'violet', 'plan'].includes(w.apMarker)) w.apMarker = 'contrast';   // how an access point shows over the heat map
+    if (!['full', 'name', 'none'].includes(w.apLabel)) w.apLabel = 'full';
     if (!Array.isArray(w.links)) w.links = [];
     for (const l of w.links) for (const k of ['dist', 'freq', 'tx', 'gainA', 'gainB', 'obstruct']) { if (l[k] === '' || l[k] == null) continue; const v = Number(l[k]); l[k] = isFinite(v) ? v : ''; }
     if (w.persons && typeof w.persons === 'object') for (const k of Object.keys(w.persons)) { const v = Number(w.persons[k]); if (!isFinite(v)) delete w.persons[k]; else w.persons[k] = v; }
@@ -284,6 +286,58 @@ const WifiWS = {
     }
     return out;
   },
+  // ─── The access point marker over the heat map (white disc, dark ring and Wi-Fi mark: lighter than every heat colour
+  // and darker too, so it stands out on green, yellow or red; or one violet the heat map never uses; or the plan symbol).
+  // Drawn instead of the plan symbol on the WiFi tab and on sheet / PNG exports that carry the heat map.
+  ownsMarker(exporting) {
+    const st = AppState.planMarkup.settings.wifi, m = st && st.apMarker;
+    if (m === 'plan') return false;
+    return exporting ? this.exportHeat() : (this._active && typeof PlanMarkup !== 'undefined' && PlanMarkup.context === 'wifi');
+  },
+  drawMarkers(ctx, z, sel) {
+    const S = this.S(), u = 1 / z, violet = S.apMarker === 'violet';
+    const c = this.calc(), aps = (c && !c.error && c.aps) || [], off = new Set(((c && !c.error && c.off) || []).map(a => a.id));
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const el of AppState.planMarkup.elements || []) {
+      if (el.type !== 'bd_wap') continue;
+      const alpha = typeof PlanEngine !== 'undefined' && PlanEngine._emphasis ? PlanEngine._emphasis('visibleElementTypes', el.type, el) : 1;   // its layer hidden / ghosted
+      if (!alpha) continue;
+      ctx.globalAlpha = alpha;
+      const x = el.x, y = el.y, R = 14 * u, isOff = off.has(el.id), picked = sel && sel.has(el.id), p = el.props || {};
+      const ink = isOff ? '#4b5563' : violet ? '#ffffff' : '#0f172a', fill = isOff ? '#e5e7eb' : violet ? '#6d28d9' : '#ffffff', ring = isOff ? '#4b5563' : violet ? '#ffffff' : '#0f172a';
+      if (!isOff) { ctx.fillStyle = 'rgba(15,23,42,0.25)'; ctx.beginPath(); ctx.arc(x, y + 2 * u, 17 * u, 0, 6.2832); ctx.fill(); }
+      if (picked) {
+        ctx.lineWidth = 5 * u; ctx.strokeStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, 19 * u, 0, 6.2832); ctx.stroke();
+        ctx.lineWidth = 3 * u; ctx.strokeStyle = '#2563eb'; ctx.stroke();
+      }
+      ctx.fillStyle = fill; ctx.strokeStyle = ring; ctx.lineWidth = (isOff ? 2 : 2.5) * u;
+      if (isOff) ctx.setLineDash([4 * u, 3 * u]);
+      ctx.beginPath(); ctx.arc(x, y, R, 0, 6.2832); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+      // the Wi-Fi mark: two arcs over a dot
+      ctx.strokeStyle = ink; ctx.lineWidth = 2.2 * u;
+      ctx.beginPath(); ctx.arc(x, y + 5 * u, 10.5 * u, -2.36, -0.785); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y + 5 * u, 6 * u, -2.36, -0.785); ctx.stroke();
+      ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(x, y + 5 * u, 1.9 * u, 0, 6.2832); ctx.fill();
+      if (p.auto && !isOff) {                                     // placed by Auto-place
+        ctx.fillStyle = violet ? '#ffffff' : '#0f172a'; ctx.beginPath(); ctx.arc(x + 13 * u, y - 12 * u, 7 * u, 0, 6.2832); ctx.fill();
+        ctx.fillStyle = violet ? '#6d28d9' : '#ffffff'; ctx.font = `700 ${9 * u}px sans-serif`; ctx.fillText('A', x + 13 * u, y - 11.5 * u);
+      }
+      if (S.apLabel !== 'none') {
+        const a = aps.find(q => q.id === el.id), ch = a && a.channel ? a.channel : (parseInt(p.channel, 10) || null);
+        const name = el.name || p.name || 'AP', txt = S.apLabel === 'name' ? name : isOff ? `${name} · off` : ch ? `${name} · ${ch}` : name;
+        ctx.font = `600 ${10.5 * u}px sans-serif`;
+        const w = ctx.measureText(txt).width + 14 * u, h = 17 * u, top = y + (picked ? 22 : 18) * u;
+        const pill = picked ? '#2563eb' : isOff ? '#ffffff' : violet ? '#6d28d9' : '#ffffff', tcol = picked ? '#ffffff' : isOff ? '#374151' : violet ? '#ffffff' : '#0f172a';
+        ctx.fillStyle = pill; ctx.strokeStyle = picked || violet ? pill : ring; ctx.lineWidth = 1.2 * u;
+        const rr = h / 2, x0 = x - w / 2;
+        ctx.beginPath(); ctx.moveTo(x0 + rr, top); ctx.lineTo(x0 + w - rr, top); ctx.arc(x0 + w - rr, top + rr, rr, -1.5708, 1.5708); ctx.lineTo(x0 + rr, top + h); ctx.arc(x0 + rr, top + rr, rr, 1.5708, 4.7124); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = tcol; ctx.fillText(txt, x, top + h / 2 + 0.5 * u);
+      }
+    }
+    ctx.restore();
+  },
   exportHeat() { return !!(AppState.planMarkup.settings.wifi && AppState.planMarkup.settings.wifi.exportHeat); },
 
   // ─── Actions ───
@@ -354,6 +408,8 @@ const WifiWS = {
     const lib = (typeof VENDOR_APS !== 'undefined' ? VENDOR_APS : []);
     body += `<div class="wf-h">Model</div><div class="wf-form">
       <label>New access points use<select data-wf-set="apModel">${opt('', 'Generic (17 dBm, 4 dBi)', S.apModel || '')}${lib.map(a => opt(a.id, `${a.vendor} ${a.model} · ${a.standard}`, S.apModel || '')).join('')}</select></label>
+      <label>Access point marker<select data-wf-set="apMarker">${opt('contrast', 'High contrast (white and dark)', S.apMarker)}${opt('violet', 'One strong colour (violet)', S.apMarker)}${opt('plan', 'Plan symbol (as on the floor plan)', S.apMarker)}</select></label>
+      <label>Access point label<select data-wf-set="apLabel">${opt('full', 'Name and channel', S.apLabel)}${opt('name', 'Name', S.apLabel)}${opt('none', 'None', S.apLabel)}</select></label>
       <label>Walls without a material<select data-wf-set="defaultWall">${Object.keys(E.MATERIALS).map(k => opt(k, E.MATERIALS[k].name, S.defaultWall)).join('')}</select></label>
       <label>Path-loss exponent<input type="number" step="0.1" min="2" max="6" data-wf-set="exponent" value="${esc(S.exponent)}"></label>
       <label>m² per person<input type="number" step="1" min="1" data-wf-set="density" value="${esc(S.density)}"></label>

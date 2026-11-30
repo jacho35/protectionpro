@@ -184,6 +184,7 @@ const PlanWalls = {
     w.t = num(w.t, 0.05, 1, 0.23);           // thickness of the next wall drawn, m
     w.fin = num(w.fin, 0, 0.1, 0);           // finish on each face, m
     w.kind = this.KINDS[w.kind] ? w.kind : 'external';
+    w.draw = ['centre', 'outer', 'inner'].includes(w.draw) ? w.draw : 'centre';   // the Wall tool's clicks are the centreline, the outside face or the inside face
     w.tExt = num(w.tExt, 0.05, 1, 0.23);     // Make walls from rooms: an outside edge's wall
     w.tInt = num(w.tInt, 0.05, 1, 0.11);     // … rooms drawn touching (no gap to measure); Detect walls: a single line inside an outline
     w.doorMax = num(w.doorMax, 0.5, 3, 1.2); // Detect walls: a gap in a wall up to this is a door
@@ -286,6 +287,32 @@ const PlanWalls = {
     const pm = this._pm(), set = new Set(ids);
     pm.walls = pm.walls.filter(w => !set.has(w.id));
     this._tidy();
+  },
+
+  /**
+   * The centreline for a chain of clicks drawn along a face: every leg moved sideways by d (px; + = to the right of the
+   * drawing direction on screen) and joined at mitres; a closed chain is moved inwards by d instead (+ = inwards), as
+   * its inside is known. Pure. → [{x, y}] (for a closed chain, the corners without the repeated first one)
+   */
+  offsetChain(pts, d, closed) {
+    if (closed) { const r = this.offsetPoly(pts, pts.map(() => d)); return r ? r.pts : null; }
+    const n = pts.length; if (n < 2) return pts.slice();
+    const L = [];
+    for (let i = 0; i + 1 < n; i++) {
+      const a = pts[i], b = pts[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+      const nx = -uy, ny = ux;                       // right of the direction on screen (y down)
+      L.push({ px: a.x + nx * d, py: a.y + ny * d, ux, uy, nx, ny });
+    }
+    const out = [{ x: pts[0].x + L[0].nx * d, y: pts[0].y + L[0].ny * d }];
+    for (let i = 1; i + 1 < n; i++) {
+      const A = L[i - 1], B = L[i], den = A.ux * B.uy - A.uy * B.ux;
+      if (Math.abs(den) < 1e-9) { out.push({ x: pts[i].x + B.nx * d, y: pts[i].y + B.ny * d }); continue; }
+      const t = ((B.px - A.px) * B.uy - (B.py - A.py) * B.ux) / den;
+      out.push({ x: A.px + A.ux * t, y: A.py + A.uy * t });
+    }
+    const Z = L[L.length - 1];
+    out.push({ x: pts[n - 1].x + Z.nx * d, y: pts[n - 1].y + Z.ny * d });
+    return out;
   },
 
   // ─────────────────────────── materials (WiFi loss, CCTV sight) ───────────────────────────
@@ -914,6 +941,9 @@ const PlanWalls = {
       <div class="plan-field"><label>Thickness of new walls</label>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${this._chips(s.t, 'st')}
           <label style="display:flex;align-items:center;gap:4px"><input type="number" min="50" max="1000" step="5" data-pw="stmm" value="${Math.round(s.t * 1000)}" aria-label="Thickness in mm" style="width:72px"> mm</label></div></div>
+      <div class="plan-field"><label>Clicks are the</label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap" role="group" aria-label="Clicks are the">${[['centre', 'Centreline'], ['outer', 'Outside face'], ['inner', 'Inside face']].map(([k, l]) => `<button type="button" class="plan-btn" data-pw="sdraw" data-v="${k}" aria-pressed="${s.draw === k}" style="${s.draw === k ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${l}</button>`).join('')}</div>
+        ${s.draw === 'centre' ? '' : '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">The wall goes on one side of the line you click (shown as you draw); press F to put it on the other side. When you close a loop, the wall goes inside an outside face and outside an inside face, whichever way you drew.</div>'}</div>
       <div class="plan-field"><label>Wall type ${this._kindSel(s.kind, 'skind')}</label></div>
       <div class="plan-field"><label>Finish each side (mm)
         <input type="number" min="0" max="100" step="1" data-pw="sfin" value="${Math.round(s.fin * 1000)}" style="width:100%"></label></div>
@@ -942,6 +972,7 @@ const PlanWalls = {
       if (rm) { rm.wall = false; PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps(); }
       return true;
     }
+    if (k === 'sdraw' && isClick) { s.draw = t.dataset.v; const tool = PlanTools._tools.wall; if (tool) tool._flip = false; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); return true; }
     if (k === 'st' && isClick) { s.t = +t.dataset.v / 1000; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); return true; }
     if (k === 'stmm' && isChange) { const v = mm(t.value, 50, 1000); if (v) s.t = v; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); return true; }
     if (k === 'skind' && isChange) { s.kind = t.value; if (s.kind === 'internal' && s.t > 0.2) s.t = 0.11; if (s.kind === 'external' && s.t < 0.2) s.t = 0.23; if (s.kind === 'partition' && s.t > 0.12) s.t = 0.1; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); return true; }
@@ -1077,17 +1108,48 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
   _pts: null,       // the corners clicked in this chain (for the angle aids and the preview)
   _chain: [],       // [{ walls: [ids] }] per click, for Backspace
   _hover: null,
-  onActivate() { this._pts = null; this._chain = []; this._hover = null; if (typeof PlanMarkup !== 'undefined') PlanMarkup.refreshProps(); },
-  onDeactivate() { if (this._chain.some(c => c.length)) PlanMarkup.snapshot(); this._pts = null; this._chain = []; setTimeout(() => PlanMarkup.refreshProps(), 0); },
-  cancel() { this._pts = null; this._chain = []; this._hover = null; },
+  _flip: false,     // a face chain: the wall on the other side of the clicked line (F)
+  _faceIds: [],     // a face chain's walls (remade on every click: the mitres move)
+  onActivate() { this._pts = null; this._chain = []; this._faceIds = []; this._hover = null; if (typeof PlanMarkup !== 'undefined') PlanMarkup.refreshProps(); },
+  _mode() { return PlanWalls.settings().draw; },
+  // The signed offset of the centreline from a face chain's clicks (px): open → to the right (+) unless flipped; closed → inwards.
+  _faceD(closed) {
+    const s = PlanWalls.settings(), f = PlanEngine.factor(), h = s.t / 2 / f, inward = this._mode() === 'outer' ? 1 : -1;
+    return closed ? inward * h : (this._mode() === 'outer' ? 1 : -1) * (this._flip ? -1 : 1) * h;
+  },
+  // Remake a face chain's walls from its clicks.
+  _remakeFace(closed) {
+    if (this._faceIds.length) PlanWalls.deleteWalls(this._faceIds);
+    this._faceIds = [];
+    const pts = closed ? this._pts.slice(0, -1) : this._pts;
+    const c = PlanWalls.offsetChain(pts, this._faceD(closed), closed);
+    if (!c) { UI.toast('Too small for walls this thick on that side.', 'warn', 4000); return []; }
+    const s = PlanWalls.settings(), tol = 1 / PlanEngine.view.zoom, ring = closed ? c.concat([c[0]]) : c;
+    for (let i = 0; i + 1 < ring.length; i++) this._faceIds.push(...PlanWalls.addSegment(ring[i], ring[i + 1], { t: s.t, fin: s.fin, kind: s.kind }, tol));
+    return this._faceIds;
+  },
+  keyFirst(e) {
+    if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && this._mode() !== 'centre') {
+      this._flip = !this._flip;
+      if (this._pts && this._pts.length > 1) { this._remakeFace(false); PlanWalls.rebuild({ quiet: true }); PlanMarkup.markDirty(); }
+      PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true });
+      return true;
+    }
+    return false;
+  },
+  onDeactivate() { if (this._chain.some(c => c.length) || this._faceIds.length) PlanMarkup.snapshot(); this._pts = null; this._chain = []; this._faceIds = []; setTimeout(() => PlanMarkup.refreshProps(), 0); },
+  cancel() { this._pts = null; this._chain = []; this._faceIds = []; this._hover = null; },
   _snap(pt) {
     const z = PlanEngine.view.zoom;
-    const n = PlanWalls.nodeAt(pt, 10 / z);
-    if (n) return { x: n.x, y: n.y, snapped: 'vtx', node: n };
+    if (this._mode() !== 'centre' && this._pts && this._pts.length >= 3 && Math.hypot(pt.x - this._pts[0].x, pt.y - this._pts[0].y) <= 10 / z)
+      return { x: this._pts[0].x, y: this._pts[0].y, snapped: 'vtx' };            // back on the first click: closes the loop
+    const own = new Set(); for (const id of this._faceIds) { const w = PlanWalls.byId(id); if (w) { own.add(w.a); own.add(w.b); } }
+    const n = PlanWalls.nodes().filter(m => !own.has(m.id)).reduce((b, m) => { const d = Math.hypot(m.x - pt.x, m.y - pt.y); return d <= 10 / z && (!b || d < b.d) ? { m, d } : b; }, null);
+    if (n) return { x: n.m.x, y: n.m.y, snapped: 'vtx', node: n.m };
     const s = PlanTools.snap(pt, { wantElements: false });
     if (s.snapped && s.snapped !== 'grid') return s;
     const h = PlanWalls.wallAt(pt, 8 / z);
-    if (h) return { x: h.x, y: h.y, snapped: 'route', onWall: h.wall };
+    if (h && !this._faceIds.includes(h.wall.id)) return { x: h.x, y: h.y, snapped: 'route', onWall: h.wall };
     return s;
   },
   onMove(pt) { this._hover = this._snap(pt); PlanEngine.requestDraw({ fg: true }); },
@@ -1098,6 +1160,17 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
     if (!this._pts) { this._pts = [p]; this._chain = []; PlanEngine.requestDraw({ fg: true }); return; }
     const last = this._pts[this._pts.length - 1];
     if (Math.hypot(p.x - last.x, p.y - last.y) < 2 / PlanEngine.view.zoom) { this._finish(); return; }   // the last corner again: done
+    if (this._mode() !== 'centre') {                // along a face: the centreline is the chain moved sideways, remade on every click
+      const closed = this._pts.length >= 3 && Math.hypot(p.x - this._pts[0].x, p.y - this._pts[0].y) < 1e-6;
+      this._pts.push(p);
+      const made = this._remakeFace(closed);
+      const r = PlanWalls.rebuild({ newWalls: new Set(made) });
+      PlanMarkup.markDirty();
+      if (r.made && r.made.length) UI.toast(`${r.made.map(x => x.name).join(', ')} made inside the walls.`, 'success', 3000);
+      if (closed) this._finish();
+      PlanEngine.requestDraw({ fg: true });
+      return;
+    }
     const s = PlanWalls.settings();
     const made = PlanWalls.addSegment(last, p, { t: s.t, fin: s.fin, kind: s.kind }, 1 / PlanEngine.view.zoom);
     this._chain.push(made);
@@ -1112,6 +1185,13 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
   onKey(e) {
     if (e.key === 'Enter') { this._finish(); return true; }
     if (e.key === 'Escape') { if (this._pts) { this._finish(); return true; } return false; }
+    if (e.key === 'Backspace' && this._pts && this._mode() !== 'centre') {
+      this._pts.pop();
+      if (this._pts.length > 1) this._remakeFace(false); else { if (this._faceIds.length) PlanWalls.deleteWalls(this._faceIds); this._faceIds = []; }
+      if (!this._pts.length) this._pts = null;
+      PlanWalls.rebuild({ quiet: true }); PlanMarkup.markDirty(); PlanEngine.requestDraw({ fg: true });
+      return true;
+    }
     if (e.key === 'Backspace' && this._pts) {
       const last = this._chain.pop();
       if (last && last.length) { PlanWalls.deleteWalls(last); PlanWalls.rebuild({ quiet: true }); PlanMarkup.markDirty(); }
@@ -1122,8 +1202,8 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
     return false;
   },
   _finish() {
-    if (this._chain.some(c => c.length)) { PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps(); }
-    this._pts = null; this._chain = [];
+    if (this._chain.some(c => c.length) || this._faceIds.length) { PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps(); }
+    this._pts = null; this._chain = []; this._faceIds = [];
     PlanEngine.requestDraw({ fg: true });
   },
   drawOverlay(ctx, zoom) {
@@ -1133,9 +1213,13 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
       const len = Math.hypot(h.x - a.x, h.y - a.y);
       if (len > 1e-9) {
         const px = -(h.y - a.y) / len * t, py = (h.x - a.x) / len * t;
+        // along a face the band lies wholly on one side of the clicked line (the side the next wall goes)
+        const side = this._mode() === 'centre' ? 0 : Math.sign(this._faceD(false));
+        const o1 = side ? (side > 0 ? 2 : 0) : 1, o2 = side ? (side > 0 ? 0 : -2) : -1;
         ctx.save();
         ctx.fillStyle = 'rgba(71,85,105,0.45)'; ctx.strokeStyle = '#334155'; ctx.lineWidth = 1 / zoom;
-        ctx.beginPath(); ctx.moveTo(a.x + px, a.y + py); ctx.lineTo(h.x + px, h.y + py); ctx.lineTo(h.x - px, h.y - py); ctx.lineTo(a.x - px, a.y - py); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(a.x + px * o1, a.y + py * o1); ctx.lineTo(h.x + px * o1, h.y + py * o1); ctx.lineTo(h.x + px * o2, h.y + py * o2); ctx.lineTo(a.x + px * o2, a.y + py * o2); ctx.closePath(); ctx.fill(); ctx.stroke();
+        if (side) { ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2 / zoom; ctx.setLineDash([6 / zoom, 4 / zoom]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(h.x, h.y); ctx.stroke(); ctx.setLineDash([]); }
         const fs = 12 / zoom; ctx.font = `${fs}px system-ui, sans-serif`; ctx.fillStyle = '#0f172a'; ctx.textAlign = 'center';
         ctx.fillText(`${(len * f).toFixed(2)} m`, (a.x + h.x) / 2, (a.y + h.y) / 2 - t - 6 / zoom);
         ctx.restore();
