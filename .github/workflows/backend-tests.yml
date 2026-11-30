@@ -69,6 +69,8 @@ jobs:
         run: node testing/unit/planspace.test.js
       - name: Detect walls (DXF wall lines / building outline → walls)
         run: node testing/unit/walldetect.test.js
+      - name: Detect room set → one room (merged outline)
+        run: node testing/unit/roommerge.test.js
       - name: Fixes (proposed fixes, Fix all)
         run: node testing/unit/fixes.test.js
       - name: Building auto circuits (request, preview)
