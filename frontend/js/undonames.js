@@ -56,6 +56,7 @@ const UndoNames = {
     if (!a || !b) return '';
     return this.list(a.elements, b.elements, { noun: 'item', name: e => e.name || e.type || e.id })
       || this.list(a.routes, b.routes, { noun: 'route', name: r => r.name || 'route' })
+      || (this._same(a.walls || [], b.walls || []) && this._same(a.wallNodes || [], b.wallNodes || []) ? '' : 'Edit walls')
       || (this._same(a.floors, b.floors) ? '' : 'Edit floors')
       || (this._same(a.settings, b.settings) ? '' : 'Plan settings')
       || (this._same(a.scale, b.scale) ? '' : 'Set scale') || 'Edit plan';

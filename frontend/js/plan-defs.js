@@ -466,6 +466,7 @@ const PLAN_DEFS = {
       { type: 'room', kind: 'room', name: 'Room / area', color: this.room.stroke, desc: 'Click the corners' },
       { type: 'roomshape', kind: 'roomshape', name: 'Room from a shape', color: this.room.stroke, desc: 'Rectangle, L, T, U or any outline — no plan needed' },
       { type: 'roomdetect', kind: 'roomdetect', name: 'Detect room', color: this.room.stroke, desc: 'Find every closed room at once, or click inside one' },
+      { type: 'wall', kind: 'wall', name: 'Walls', color: '#475569', desc: 'Draw walls corner to corner; rooms fill in between' },
       { type: 'outdoor', kind: 'room', name: 'Outdoor area', color: '#16a34a', desc: 'Car park, yard, walkway' },
       { type: 'perimeter', kind: 'perimeter', name: 'Fence / perimeter', color: '#7c3aed', desc: 'Vertical lux along a line' },
       { type: 'sportsfield', kind: 'sportsfield', name: 'Sports field', color: '#15803d', desc: 'Click the centre spot' },

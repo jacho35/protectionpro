@@ -63,6 +63,8 @@ jobs:
         run: node testing/unit/geom3d.test.js
       - name: Solar roofs (plan geometry, array list)
         run: node testing/unit/plansolar.test.js
+      - name: Plan walls (walls → rooms, rooms → walls)
+        run: node testing/unit/planwalls.test.js
       - name: Fixes (proposed fixes, Fix all)
         run: node testing/unit/fixes.test.js
       - name: Building auto circuits (request, preview)
