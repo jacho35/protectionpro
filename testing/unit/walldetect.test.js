@@ -62,4 +62,23 @@ ok('hatched walls (outline of each hatch) pair like double lines', () => {
   assert(pts.some(p => Math.hypot(p.x - 0.115, p.y - 0.115) < 1e-6), 'the corner meets on the centrelines');
 });
 
+ok('reviewing: every wall knows its layer; short pieces start dropped; a box drops a group; a door goes with its wall', () => {
+  const tag = (ls, layer) => ls.map(l => l.concat([layer]));
+  const L = tag(rect(-0.115, -0.115, 12.115, 8.115).concat(rect(0.115, 0.115, 11.885, 7.885).filter((_, i) => i !== 0), [[0.115, 0.115, 5, 0.115], [6, 0.115, 11.885, 0.115]]), 'A-WALL')   // a door gap in the top wall
+    .concat(tag([0, 1, 2, 3, 4].flatMap(k => [[3, 2 + k * 0.6, 4.2, 2 + k * 0.6], [3, 2.25 + k * 0.6, 4.2, 2.25 + k * 0.6]]), 'A-STAIR'));     // five 1.2 m stair treads, 250 mm apart
+  const res = D.review(D.fromLines(L, {}), 0.6);
+  const by = D.byLayer(res.walls);
+  assert(by['A-WALL'].n >= 4 && by['A-STAIR'].n === 5, JSON.stringify(by));
+  assert.strictEqual(by['A-STAIR'].dropped, 0, 'treads 1.2 m long are not short');
+  const box = D.inBox(res.walls, { x0: 2.5, y0: 1.5, x1: 4.5, y1: 5 });
+  assert.strictEqual(box.length, 5);
+  box.forEach(w => { w.drop = true; });
+  assert.strictEqual(D.byLayer(res.walls)['A-STAIR'].dropped, 5);
+  assert.strictEqual(D.keptDoors(res).length, 1);
+  D.wallAt(res.walls, res.doors[0], 0.05).drop = true;
+  assert.strictEqual(D.keptDoors(res).length, 0, 'the door goes with its wall');
+  const shortRes = D.review(D.fromLines(tag([[0, 0, 0.5, 0], [0, 0.2, 0.5, 0.2]], 'A-WALL'), {}), 0.6);
+  assert(shortRes.walls.length === 1 && shortRes.walls[0].drop, 'a 0.5 m piece starts dropped');
+});
+
 console.log(`${n} passed`);
