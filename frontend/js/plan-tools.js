@@ -76,7 +76,9 @@ const PlanTools = {
   // cable's terminals, so they're kept (and a straight 2-point cable has none).
   deleteVertexAt(pt) {
     if (typeof PlanSolar !== 'undefined' && PlanSolar.removeNodeAt(pt, PlanEngine.view.zoom)) return true;   // a solar roof's corner
+    if (typeof PlanWalls !== 'undefined' && PlanWalls.removeAt(pt, PlanEngine.view.zoom)) return true;     // a wall corner (two walls join; a free end takes its wall)
     for (const rm of (AppState.planMarkup.rooms || [])) {
+      if (rm.wall) continue;                                                                            // a room on walls: its corners are the walls'
       if (!PlanMarkup.selectedIds.has(rm.id) || rm.points.length <= ((rm.kind === 'perimeter' || rm.kind === 'escape' || rm.kind === 'obtrusive') ? 2 : 3)) continue;
       const vi = PlanEngine.findVertexAt(rm.points, pt, 9);
       if (vi < 0) continue;
@@ -190,6 +192,7 @@ PlanTools.register({
   _roomEdgeAt(pt) {
     const tol = 8 / PlanEngine.view.zoom;
     for (const rm of (AppState.planMarkup.rooms || [])) {
+      if (rm.wall) continue;   // its outline follows the walls
       const n = rm.points.length, closed = !(rm.kind === 'perimeter' || rm.kind === 'escape' || rm.kind === 'obtrusive');
       for (let i = 0; i < (closed ? n : n - 1); i++) if (PlanEngine._distToSeg(pt, rm.points[i], rm.points[(i + 1) % n]) <= tol) return { room: rm, i };
     }
@@ -232,10 +235,12 @@ PlanTools.register({
       const vi = PlanEngine.findVertexAt(r.points, pt, 8);
       if (vi >= 0) { this._drag = { kind: 'vertex', route: r, index: vi, moved: false }; return; }
     }
+    // 1a) a corner of a selected wall: drag it (every wall meeting there follows, and the rooms on them)
+    if (typeof PlanWalls !== 'undefined') { const wn = PlanWalls.pressNode(pt, z); if (wn) { this._drag = wn; return; } }
     // 1b) corner / edge midpoint of a selected room: drag to reshape, drag a
-    // midpoint to add a corner there.
+    // midpoint to add a corner there. (A room on walls follows its walls instead.)
     for (const rm of (pm.rooms || [])) {
-      if (!PlanMarkup.selectedIds.has(rm.id)) continue;
+      if (!PlanMarkup.selectedIds.has(rm.id) || rm.wall) continue;
       const vi = PlanEngine.findVertexAt(rm.points, pt, 8);
       if (vi >= 0) { this._drag = { kind: 'roomvertex', room: rm, index: vi, moved: false }; return; }
       const n = rm.points.length;
@@ -290,6 +295,8 @@ PlanTools.register({
       const rf = PlanSolar.edgeAt(pt, PlanEngine.view.zoom);
       if (rf) { const q = PlanTools.snap(pt, {}); PlanSolar.insertNode(rf.roof, rf.i, q); return; }
     }
+    // 2a1) shift+click on a wall adds a corner there (the wall splits in two)
+    if (e.shiftKey && typeof PlanWalls !== 'undefined' && !PlanEngine.findElementAt(pt, 0) && PlanWalls.shiftClick(pt, z)) return;
     // 2a) shift+click on the outline of a room / area inserts a corner there
     const roomShift = e.shiftKey && !rhShift ? this._roomEdgeAt(pt) : null;
     if (roomShift) {
@@ -325,6 +332,8 @@ PlanTools.register({
       const found = PlanMarkup.findEntityById(id);
       if (found && found.kind === 'element') {
         this._drag = { kind: 'element', el: found.item, moved: false };
+      } else if (found && found.kind === 'wall') {                                     // a wall: drag to slide it square to itself
+        this._drag = PlanWalls.startMove(found.item, pt);
       } else if (found && found.kind === 'crossing') {                                 // a road crossing: drag to move it (with the rest of the selection)
         // a crossing of several ducts: the first click selects all of them, a second click on the same spot just this duct
         const m = PlanCrossings.members(found.item), lx = this._lastXPick, again = lx && Math.hypot(pt.x - lx.x, pt.y - lx.y) <= 4 / z;
@@ -362,6 +371,8 @@ PlanTools.register({
     if (this._marquee) { this._marquee.cur = { x: pt.x, y: pt.y }; PlanEngine.requestDraw({ fg: true }); return; }
     if (!this._drag) return;
     if (this._drag.kind === 'mastpick') return;
+    if (this._drag.kind === 'wallnode') { PlanWalls.dragNode(this._drag, pt); return; }
+    if (this._drag.kind === 'wallmove') { PlanWalls.dragMove(this._drag, pt); return; }
     if (this._drag.kind === 'north') { PlanSolar.dragNorth(pt); return; }
     if (this._drag.kind === 'objmove') {                                                 // the object by the pointer's step; the 3D view follows live
       const dx = pt.x - this._drag.last.x, dy = pt.y - this._drag.last.y; if (!dx && !dy) return;
@@ -455,6 +466,8 @@ PlanTools.register({
       if (!PlanMarkup.selectedIds.has(id) || PlanMarkup.selectedIds.size > 1) PlanMarkup.selectOnly(id);
       this._maybeTapDrawer(pt); return;
     }
+    if (this._drag && this._drag.moved && this._drag.kind === 'wallnode') { PlanWalls.endNode(this._drag); this._drag = null; this._maybeTapDrawer(pt); return; }
+    if (this._drag && this._drag.moved && this._drag.kind === 'wallmove') PlanWalls.rebuild();
     if (this._drag && this._drag.moved) { PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps(); }
     this._drag = null;
     this._maybeTapDrawer(pt);
@@ -499,6 +512,7 @@ PlanTools.register({
     for (const t of PlanEngine.findTrenchesAt(pt)) add(t.id);
     for (const m of PlanEngine.findMeasurementsAt(pt)) add(m.id);
     for (const c of PlanEngine.findCrossingsAt(pt)) add(c.id);
+    if (typeof PlanWalls !== 'undefined') { const wh = PlanWalls.wallAt(pt, 4 / PlanEngine.view.zoom); if (wh) add(wh.wall.id); }
     const tx = this._textAt(pt); if (tx) out.push(tx.id);
     const rm = PlanEngine.findRoomAt(pt); if (rm) out.push(rm.id);
     return out;
@@ -548,6 +562,7 @@ PlanTools.register({
     for (const tx of pm.texts) if (this._ptIn(tx, r)) ids.push(tx.id);
     for (const m of pm.measurements) if (m.points.some(p => this._ptIn(p, r))) ids.push(m.id);
     for (const rm of (pm.rooms || [])) if (rm.points.some(p => this._ptIn(p, r))) ids.push(rm.id);
+    if (typeof PlanWalls !== 'undefined') for (const w of PlanWalls.walls()) { const a = PlanWalls.node(w.a), b = PlanWalls.node(w.b); if (a && b && this._ptIn(a, r) && this._ptIn(b, r)) ids.push(w.id); }
     return ids;
   },
 
@@ -572,7 +587,7 @@ PlanTools.register({
       ctx.restore();
     }
     for (const rm of (AppState.planMarkup.rooms || [])) {
-      if (!PlanMarkup.selectedIds.has(rm.id) || rm.points.length < 3) continue;
+      if (!PlanMarkup.selectedIds.has(rm.id) || rm.points.length < 3 || rm.wall) continue;
       ctx.save();
       ctx.lineWidth = 1.5 / zoom; ctx.strokeStyle = '#2563eb';
       const n = rm.points.length, h = 5 / zoom;

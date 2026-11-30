@@ -607,7 +607,7 @@ const PlanMarkup = {
   findEntityById(id) {
     const pm = AppState.planMarkup;
     const tables = [['element', pm.elements], ['route', pm.routes], ['trench', pm.trenches],
-      ['crossing', pm.crossings], ['room', pm.rooms || []], ['text', pm.texts], ['measurement', pm.measurements]];
+      ['crossing', pm.crossings], ['room', pm.rooms || []], ['text', pm.texts], ['measurement', pm.measurements], ['wall', pm.walls || []]];
     for (const [kind, arr] of tables) {
       const item = arr.find(x => x.id === id);
       if (item) return { kind, item };
@@ -642,6 +642,8 @@ const PlanMarkup = {
     const kill = (arr) => { for (let i = arr.length - 1; i >= 0; i--) if (this.selectedIds.has(arr[i].id)) arr.splice(i, 1); };
     kill(pm.elements); kill(pm.routes); kill(pm.trenches);
     kill(pm.crossings); if (pm.rooms) kill(pm.rooms); kill(pm.texts); kill(pm.measurements);
+    const wallIds = (pm.walls || []).filter(w => this.selectedIds.has(w.id)).map(w => w.id);
+    if (wallIds.length && typeof PlanWalls !== 'undefined') { PlanWalls.deleteWalls(wallIds); PlanWalls.rebuild(); }   // the rooms they bounded keep their last outline
     this.selectedIds.clear();
     if (circuitTouched) {
       // Reflect the removed devices into the linked board schedules (zeroes
@@ -830,6 +832,7 @@ const PlanMarkup = {
         if (def && def.requiresEndpoints && (!it.fromId || !it.toId)) continue;   // a feeder / service needs both its ends
       }
       if (c.kind === 'room' && it.name) it.name = it.name + ' (copy)';
+      if (c.kind === 'room') delete it.wall;   // a copy is a plain room: the walls keep the original
       if (!pm[list]) pm[list] = [];
       pm[list].push(it); made.push(it.id);
     }
@@ -848,6 +851,7 @@ const PlanMarkup = {
       const f = this.findEntityById(id);
       if (!f) continue;
       if (f.item.points) pts.push(...f.item.points);
+      else if (f.kind === 'wall') pts.push(...[PlanWalls.node(f.item.a), PlanWalls.node(f.item.b)].filter(Boolean));
       else if (f.item.p1) pts.push(f.item.p1, f.item.p2);
       else pts.push({ x: f.item.x, y: f.item.y });
     }
@@ -966,12 +970,15 @@ const PlanMarkup = {
       const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
       const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
       if (dx || dy) {
+        const wallNodes = new Set();
         for (const id of this.selectedIds) {
           const f = this.findEntityById(id);
           if (!f) continue;
           if (f.kind === 'element') { f.item.x += dx; f.item.y += dy; }
+          else if (f.kind === 'wall') { wallNodes.add(f.item.a); wallNodes.add(f.item.b); }
           else if (f.item.points) for (const p of f.item.points) { p.x += dx; p.y += dy; }
         }
+        if (wallNodes.size) { for (const id of wallNodes) { const n = PlanWalls.node(id); if (n) { n.x += dx; n.y += dy; } } PlanWalls.rebuild({ quiet: true }); }   // walls move by their corners; the rooms on them follow
         this.reconcileRoutes(this.selectedIds);   // attached cables follow
         this._snapshot(); this.markDirty(); PlanEngine.requestDraw({ fg: true });
         return true;
@@ -1025,6 +1032,7 @@ const PlanMarkup = {
       case 'trench': return 'Trench — click points; ✓ Done / Enter finishes. Esc cancels.';
       case 'measurement': return 'Measure — click points; ✓ Done / Enter finishes. Esc cancels.';
       case 'room': return 'Room — click ≥3 points; ✓ Done / Enter closes it. Esc cancels.';
+      case 'wall': return 'Walls — click corner to corner; click the first corner again to close a room. Enter finishes, Backspace takes the last wall back.';
       case 'perimeter': return 'Perimeter — click points along the fence; ✓ Done / Enter finishes. Esc cancels.';
       case 'roomdetect': return 'Detect room — click inside a room, or Detect all. Shift-click adds, Alt-click subtracts. Esc to stop.';
       case 'sllayout': return typeof SLLayoutUI !== 'undefined' ? SLLayoutUI.hint() : 'Street lighting layout';

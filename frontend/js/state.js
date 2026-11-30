@@ -386,7 +386,7 @@ const AppState = {
   // the active floor's copies are mirrored onto planMarkup.<key> as the live
   // working set the engine + tools read/write directly (see switchFloor).
   _PLAN_FLOOR_KEYS: ['plans', 'scale', 'cropBox', 'workArea', 'dxfs', 'elements', 'routes',
-    'trenches', 'crossings', 'rooms', 'texts', 'measurements'],
+    'trenches', 'crossings', 'rooms', 'texts', 'measurements', 'walls', 'wallNodes'],
 
   // A fresh, empty per-floor data bundle.
   _newPlanFloorData() {
@@ -410,6 +410,8 @@ const AppState = {
       rooms: [],          // {id,name,points:[{x,y}],color}  (closed polygon zones)
       texts: [],          // {id,x,y,text,fontSize,color}
       measurements: [],   // {id,points:[{x,y}]}
+      walls: [],          // {id,a,b,t,fin,kind}  wall centrelines between two wallNodes (plan-walls.js); t / fin in metres
+      wallNodes: [],      // {id,x,y}  wall corners and junctions
     };
   },
 
@@ -726,7 +728,7 @@ const AppState = {
     const d = (floors[0] && floors[0].data) || {};
     return !((d.plans || []).length) && !((d.elements || []).length) && !((d.routes || []).length) &&
       !((d.trenches || []).length) && !((d.crossings || []).length) && !((d.texts || []).length) &&
-      !((d.measurements || []).length) && !((d.rooms || []).length) && !d.scale &&
+      !((d.measurements || []).length) && !((d.rooms || []).length) && !((d.walls || []).length) && !d.scale &&
       // An imported DXF is on its own worth persisting — it's a real import
       // the user is about to draw on top of, not an empty workspace.
       !((d.dxfs || []).length);
@@ -1870,7 +1872,7 @@ const AppState = {
           dxfs: this._planDxfsFrom(d),
           elements: arr(d.elements), routes: arr(d.routes), trenches: arr(d.trenches),
           crossings: arr(d.crossings), rooms: arr(d.rooms), texts: arr(d.texts),
-          measurements: arr(d.measurements),
+          measurements: arr(d.measurements), walls: arr(d.walls), wallNodes: arr(d.wallNodes),
         };
       };
       // v2+ carries floors[]; older projects had one flat plan → wrap it as the
@@ -1963,7 +1965,7 @@ const AppState = {
         for (const rt of d.routes) if (ROUTE_MIGRATE[rt.type]) rt.type = ROUTE_MIGRATE[rt.type];
         scanSeq(d.plans); scanSeq(d.elements); scanSeq(d.routes);
         scanSeq(d.trenches); scanSeq(d.crossings); scanSeq(d.rooms);
-        scanSeq(d.texts); scanSeq(d.measurements);
+        scanSeq(d.texts); scanSeq(d.measurements); scanSeq(d.walls); scanSeq(d.wallNodes);
       }
       scanSeq(pm.floors);
       pm._seq = Math.max(pm._seq, maxSeq + 1);

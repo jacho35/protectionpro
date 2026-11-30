@@ -29,6 +29,7 @@ const PlanUI = {
     propsEl.addEventListener('input', (e) => this._onPropsChange(e));
     propsEl.addEventListener('click', (e) => {
       if (e.target.closest('[data-role="delete"]')) { PlanMarkup.deleteSelected(); return; }
+      if (typeof PlanWalls !== 'undefined' && e.target.closest('[data-pw]') && PlanWalls.onPanel(e)) return;
       if (e.target.closest('[data-role="space-go"]')) { this._spaceGo(); return; }
       const sm = e.target.closest('button[data-space="mode"]');
       if (sm) { this._space.mode = sm.dataset.v; this.renderProps(); return; }
@@ -65,7 +66,7 @@ const PlanUI = {
   // kind → the tool id that draws it; disabled until that tool is registered.
   _toolFor(kind) {
     return { element: 'place', route: 'route', trench: 'trench',
-      crossing: 'crossing', text: 'text', measurement: 'measurement', room: 'room', roomdetect: 'roomdetect', erfdetect: 'erfdetect', roofdetect: 'roofdetect', roofedit: 'roofedit', roofkeepout: 'roofkeepout', solararray: 'solararray', solardesign: 'solardesign', layout: 'layout', sllayout: 'sllayout', roomshape: 'roomshape', perimeter: 'perimeter', sportsfield: 'sportsfield' }[kind];
+      crossing: 'crossing', text: 'text', measurement: 'measurement', room: 'room', wall: 'wall', roomdetect: 'roomdetect', erfdetect: 'erfdetect', roofdetect: 'roofdetect', roofedit: 'roofedit', roofkeepout: 'roofkeepout', solararray: 'solararray', solardesign: 'solardesign', layout: 'layout', sllayout: 'sllayout', roomshape: 'roomshape', perimeter: 'perimeter', sportsfield: 'sportsfield' }[kind];
   },
 
   // Folded palette groups (session only); the group last used stays open.
@@ -714,6 +715,7 @@ const PlanUI = {
     if (typeof PlanTools !== 'undefined' && PlanTools.active && PlanTools.active.id === 'solararray' && typeof PlanSolarArray !== 'undefined') { PlanSolarArray.renderOptions(el); return; }   // Place array: roofs, layout settings, single-line status
     if (typeof PlanTools !== 'undefined' && PlanTools.active && PlanTools.active.id === 'sllayout' && typeof SLLayoutUI !== 'undefined') { SLLayoutUI.renderOptions(el); return; }   // Street lighting layout: its four steps
     if (typeof PlanTools !== 'undefined' && PlanTools.active && (PlanTools.active.id === 'roomdetect' || PlanTools.active.id === 'erfdetect' || PlanTools.active.id === 'roofdetect') && typeof PlanRoomDetect !== 'undefined') { PlanRoomDetect.renderOptions(el, PlanTools.active.id === 'erfdetect' ? 'erf' : PlanTools.active.id === 'roofdetect' ? 'roof' : 'room'); return; }
+    if (typeof PlanTools !== 'undefined' && PlanTools.active && PlanTools.active.id === 'wall' && typeof PlanWalls !== 'undefined' && !PlanMarkup.selectedIds.size) { PlanWalls.renderOptions(el); return; }   // Walls: thickness of the next wall, Make walls from rooms
     if (typeof PlanReroute !== 'undefined' && PlanReroute.session) { PlanReroute.renderPanel(el); return; }     // Re-route from a kiosk / manhole: its preview panel
     if (PlanMarkup.context === 'plan' && PlanMarkup.mode === 'underlays') { this._renderUnderlayProps(el); return; }
     // The Lighting tab's Space step: a picked underlay shows its actions until something else is selected.
@@ -724,6 +726,7 @@ const PlanUI = {
     if (ids.length === 0) { el.innerHTML = (PlanMarkup.context === 'lighting') ? `<div class="plan-props-empty">Select an item to edit its properties.</div>` : this._summaryHtml(); return; }
     const xg = typeof PlanCrossings !== 'undefined' ? PlanCrossings.selectedGroup() : null;   // the whole of one crossing of several ducts
     if (xg) { this._renderCrossGroup(el, xg); return; }
+    if (typeof PlanWalls !== 'undefined' && ids.every(id => PlanWalls.isWall(id))) { PlanWalls.renderProps(el, ids.map(id => PlanWalls.byId(id))); return; }   // one or more walls
     if (ids.length > 1) { this._renderBulk(el, ids); return; }
     const found = PlanMarkup.findEntityById(ids[0]);
     if (!found) { el.innerHTML = ''; return; }
@@ -769,6 +772,7 @@ const PlanUI = {
         : (item.kind === 'outdoor' ? 'Outdoor area' : item.kind === 'sports' ? 'Sports field' : 'Room / Area') + (area != null ? ` — ${area.toFixed(1)} m²` : '');
       fields = PLAN_DEFS.room.fields;
       getVal = (k) => item[k];
+      if (item.wall && typeof PlanWalls !== 'undefined') this._pendingCrossNote = PlanWalls.roomNote(item);   // its shape comes from the walls
     } else if (kind === 'text') {
       title = 'Text';
       fields = PLAN_DEFS.annotations.text.fields;
@@ -1759,6 +1763,7 @@ const PlanUI = {
   },
 
   _onPropsChange(e) {
+    if (e.target.dataset && e.target.dataset.pw) { if (typeof PlanWalls !== 'undefined') PlanWalls.onPanel(e); return; }
     if (e.target.dataset && e.target.dataset.space && e.target.dataset.space !== 'mode') { this._onSpaceInput(e); return; }
     if (e.target.dataset && e.target.dataset.rsSx) { if (e.type === 'change' && typeof RoadSectionsUI !== 'undefined') RoadSectionsUI.onStretchChange(e.target); return; }
     if (e.target.matches && e.target.matches('[data-ul-lw]')) {

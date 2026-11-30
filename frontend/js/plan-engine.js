@@ -386,6 +386,7 @@ const PlanEngine = {
 
     // z-order: rooms (zones, underneath) → trenches → crossings → routes → …
     for (const rm of (pm.rooms || [])) this._drawRoom(ctx, rm, sel.has(rm.id));
+    if (typeof PlanWalls !== 'undefined') PlanWalls.draw(ctx, z);   // walls: the hatched band between the rooms (plan-walls.js)
     if (typeof WifiWS !== 'undefined' && PlanMarkup.context === 'wifi') WifiWS.draw(ctx, z);   // the WiFi tab's signal heatmap, under the devices
     if (typeof CctvWS !== 'undefined' && PlanMarkup.context === 'cctv') CctvWS.draw(ctx, z);   // the CCTV tab's DORI coverage, under the devices
     if (typeof PlanSolar !== 'undefined') PlanSolar.draw(ctx, z);   // solar roofs (settings.solar.roofs)
@@ -904,6 +905,7 @@ const PlanEngine = {
     // Markup, same z-order as the screen (no selection/tool overlay)
     this._lq = null;   // sheets draw every label (the screen's declutter queue is not used)
     for (const rm of (pm.rooms || [])) this._drawRoom(ctx, rm, false);
+    if (typeof PlanWalls !== 'undefined') PlanWalls.draw(ctx, scale, { noSel: true });
     if (typeof WifiWS !== 'undefined' && WifiWS.exportHeat()) WifiWS.draw(ctx, scale);   // Heatmap on sheet / PNG exports (WiFi tab setting)
     if (typeof CctvWS !== 'undefined' && CctvWS.exportHeat()) CctvWS.draw(ctx, scale);   // CCTV coverage on sheet / PNG exports (CCTV tab setting)
     for (const t of pm.trenches) this._drawTrench(ctx, t, false);
@@ -1126,6 +1128,7 @@ const PlanEngine = {
       // Right-click a route node → delete it; otherwise cancel any tool gesture.
       const pt = this.screenToWorld(e.clientX, e.clientY);
       if (typeof PlanTools !== 'undefined' && PlanTools.deleteVertexAt && PlanTools.deleteVertexAt(pt)) return;
+      if (typeof PlanWalls !== 'undefined' && PlanTools.active && PlanTools.active.id === 'select' && PlanWalls.shiftClick(pt, this.view.zoom)) return;   // double-click a wall: a corner there
       // Select tool: the item menu (select similar, rotate, delete…). Any other
       // armed tool: right-click cancels the gesture as before.
       if (typeof PlanTools !== 'undefined' && PlanTools.active && PlanTools.active.id === 'select' &&
