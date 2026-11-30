@@ -292,8 +292,20 @@ Object.assign(PlanWallDetect, {
     const layerRows = Object.entries(layers).filter(([, v]) => v.n).map(([k, v]) => `<span>${escHtml(k)} <span style="color:var(--text-muted)">· ${v.dropped} of ${v.n} dropped</span></span>
       <span style="display:flex;gap:4px"><button type="button" class="plan-btn" data-wd="ldrop" data-l="${escHtml(k)}"${v.dropped === v.n ? ' disabled' : ''}>Drop all</button><button type="button" class="plan-btn" data-wd="lkeep" data-l="${escHtml(k)}"${v.dropped ? '' : ' disabled'}>Keep all</button></span>
       ${v.dropped === v.n && k !== '(no layer)' ? `<label style="grid-column:1/-1;display:flex;gap:6px;font-size:12px"><input type="checkbox" data-wd="lskip" data-l="${escHtml(k)}"${this._skipNext && this._skipNext.has(k) ? ' checked' : ''}> Leave ${escHtml(k)} out of the wall layers next time</label>` : ''}`).join('');
+    this._setOpen = !!this._setOpen;
+    const shortL = (v) => v.length > 18 ? v.slice(0, 17) + '…' : v;
+    const summary = `outline ${Math.round(s.tExt * 1000)} · inside ${Math.round(s.tInt * 1000)} mm · doors ≤ ${s.doorMax} m · short < ${s.minWallLen} m · layers ${shortL(o.layers)}`;
     el.innerHTML = `<div class="plan-props-title">Detect walls</div>
       ${f ? '' : '<p style="color:#b45309;font-size:13px">Calibrate the plan first: walls are found by their real thickness.</p>'}
+      <details class="pf-settings" data-wd-settings${this._setOpen ? ' open' : ''} style="border:1px solid var(--border-color,#d0d0d0);border-radius:6px;padding:6px 8px;margin-bottom:8px">
+        <summary style="cursor:pointer;font-size:13px"><b>Settings</b> <span style="color:var(--text-muted)">${escHtml(summary)}</span></summary>
+      <label class="plan-field">Outline drawn as one line: outside wall (mm)<input type="number" min="50" max="1000" step="5" data-wd="text" value="${Math.round(s.tExt * 1000)}" style="width:100%"></label>
+      <label class="plan-field">Single line inside: inside wall (mm)<input type="number" min="50" max="1000" step="5" data-wd="tint" value="${Math.round(s.tInt * 1000)}" style="width:100%"></label>
+      <label class="plan-field">Doors up to (m)<input type="number" min="0.5" max="3" step="0.1" data-wd="door" value="${s.doorMax}" style="width:100%"></label>
+      <label class="plan-field">Drop pieces shorter than (m) — stair treads, cupboard fronts<input type="number" min="0" max="5" step="0.1" data-wd="minlen" value="${s.minWallLen}" style="width:100%"></label>
+      ${s.skipLayers.length ? `<div class="plan-field" style="font-size:12px">Layers left out: ${s.skipLayers.map(l => `<button type="button" class="plan-btn" data-wd="unskip" data-l="${escHtml(l)}" title="Use this layer again" style="padding:1px 8px">${escHtml(l)} ✕</button>`).join(' ')}</div>` : ''}
+      <label class="plan-field">Wall layers (DXF, regex — shared with Detect room)<input type="text" data-wd="layers" value="${escHtml(o.layers)}" style="width:100%"></label>
+      </details>
       <div class="plan-props-sec">From the architect’s drawing</div>
       <p style="font-size:12px;color:var(--text-muted);margin:4px 0">Two parallel wall lines 75–400 mm apart are one wall, as thick as the gap (hatched walls count by their outlines). A building outline drawn as one closed line gives the outside walls inside it, and a single line inside it an inside wall. A gap in a wall up to the door width becomes a door.</p>
       <button type="button" class="plan-btn" data-wd="detect" style="font-weight:600"${f ? '' : ' disabled'}>Detect walls on the drawing</button>
@@ -303,17 +315,13 @@ Object.assign(PlanWallDetect, {
       ${st ? `<div class="plan-props-sec">Found</div>
         <div style="font-size:13px">${kept.length} wall${kept.length === 1 ? '' : 's'} (${ext} outside, ${kept.length - ext} inside)${doors ? ` · ${doors} door${doors === 1 ? '' : 's'}` : ''}${dropped ? ` <span style="color:#9a3412">· ${dropped} dropped</span>` : ''}${st.loose ? ` · ${st.loose} line${st.loose === 1 ? '' : 's'} not used` : ''}</div>
         <div style="display:flex;gap:6px;margin-top:6px" role="group" aria-label="Click mode"><button type="button" class="plan-btn" data-wd="mkeep" aria-pressed="${this.mode === 'keep'}" style="${this.mode === 'keep' ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">Keep</button><button type="button" class="plan-btn" data-wd="msub" aria-pressed="${this.mode === 'subtract'}" style="${this.mode === 'subtract' ? 'font-weight:600;outline:2px solid #c2410c' : ''}">Subtract</button></div>
-        <p style="font-size:12px;color:var(--text-muted);margin:4px 0">Not every pair of lines is a wall: Alt-click a piece to drop it (it turns red; Alt-click again keeps it), or drag a box with Alt held to drop every piece inside it. Shift-click or a Shift-drag keeps. In Subtract mode a click or a drag drops without Alt (for touch). Backspace undoes the last drop or keep.</p>
+        <details class="pf-help"><summary style="cursor:pointer;font-size:12px;color:var(--text-muted)">Help: taking out what is not a wall</summary><p style="font-size:12px;color:var(--text-muted);margin:4px 0">Not every pair of lines is a wall: Alt-click a piece to drop it (it turns red; Alt-click again keeps it), or drag a box with Alt held to drop every piece inside it. Shift-click or a Shift-drag keeps. In Subtract mode a click or a drag drops without Alt (for touch). Backspace undoes the last drop or keep.</p></details>
         ${layerRows ? `<div style="font-size:12px;font-weight:600;margin-top:6px">By layer</div><div style="display:grid;grid-template-columns:1fr auto;gap:6px 8px;align-items:center;font-size:12px">${layerRows}</div>` : ''}
         <div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="plan-btn" data-wd="create" style="font-weight:600"${kept.length ? '' : ' disabled'}>Create ${kept.length} walls</button><button type="button" class="plan-btn" data-wd="clear">Clear</button></div>
         <p style="font-size:12px;color:var(--text-muted);margin:4px 0 0">Kept pieces in amber, dropped in red. Rooms already drawn take the walls round them; every other closed space becomes a room. Enter creates, Esc clears.</p>` : ''}
-      <div class="plan-props-sec">Settings</div>
-      <label class="plan-field">Outline drawn as one line: outside wall (mm)<input type="number" min="50" max="1000" step="5" data-wd="text" value="${Math.round(s.tExt * 1000)}" style="width:100%"></label>
-      <label class="plan-field">Single line inside: inside wall (mm)<input type="number" min="50" max="1000" step="5" data-wd="tint" value="${Math.round(s.tInt * 1000)}" style="width:100%"></label>
-      <label class="plan-field">Doors up to (m)<input type="number" min="0.5" max="3" step="0.1" data-wd="door" value="${s.doorMax}" style="width:100%"></label>
-      <label class="plan-field">Drop pieces shorter than (m) — stair treads, cupboard fronts<input type="number" min="0" max="5" step="0.1" data-wd="minlen" value="${s.minWallLen}" style="width:100%"></label>
-      ${s.skipLayers.length ? `<div class="plan-field" style="font-size:12px">Layers left out: ${s.skipLayers.map(l => `<button type="button" class="plan-btn" data-wd="unskip" data-l="${escHtml(l)}" title="Use this layer again" style="padding:1px 8px">${escHtml(l)} ✕</button>`).join(' ')}</div>` : ''}
-      <label class="plan-field">Wall layers (DXF, regex — shared with Detect room)<input type="text" data-wd="layers" value="${escHtml(o.layers)}" style="width:100%"></label>`;
+`;
+    const sd = el.querySelector('[data-wd-settings]');
+    if (sd) sd.addEventListener('toggle', () => { this._setOpen = sd.open; });   // open / folded is remembered
   },
   onPanel(e) {
     const t = e.target.closest('[data-wd]'); if (!t) return false;

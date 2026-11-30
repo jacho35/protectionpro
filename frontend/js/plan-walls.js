@@ -220,6 +220,8 @@ const PlanWalls = {
   // Split a wall at the point nearest pt; returns the new node.
   splitWall(w, pt) {
     const a = this.node(w.a), b = this.node(w.b), h = this._distSeg(pt, a, b);
+    if (h.t <= 1e-6) return a;                 // at an end: that corner, no zero-length wall
+    if (h.t >= 1 - 1e-6) return b;
     const ops = this._capture([w]);
     const n = this._newNode(h.x, h.y);
     const oldB = w.b; w.b = n.id;
@@ -231,10 +233,9 @@ const PlanWalls = {
   // The node for a point: an existing node within tol, else a new one on the wall within tol (split), else a free one.
   _resolve(p, tol) {
     const n = this.nodeAt(p, tol); if (n) return n;
-    const wh = this.wallAt(p, 0);
+    // onto a wall only within tol of its centreline (inside its band is not enough: a short jog in an outline would collapse)
     const near = this.walls().map(w => ({ w, h: this._distSeg(p, this.node(w.a), this.node(w.b)) })).filter(o => o.h.d <= tol).sort((x, y) => x.h.d - y.h.d)[0];
-    const on = near || (wh ? { w: wh.wall } : null);
-    if (on) return this.splitWall(on.w, p);
+    if (near) return this.splitWall(near.w, p);
     return this._newNode(p.x, p.y);
   },
 
@@ -504,7 +505,7 @@ const PlanWalls = {
     o = Object.assign({}, this.settings(), o || {});
     const f = this._f();
     if (!f || !rooms.length) return { walls: 0, changed: [] };
-    const fin = (o.fin || 0) / f, maxGap = this.MAX_GAP_M / f + 2 * fin, tol = 0.15 / f, minOv = 0.05 / f;
+    const fin = (o.fin || 0) / f, maxGap = this.MAX_GAP_M / f + 2 * fin, tol = 0.08 / f, minOv = 0.05 / f;   // corners closer than 80 mm are one (a real step of 100 mm+ stays)
     const polys = rooms.map(r => { const p = r.points.map(q => ({ x: q.x, y: q.y })); return this._sa(p) > 0 ? p : p.reverse(); });
     const edgesOf = (p) => p.map((a, i) => { const b = p[(i + 1) % p.length], len = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len; return { a, b, len, ux, uy, nx: -uy, ny: ux }; });
     // (a facing edge of another room: antiparallel, on the outside within the gap, overlapping along it)

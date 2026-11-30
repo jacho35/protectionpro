@@ -1186,7 +1186,7 @@ Object.assign(PlanRoomDetect, {
       const ins = this._inset(it.points, target);
       if (!ins) bad++;
       const pts = ins || it.points;
-      this.staged.items.push({ id: 's' + (this._sid = (this._sid || 0) + 1), raw: it.points, points: pts, seed: ins ? this._seedOf(pts) : it.seed, source: it.source, label: it.label || '', doors: it.doors || [] });
+      this.staged.items.push({ id: 's' + (this._sid = (this._sid || 0) + 1), raw: it.points, points: pts, seed: ins ? this._seedOf(pts) : it.seed, source: it.source, label: it.label || '', doors: it.doors || [], origin: it.origin || 'click' });
     }
     if (bad) UI.toast(`${bad} ${bad === 1 ? 'region is' : 'regions are'} too narrow for a ${this.opts(target).insetM} m inset and ${bad === 1 ? 'keeps' : 'keep'} the wall line.`, 'warn', 5000);
     this._changed();
@@ -1203,7 +1203,7 @@ Object.assign(PlanRoomDetect, {
     if (!r.ok) { UI.toast(this._why(r, target), 'warn', 6000); return; }
     const fresh = r.items.filter(c => !this._alreadyThere(target, c));
     if (!fresh.length) { UI.toast(`Found ${r.items.length} ${lim.nouns}, all already on the plan.`, 'info', 5000); return; }
-    this.stage(target, fresh.map(c => Object.assign(c, { source: r.source })), true);
+    this.stage(target, fresh.map(c => Object.assign(c, { source: r.source, origin: 'all' })), true);
     const skipped = r.items.length - fresh.length, orph = r.orphans || [];
     UI.toast(`Found ${fresh.length} ${lim.nouns}${skipped ? ` (${skipped} already on the plan)` : ''}. Review them, then create. Shift-click adds, Alt-click subtracts.` +
       (orph.length ? ` ${orph.length} stand number${orph.length === 1 ? '' : 's'} in the drawing sit${orph.length === 1 ? 's' : ''} in no detected region (${orph.slice(0, 8).join(', ')}${orph.length > 8 ? '…' : ''}): check those ${lim.nouns}.` : ''),
@@ -1314,7 +1314,7 @@ Object.assign(PlanRoomDetect, {
     this.leak = null;
     if (m === 'add') {
       if (this.staged.items.some(it => this._inside(it, pt))) { UI.toast(`That ${lim.noun} is already in the set.`, 'info', 3000); return; }
-      this.stage(target, [{ points: res.points, seed: this._seedOf(res.points), source: res.source, label: this._labelAt(pt, target), doors: res.doors }], false);
+      this.stage(target, [{ points: res.points, seed: this._seedOf(res.points), source: res.source, label: this._labelAt(pt, target), doors: res.doors, origin: 'click' }], false);
       return;
     }
     // create now; a staged candidate for the same region is replaced by it
@@ -1330,6 +1330,75 @@ Object.assign(PlanRoomDetect, {
     UI.toast(bits.join(' · '), 'success', 4500);
     this._changed();
   },
+  /**
+   * One outline round several (pure; world px): each part grown by r so parts up to 2r apart (a counter line, a wall)
+   * fuse, their union taken, any pieces still apart joined to their nearest neighbour by a strip across the shortest gap,
+   * and the result shrunk back by r (a closing: straight outside edges return to where they were).
+   * polys: [[{x,y}]]. → { pts: [{x,y}], bridges: [[{x,y}]] }
+   */
+  mergeOutlines(polys, r) {
+    const PW = PlanWalls, PS = PlanSpace;
+    const grown = polys.map(p => { const o = PW.offsetPoly(p, p.map(() => -r)); return o ? o.pts : p; });
+    const outer = (shapes) => {
+      const loops = PS.loopsOf(PW.outlineOf(shapes), Math.max(1e-3, r * 1e-3));
+      return loops.filter((L, i) => !loops.some((M, j) => j !== i && PS._area(M) > PS._area(L) && PS._pip(L[0], M)));
+    };
+    let loops = outer(grown);
+    const bridges = [];
+    for (let guard = 0; loops.length > 1 && guard < 50; guard++) {
+      let best = null;
+      for (let i = 0; i < loops.length; i++) for (let j = i + 1; j < loops.length; j++) {
+        const c = this._closest(loops[i], loops[j]);
+        if (!best || c.d < best.d) best = Object.assign(c, { i, j });
+      }
+      const q = this._bridge(best, r, loops[best.i], loops[best.j]);
+      bridges.push(q);
+      loops = outer(loops.concat([q]));
+    }
+    const L = loops[0] || grown[0];
+    const ins = PW.offsetPoly(L, L.map(() => r));
+    return { pts: PS._dropCollinear(ins ? ins.pts : L), bridges };
+  },
+  // The closest points of two loops (and the edges they lie on).
+  _closest(A, B) {
+    let best = null;
+    const near = (p, P, onB) => {
+      for (let k = 0; k < P.length; k++) {
+        const a = P[k], b = P[(k + 1) % P.length], dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+        const t = L2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)) : 0, q = { x: a.x + t * dx, y: a.y + t * dy }, d = Math.hypot(q.x - p.x, q.y - p.y);
+        if (!best || d < best.d) best = onB ? { d, pa: p, pb: q, ea: null, eb: [a, b] } : { d, pa: q, pb: p, ea: [a, b], eb: null };
+      }
+    };
+    for (const p of A) near(p, B, true);
+    for (const p of B) near(p, A, false);
+    return best;
+  },
+  // A strip across the gap between two loops: between their facing edges where those overlap, else as wide as the shorter edge.
+  _bridge(c, r, LA, LB) {
+    const dx = c.pb.x - c.pa.x, dy = c.pb.y - c.pa.y, D = Math.hypot(dx, dy) || 1, ux = dx / D, uy = dy / D, nx = -uy, ny = ux;
+    // the edge the point lies on; at a corner (two edges), the one that faces across the gap (most square to it)
+    const edgeAt = (P, q) => {
+      let b = null, bd = Infinity, bf = -1;
+      for (let k = 0; k < P.length; k++) {
+        const a = P[k], e = P[(k + 1) % P.length], ex = e.x - a.x, ey = e.y - a.y, L2 = ex * ex + ey * ey, L = Math.sqrt(L2) || 1;
+        const t = L2 ? Math.max(0, Math.min(1, ((q.x - a.x) * ex + (q.y - a.y) * ey) / L2)) : 0, d = Math.hypot(a.x + t * ex - q.x, a.y + t * ey - q.y);
+        const face = Math.abs((ex * nx + ey * ny) / L);
+        if (d < bd - 1e-6 || (Math.abs(d - bd) <= 1e-6 && face > bf)) { bd = d; b = [a, e]; bf = face; }
+      }
+      return b;
+    };
+    // each loop's facing edge, as an extent across the gap direction; the strip covers where both reach (the shorter one)
+    const span = (e) => { const s0 = (e[0].x - c.pa.x) * nx + (e[0].y - c.pa.y) * ny, s1 = (e[1].x - c.pa.x) * nx + (e[1].y - c.pa.y) * ny; return [Math.min(s0, s1), Math.max(s0, s1)]; };
+    const ea = LA ? edgeAt(LA, c.pa) : c.ea, eb = LB ? edgeAt(LB, c.pb) : c.eb;
+    let lo = -2 * r, hi = 2 * r;
+    if (ea && eb) {
+      const [a0, a1] = span(ea), [b0, b1] = span(eb), l = Math.max(a0, b0), h = Math.min(a1, b1);
+      if (h - l > 2 * r) { lo = l; hi = h; } else { const w = Math.max(Math.min(a1 - a0, b1 - b0), 4 * r) / 2; lo = -w; hi = w; }
+    }
+    const ov = r * 0.5, A = { x: c.pa.x - ux * ov, y: c.pa.y - uy * ov }, B = { x: c.pb.x + ux * ov, y: c.pb.y + uy * ov };
+    return [{ x: A.x + nx * lo, y: A.y + ny * lo }, { x: B.x + nx * lo, y: B.y + ny * lo }, { x: B.x + nx * hi, y: B.y + ny * hi }, { x: A.x + nx * hi, y: A.y + ny * hi }];
+  },
+
   _seedOf(pts) { const s = this._interior(pts.map(p => [p.x, p.y])); return { x: s[0], y: s[1] }; },
 
   // Mark unserviced: the erf under the click (inside its boundary, else its point within 12 px) is toggled serviced ⇄ unserviced.
@@ -1351,10 +1420,32 @@ Object.assign(PlanRoomDetect, {
     this._changed();
   },
 
+  // Rooms Shift-clicked into the set (two or more) are one room: their outlines joined (mergeOutlines); Detect all's
+  // regions stay one room each.
+  _plan(target) {
+    const items = this.staged.items;
+    const click = target === 'room' ? items.filter(it => it.origin === 'click') : [];
+    if (click.length < 2) return { merged: null, rest: items };
+    const key = click.map(it => it.id).join(',') + '|' + this.opts('room').insetM;
+    if (!this._mergeCache || this._mergeCache.key !== key) this._mergeCache = { key, m: this.mergeItems(click) };
+    return { merged: this._mergeCache.m, parts: click, rest: items.filter(it => it.origin !== 'click') };
+  },
+  mergeItems(items) {
+    const f = PlanEngine.factor() || 1, raws = items.map(it => it.raw || it.points);
+    const m = this.mergeOutlines(raws, 0.2 / f);
+    const pts = m.pts.map(p => ({ x: p.x, y: p.y }));
+    const ins = this._inset(pts, 'room');                               // the wall finish once, on the merged outline
+    const big = items.slice().sort((a, b) => PlanEngine._polyArea(b.raw || b.points) - PlanEngine._polyArea(a.raw || a.points));
+    const label = (big.find(it => it.label) || {}).label || '';
+    return { points: ins || pts, raw: pts, seed: this._seedOf(ins || pts), bridges: m.bridges, label, source: items[0].source,
+      doors: items.flatMap(it => it.doors || []), parts: items.length };
+  },
   createStaged() {
     const target = this.staged.target, items = this.staged.items;
     if (!items.length) return;
-    const made = this.commitMany(target, items);
+    const plan = this._plan(target);
+    const made = this.commitMany(target, plan.merged ? [plan.merged].concat(plan.rest) : items);
+    this._mergeCache = null;
     this.staged.items = [];
     UI.toast(`Created ${made.length} ${made.length === 1 ? this.LIMITS[target].noun : this.LIMITS[target].nouns}.`, 'success', 4000);
     this._changed();
@@ -1438,11 +1529,37 @@ Object.assign(PlanRoomDetect, {
 
   drawStaged(ctx, zoom, target) {
     if (this.staged.target !== target || !this.staged.items.length) return;
+    const plan = this._plan(target);
+    if (plan.merged) {                                          // a Shift-click set: the one room it will become, bridges hatched
+      const M = plan.merged;
+      ctx.save();
+      ctx.beginPath(); M.points.forEach((p, k) => k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
+      ctx.fillStyle = 'rgba(56,189,248,0.22)'; ctx.fill();
+      ctx.lineWidth = 5 / zoom; ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.stroke();
+      ctx.lineWidth = 2.4 / zoom; ctx.strokeStyle = '#0369a1'; ctx.stroke();
+      ctx.setLineDash([4 / zoom, 3 / zoom]); ctx.lineWidth = 1 / zoom; ctx.strokeStyle = 'rgba(3,105,161,0.6)';
+      for (const it of plan.parts) { ctx.beginPath(); (it.raw || it.points).forEach((p, k) => k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.stroke(); }
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(37,99,235,0.7)'; ctx.lineWidth = 1 / zoom;
+      for (const q of M.bridges) {
+        ctx.save(); ctx.beginPath(); q.forEach((p, k) => k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.clip();
+        const xs = q.map(p => p.x), ys = q.map(p => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), st = 8 / zoom;
+        ctx.beginPath(); for (let t = x0 - (y1 - y0); t < x1; t += st) { ctx.moveTo(t, y1); ctx.lineTo(t + (y1 - y0), y0); } ctx.stroke(); ctx.restore();
+      }
+      const f = PlanEngine.factor(), a = f ? PlanEngine._polyArea(M.points) * f * f : null;
+      ctx.font = `700 ${13 / zoom}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const t = `${M.label || 'One room'}${a != null ? ` · ${a.toFixed(1)} m²` : ''}`;
+      ctx.lineWidth = 4 / zoom; ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.strokeText(t, M.seed.x, M.seed.y);
+      ctx.fillStyle = '#0c4a6e'; ctx.fillText(t, M.seed.x, M.seed.y);
+      ctx.restore();
+      if (!plan.rest.length) return;
+    }
+    const items = plan.merged ? plan.rest : this.staged.items;
     ctx.save();
     ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.font = `700 ${13 / zoom}px sans-serif`;
     // light fill, a white casing under a dark solid outline, a number with a white halo: the fill, the edge and the label are three different tones
-    this.staged.items.forEach((it, i) => {
+    items.forEach((it, i) => {
       ctx.beginPath(); it.points.forEach((p, k) => k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
       ctx.fillStyle = 'rgba(250,204,21,0.26)'; ctx.fill();
       ctx.lineWidth = 5 / zoom; ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.stroke();
@@ -1469,24 +1586,18 @@ Object.assign(PlanRoomDetect, {
         <span><b style="color:#dc2626">Not closed.</b> ${lk.points.length === 1 ? 'The opening' : lk.points.length + ' openings'} marked in red close${lk.points.length === 1 ? 's' : ''} at ${need.toFixed(1)} m.</span>
         <button type="button" class="plan-btn" data-rd-fixgap="${need}">Set gap to ${need.toFixed(1)} m</button></div>` : '';
     const modeBtn = (v, t) => `<button type="button" class="plan-btn" data-rd-mode="${v}" aria-pressed="${this.mode === v}" style="${this.mode === v ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${t}</button>`;
-    el.innerHTML = `<div class="plan-props-title">Detect ${lim.nouns}</div>
-      <div class="plan-props-body" style="display:flex;flex-direction:column;gap:10px;font-size:13px">
-        <button type="button" class="plan-btn" data-rd-all style="font-weight:600">Detect all ${lim.nouns}</button>
-        <p style="margin:0;color:var(--text-muted)">Or click inside one. A plain click ${target === 'erf' ? 'places an erf' : 'creates the ' + lim.noun} now.
-          Shift-click adds it to the set below, Alt-click takes it out. Esc to stop.</p>
-        <div style="display:flex;gap:6px;flex-wrap:wrap" role="group" aria-label="Click action">${modeBtn('create', 'Create')}${modeBtn('add', 'Add to set')}${modeBtn('subtract', 'Subtract')}${modeBtn('draw', 'Draw')}${target === 'erf' ? modeBtn('mark', 'Mark unserviced') : ''}</div>
-        ${target === 'erf' ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap" role="group" aria-label="New erven are"><span>New erven are</span>
-          <button type="button" class="plan-btn" data-rd-serv="0" aria-pressed="${!this.erfServ}" style="${!this.erfServ ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">Serviced</button>
-          <button type="button" class="plan-btn" data-rd-serv="1" aria-pressed="${this.erfServ}" style="${this.erfServ ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">Unserviced</button></div>
-        ${this.mode === 'mark' ? '<p style="margin:0;color:var(--text-muted)"><b>Mark unserviced</b>: click an erf on the plan to switch it between serviced and unserviced.</p>' : ''}
-        <p style="margin:0;color:var(--text-muted)">An unserviced erf (a park, open space, servitude) gets no supply, service, fibre duct or Demand row; Auto layout's cables go round it. It is drawn hatched grey.</p>` : ''}
-        ${this.mode === 'draw' ? `<p style="margin:0;color:var(--text-muted)"><b>Draw</b> for a ${lim.noun} the detection gets wrong: click its corners (they snap to the drawing's corners and ends), then click the first corner, click the last one again, or press Enter to close it. Backspace takes the last corner back, Esc drops the outline. It is created as a real ${lim.noun}${target === 'erf' ? ' with its boundary, so Auto layout can use it' : ''}. Alt-click still takes a set member out.</p>` : ''}
-        <div><b>Set to review</b> <span style="color:var(--text-muted)">${items.length ? `${items.length} ${items.length === 1 ? lim.noun : lim.nouns}${f ? ` · ${total.toFixed(0)} m²` : ''}` : 'empty'}</span></div>
-        <div style="max-height:200px;overflow:auto">${rows}</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button type="button" class="plan-btn" data-rd-create style="font-weight:600"${items.length ? '' : ' disabled'}>Create${items.length ? ' ' + items.length : ''} ${items.length === 1 ? lim.noun : lim.nouns}</button>
-          <button type="button" class="plan-btn" data-rd-clear${items.length ? '' : ' disabled'}>Clear set</button></div>
-        ${leakBox}
+    const plan = this._plan(target), merged = plan.merged;
+    const mArea = merged && f ? PlanEngine._polyArea(merged.points) * f * f : null;
+    const nMade = merged ? 1 + plan.rest.length : items.length;
+    const setLine = !items.length ? 'empty' : merged
+      ? `${plan.parts.length} parts → one ${lim.noun}${mArea != null ? ` · ${mArea.toFixed(1)} m²` : ''}${plan.rest.length ? ` · ${plan.rest.length} more from Detect all` : ''}`
+      : `${items.length} ${items.length === 1 ? lim.noun : lim.nouns}${f ? ` · ${total.toFixed(0)} m²` : ''}`;
+    const short = (v) => v.length > 22 ? v.slice(0, 21) + '…' : v;
+    const summary = [`gap ${o.gapM} m`, target === 'room' ? `finish ${o.insetM} m` : '', target === 'room' ? `walls ${o.walls ? 'on' : 'off'}` : '', `layers ${short(o.layers)}`].filter(Boolean).join(' · ');
+    this._setOpen = this._setOpen || {};
+    const settings = `<details class="pf-settings" data-rd-settings${this._setOpen[target] ? ' open' : ''} style="border:1px solid var(--border-color,#d0d0d0);border-radius:6px;padding:6px 8px">
+        <summary style="cursor:pointer"><b>Settings</b> <span style="color:var(--text-muted)">${summary.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))}</span></summary>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
         ${target === 'room' ? `<label>Wall finish: inset boundary by (m)
           <input type="number" min="-2" max="2" step="0.01" data-rd="inset" style="width:100%"></label>
         <p style="margin:-4px 0 0;color:var(--text-muted)">${f ? 'Positive pulls the boundary in from the wall face (plaster, skirting); negative pushes it out, e.g. to the wall centre.' : 'Calibrate the plan to use an inset.'}</p>` : ''}
@@ -1498,8 +1609,31 @@ Object.assign(PlanRoomDetect, {
         <label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-rd="hatch"> <span>Hatched and solid ${target === 'erf' ? 'boundaries' : 'walls'} on those layers count as ${target === 'erf' ? 'boundaries' : 'walls'} (their outline is the face)</span></label>
         <label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-rd="samelayer"> <span>Use one layer at a time: lines of different layers are never joined into one ${lim.noun} boundary</span></label>
         <label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-rd="hover"> <span>Preview the ${lim.noun} under the pointer${this._hoverOff ? ' (switched off: this drawing is too slow for it)' : ''}</span></label>
-        <p style="margin:0;color:var(--text-muted)">With a plan image the lines are the dark pixels. ${target === 'erf' ? 'Detected erven are placed as Erf points and appear in Demand.' : 'Drag a corner to reshape a room; drag a midpoint to add a corner; double-click a corner to remove it.'}</p>
+        </div></details>`;
+    const help = `<details class="pf-help"><summary style="cursor:pointer;color:var(--text-muted)">Help</summary><div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;color:var(--text-muted)">
+        <p style="margin:0">A plain click ${target === 'erf' ? 'places an erf' : 'creates the ' + lim.noun} now. Shift-click adds it to the set, Alt-click takes it out. Esc to stop.${target === 'room' ? ' Rooms you Shift-click into the set become one room on Create: it spans the lines and walls (up to 400 mm) between them, and parts that do not touch are joined across the shortest gap. Detect all keeps one room per region.' : ''}</p>
+        ${target === 'erf' ? '<p style="margin:0">An unserviced erf (a park, open space, servitude) gets no supply, service, fibre duct or Demand row; Auto layout\'s cables go round it. It is drawn hatched grey.</p>' : ''}
+        <p style="margin:0">With a plan image the lines are the dark pixels. ${target === 'erf' ? 'Detected erven are placed as Erf points and appear in Demand.' : 'Drag a corner to reshape a room; drag a midpoint to add a corner; double-click a corner to remove it.'}</p></div></details>`;
+    el.innerHTML = `<div class="plan-props-title">Detect ${lim.nouns}</div>
+      <div class="plan-props-body" style="display:flex;flex-direction:column;gap:10px;font-size:13px">
+        ${settings}
+        <button type="button" class="plan-btn" data-rd-all style="font-weight:600">Detect all ${lim.nouns}</button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap" role="group" aria-label="Click action">${modeBtn('create', 'Create')}${modeBtn('add', 'Add to set')}${modeBtn('subtract', 'Subtract')}${modeBtn('draw', 'Draw')}${target === 'erf' ? modeBtn('mark', 'Mark unserviced') : ''}</div>
+        ${target === 'erf' ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap" role="group" aria-label="New erven are"><span>New erven are</span>
+          <button type="button" class="plan-btn" data-rd-serv="0" aria-pressed="${!this.erfServ}" style="${!this.erfServ ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">Serviced</button>
+          <button type="button" class="plan-btn" data-rd-serv="1" aria-pressed="${this.erfServ}" style="${this.erfServ ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">Unserviced</button></div>
+        ${this.mode === 'mark' ? '<p style="margin:0;color:var(--text-muted)"><b>Mark unserviced</b>: click an erf on the plan to switch it between serviced and unserviced.</p>' : ''}` : ''}
+        ${this.mode === 'draw' ? `<p style="margin:0;color:var(--text-muted)"><b>Draw</b> for a ${lim.noun} the detection gets wrong: click its corners (they snap to the drawing's corners and ends), then click the first corner, click the last one again, or press Enter to close it. Backspace takes the last corner back, Esc drops the outline. It is created as a real ${lim.noun}${target === 'erf' ? ' with its boundary, so Auto layout can use it' : ''}. Alt-click still takes a set member out.</p>` : ''}
+        <div><b>Set to review</b> <span style="color:var(--text-muted)">${setLine}</span></div>
+        <div style="max-height:200px;overflow:auto">${rows}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="plan-btn" data-rd-create style="font-weight:600"${items.length ? '' : ' disabled'}>Create${nMade > 1 ? ' ' + nMade : ''} ${nMade === 1 ? lim.noun : lim.nouns}</button>
+          <button type="button" class="plan-btn" data-rd-clear${items.length ? '' : ' disabled'}>Clear set</button></div>
+        ${leakBox}
+        ${help}
       </div>`;
+    const sd = el.querySelector('[data-rd-settings]');
+    if (sd) sd.addEventListener('toggle', () => { this._setOpen[target] = sd.open; });   // open / folded is remembered per tool
     el.querySelector('[data-rd="gap"]').value = o.gapM;
     el.querySelector('[data-rd="layers"]').value = o.layers;
     const insEl = el.querySelector('[data-rd="inset"]');
