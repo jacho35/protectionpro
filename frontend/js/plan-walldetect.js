@@ -23,7 +23,7 @@ const PlanWallDetect = {
     o = Object.assign({ tExt: 0.23, tInt: 0.11, door: 1.2 }, o || {});
     const S = lines.map(l => {
       const a = { x: l[0], y: l[1] }, b = { x: l[2], y: l[3] }, len = Math.hypot(b.x - a.x, b.y - a.y);
-      return len < 0.05 ? null : { a, b, len, ux: (b.x - a.x) / len, uy: (b.y - a.y) / len, claimed: [] };
+      return len < 0.05 ? null : { a, b, len, ux: (b.x - a.x) / len, uy: (b.y - a.y) / len, claimed: [], layer: l[4] || '' };
     }).filter(Boolean);
     // a grid of 1 m cells for the pairing search
     const cell = 1, grid = new Map(), gk = (i, j) => i + ',' + j;
@@ -72,13 +72,13 @@ const PlanWallDetect = {
           const ta = tOf(su), tb = tOf(sv); B.claimed.push([Math.min(ta, tb), Math.max(ta, tb)]);
           const off = c.side * c.d / 2, nx = -A.uy, ny = A.ux;
           centre.push({ a: { x: A.a.x + A.ux * su + nx * off, y: A.a.y + A.uy * su + ny * off }, b: { x: A.a.x + A.ux * sv + nx * off, y: A.a.y + A.uy * sv + ny * off },
-            t: Math.round(c.d * 200) / 200, kind: 'internal' });
+            t: Math.round(c.d * 200) / 200, kind: 'internal', layer: A.layer || B.layer });
         }
       }
     }
     // 3) lines left over: closed loops of them are building outlines (outside walls inside them); single lines inside an outline are inside walls
     const loose = [];
-    for (const s of S) for (const [u, v] of free(s.claimed, 0, s.len)) if (v - u >= 0.3) loose.push([s.a.x + s.ux * u, s.a.y + s.uy * u, s.a.x + s.ux * v, s.a.y + s.uy * v]);
+    for (const s of S) for (const [u, v] of free(s.claimed, 0, s.len)) if (v - u >= 0.3) loose.push([s.a.x + s.ux * u, s.a.y + s.uy * u, s.a.x + s.ux * v, s.a.y + s.uy * v, s.layer]);
     const loops = loose.length && typeof PlanSpace !== 'undefined' ? PlanSpace.loopsOf(loose, 0.05) : [];
     const used = new Set();
     const outlines = [];
@@ -86,13 +86,15 @@ const PlanWallDetect = {
       if (PlanSpace._area(L) < 4) continue;
       const w = this.outlineWalls(L, o.tExt);
       if (!w.length) continue;
+      const src = loose.find(l => L.some((p, k) => this._dist({ x: (l[0] + l[2]) / 2, y: (l[1] + l[3]) / 2 }, p, L[(k + 1) % L.length]) < 0.06));
+      for (const x of w) x.layer = (src && src[4]) || '';
       centre.push(...w); outlines.push(L);
     }
     const onLoop = (l) => outlines.some(L => L.some((p, k) => { const q = L[(k + 1) % L.length], h = this._dist({ x: (l[0] + l[2]) / 2, y: (l[1] + l[3]) / 2 }, p, q); return h < 0.06; }));
     loose.forEach((l, k) => {
       if (onLoop(l)) { used.add(k); return; }
       const m = { x: (l[0] + l[2]) / 2, y: (l[1] + l[3]) / 2 };
-      if (outlines.some(L => PlanSpace._pip(m, L))) { used.add(k); centre.push({ a: { x: l[0], y: l[1] }, b: { x: l[2], y: l[3] }, t: o.tInt, kind: 'internal' }); }
+      if (outlines.some(L => PlanSpace._pip(m, L))) { used.add(k); centre.push({ a: { x: l[0], y: l[1] }, b: { x: l[2], y: l[3] }, t: o.tInt, kind: 'internal', layer: l[4] || '' }); }
     });
     // outside walls: a wall with open floor on one side (no other wall line within reach) is external
     // 4) door gaps: two pieces of one wall in line, a door's width apart → one wall with a door
@@ -114,7 +116,7 @@ const PlanWallDetect = {
         const g0 = blo > L ? L : bhi, g1 = g0 + gap;
         doors.push({ x: A.a.x + ux * (g0 + g1) / 2, y: A.a.y + uy * (g0 + g1) / 2, w: Math.round(gap * 20) / 20 });
         const s0 = Math.min(0, blo), s1 = Math.max(L, bhi);
-        centre[i] = { a: { x: A.a.x + ux * s0, y: A.a.y + uy * s0 }, b: { x: A.a.x + ux * s1, y: A.a.y + uy * s1 }, t: A.t, kind: A.kind === 'external' || B.kind === 'external' ? 'external' : A.kind };
+        centre[i] = { a: { x: A.a.x + ux * s0, y: A.a.y + uy * s0 }, b: { x: A.a.x + ux * s1, y: A.a.y + uy * s1 }, t: A.t, kind: A.kind === 'external' || B.kind === 'external' ? 'external' : A.kind, layer: A.layer || B.layer };
         centre.splice(j, 1); merged = true; break outer;
       }
     }
@@ -147,6 +149,34 @@ const PlanWallDetect = {
     return { walls: centre.filter(w => Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) > 0.05), doors, loose: loose.length - used.size };
   },
 
+  // ─────────────────────────── pure: reviewing the found walls ───────────────────────────
+  // Each wall gets `drop` (true = it will not be made); pieces shorter than minLen start dropped.
+  review(res, minLen) {
+    for (const w of res.walls) w.drop = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) < (minLen || 0);
+    return res;
+  },
+  // The wall under a point (m) within tol of its band.
+  wallAt(walls, p, tol) {
+    let best = null, bd = Infinity;
+    for (const w of walls) { const d = this._dist(p, w.a, w.b); if (d <= w.t / 2 + tol && d < bd) { bd = d; best = w; } }
+    return best;
+  },
+  // The walls wholly inside a box {x0, y0, x1, y1} (m).
+  inBox(walls, r) {
+    const ins = (q) => q.x >= Math.min(r.x0, r.x1) && q.x <= Math.max(r.x0, r.x1) && q.y >= Math.min(r.y0, r.y1) && q.y <= Math.max(r.y0, r.y1);
+    return walls.filter(w => ins(w.a) && ins(w.b));
+  },
+  // A door stays only while the wall it sits in is kept.
+  keptDoors(res) {
+    return res.doors.filter(d => { const w = this.wallAt(res.walls, d, 0.05); return !w || !w.drop; });
+  },
+  // Per layer: { layer: { n, dropped } }.
+  byLayer(walls) {
+    const out = {};
+    for (const w of walls) { const k = w.layer || '(no layer)'; const o = out[k] || (out[k] = { n: 0, dropped: 0 }); o.n++; if (w.drop) o.dropped++; }
+    return out;
+  },
+
   // The outside walls of an outline that is the outside face: inset by half the thickness.
   outlineWalls(loop, t) {
     if (typeof PlanWalls === 'undefined') return [];
@@ -171,7 +201,15 @@ Object.assign(PlanWallDetect, {
   staged: null,          // { walls: [{a, b, t, kind}] (m), doors: [{x, y, w}] (m), loose, from: 'dxf' | 'outline', roomId? }
   picking: false,        // the next click picks a drawn outline
 
-  _set() { const s = PlanWalls.settings(); const x = parseFloat(s.doorMax); s.doorMax = Number.isFinite(x) ? Math.max(0.5, Math.min(3, x)) : 1.2; return s; },
+  _set() {
+    const s = PlanWalls.settings(); const x = parseFloat(s.doorMax); s.doorMax = Number.isFinite(x) ? Math.max(0.5, Math.min(3, x)) : 1.2;
+    const m = parseFloat(s.minWallLen); s.minWallLen = Number.isFinite(m) ? Math.max(0, Math.min(5, m)) : 0.6;   // shorter found pieces start dropped
+    if (!Array.isArray(s.skipLayers)) s.skipLayers = []; s.skipLayers = s.skipLayers.filter(v => typeof v === 'string').slice(0, 50);   // DXF layers Detect walls leaves out
+    return s;
+  },
+  mode: 'keep',          // the click in the preview: keep | subtract (Alt-click always subtracts)
+  _undo: [],             // [[wall, wasDropped]…] per action, for Backspace
+  _skipNext: null,       // layers ticked to be left out next time
   _rd() { return PlanRoomDetect.opts('room'); },
 
   // Every wall line of the visible DXF drawings (Detect room's wall layers), in metres; inside the work area when one is set.
@@ -179,11 +217,14 @@ Object.assign(PlanWallDetect, {
     const out = [], o = this._rd();
     const dxfs = typeof PlanDxfImport !== 'undefined' ? PlanDxfImport.list().filter(d => !d.hidden && PlanDxfImport.dataOf(d)) : [];
     for (const d of dxfs) {
-      const data = PlanDxfImport.dataOf(d), lt = PlanRoomDetect._wallLayerTest(d, data, o.layers);
-      for (const g of PlanRoomDetect.segmentsFromDxf(data, lt.test, { hatches: o.hatch && lt.matched, desc: d })) {
-        const a = PlanDxfImport.worldOf(d, g[0], g[1]), b = PlanDxfImport.worldOf(d, g[2], g[3]);
-        if (typeof PlanWorkArea !== 'undefined' && PlanWorkArea.active() && !PlanWorkArea.inWorld((a.x + b.x) / 2, (a.y + b.y) / 2)) continue;
-        out.push([a.x * f, a.y * f, b.x * f, b.y * f]);
+      const data = PlanDxfImport.dataOf(d), lt = PlanRoomDetect._wallLayerTest(d, data, o.layers), skip = new Set(this._set().skipLayers);
+      for (const name of lt.names) {                              // layer by layer, so every wall knows the layer it came from
+        if (skip.has(name)) continue;
+        for (const g of PlanRoomDetect.segmentsFromDxf(data, (l) => l === name, { hatches: o.hatch && lt.matched, desc: d })) {
+          const a = PlanDxfImport.worldOf(d, g[0], g[1]), b = PlanDxfImport.worldOf(d, g[2], g[3]);
+          if (typeof PlanWorkArea !== 'undefined' && PlanWorkArea.active() && !PlanWorkArea.inWorld((a.x + b.x) / 2, (a.y + b.y) / 2)) continue;
+          out.push([a.x * f, a.y * f, b.x * f, b.y * f, name]);
+        }
       }
     }
     return { lines: out, dxfs: dxfs.length };
@@ -194,8 +235,8 @@ Object.assign(PlanWallDetect, {
     const { lines, dxfs } = this._lines(f);
     if (!dxfs) { UI.toast('Detect walls reads a DXF drawing. Import the architect’s DXF, or use Detect room on a PDF or plan image (it makes the walls too).', 'warn', 7000); return; }
     if (!lines.length) { UI.toast(`No lines on the wall layers (${this._rd().layers}). Set the wall layers below.`, 'warn', 6000); return; }
-    const s = this._set(), r = this.fromLines(lines, { tExt: s.tExt, tInt: s.tInt, door: s.doorMax });
-    this.staged = Object.assign(r, { from: 'dxf' });
+    const s = this._set(), r = this.review(this.fromLines(lines, { tExt: s.tExt, tInt: s.tInt, door: s.doorMax }), s.minWallLen);
+    this.staged = Object.assign(r, { from: 'dxf' }); this._undo = []; this._skipNext = new Set();
     if (!r.walls.length) UI.toast('No walls found: no pairs of parallel wall lines 75–400 mm apart and no closed building outline on the wall layers.', 'warn', 7000);
     this._changed();
   },
@@ -208,15 +249,24 @@ Object.assign(PlanWallDetect, {
     this.picking = false;
     this._changed();
   },
-  clear() { this.staged = null; this.picking = false; this._changed(); },
+  clear() { this.staged = null; this.picking = false; this._box = null; this._undo = []; this._changed(); },
+  // Drop or keep walls (one undoable action).
+  _setDrop(walls, drop) {
+    const act = walls.filter(w => w.drop !== drop).map(w => [w, w.drop]);
+    if (!act.length) return;
+    for (const [w] of act) w.drop = drop;
+    this._undo.push(act);
+    this._changed();
+  },
   _changed() { PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); },
 
   create() {
-    const st = this.staged, f = PlanEngine.factor(); if (!st || !st.walls.length || !f) return;
+    const st = this.staged, f = PlanEngine.factor(); if (!st || !st.walls.some(w => !w.drop) || !f) return;
     const made = [], tol = 0.03 / f;
-    for (const w of st.walls) made.push(...PlanWalls.addSegment({ x: w.a.x / f, y: w.a.y / f }, { x: w.b.x / f, y: w.b.y / f }, { t: w.t, kind: w.kind, fin: 0 }, tol));
+    if (this._skipNext && this._skipNext.size) { const s = this._set(); for (const l of this._skipNext) if (!s.skipLayers.includes(l)) s.skipLayers.push(l); }
+    for (const w of st.walls.filter(x => !x.drop)) made.push(...PlanWalls.addSegment({ x: w.a.x / f, y: w.a.y / f }, { x: w.b.x / f, y: w.b.y / f }, { t: w.t, kind: w.kind, fin: 0 }, tol));
     let doors = 0;
-    for (const d of st.doors) {
+    for (const d of this.keptDoors(st)) {
       const h = PlanWalls.wallAt({ x: d.x / f, y: d.y / f }, 0.05 / f); if (!h) continue;
       if (PlanWalls.addOpening(h.wall, 'door', h.t * PlanWalls._geo(h.wall).len * f, d.w)) doors++;
     }
@@ -237,7 +287,11 @@ Object.assign(PlanWallDetect, {
 
   renderOptions(el) {
     const s = this._set(), o = this._rd(), st = this.staged, f = PlanEngine.factor();
-    const ext = st ? st.walls.filter(w => w.kind === 'external').length : 0;
+    const kept = st ? st.walls.filter(w => !w.drop) : [], ext = kept.filter(w => w.kind === 'external').length, dropped = st ? st.walls.length - kept.length : 0;
+    const doors = st ? this.keptDoors(st).length : 0, layers = st && st.from === 'dxf' ? this.byLayer(st.walls) : {};
+    const layerRows = Object.entries(layers).filter(([, v]) => v.n).map(([k, v]) => `<span>${escHtml(k)} <span style="color:var(--text-muted)">· ${v.dropped} of ${v.n} dropped</span></span>
+      <span style="display:flex;gap:4px"><button type="button" class="plan-btn" data-wd="ldrop" data-l="${escHtml(k)}"${v.dropped === v.n ? ' disabled' : ''}>Drop all</button><button type="button" class="plan-btn" data-wd="lkeep" data-l="${escHtml(k)}"${v.dropped ? '' : ' disabled'}>Keep all</button></span>
+      ${v.dropped === v.n && k !== '(no layer)' ? `<label style="grid-column:1/-1;display:flex;gap:6px;font-size:12px"><input type="checkbox" data-wd="lskip" data-l="${escHtml(k)}"${this._skipNext && this._skipNext.has(k) ? ' checked' : ''}> Leave ${escHtml(k)} out of the wall layers next time</label>` : ''}`).join('');
     el.innerHTML = `<div class="plan-props-title">Detect walls</div>
       ${f ? '' : '<p style="color:#b45309;font-size:13px">Calibrate the plan first: walls are found by their real thickness.</p>'}
       <div class="plan-props-sec">From the architect’s drawing</div>
@@ -247,13 +301,18 @@ Object.assign(PlanWallDetect, {
       <p style="font-size:12px;color:var(--text-muted);margin:4px 0">Click a room or outline you have drawn: it is the outside face, and the outside walls go inside it.</p>
       <button type="button" class="plan-btn" data-wd="pick"${f ? '' : ' disabled'} aria-pressed="${this.picking}" style="${this.picking ? 'outline:2px solid var(--accent,#2563eb)' : ''}">${this.picking ? 'Click an outline…' : 'Pick an outline'}</button>
       ${st ? `<div class="plan-props-sec">Found</div>
-        <div style="font-size:13px">${st.walls.length} wall${st.walls.length === 1 ? '' : 's'} (${ext} outside, ${st.walls.length - ext} inside)${st.doors.length ? ` · ${st.doors.length} door${st.doors.length === 1 ? '' : 's'}` : ''}${st.loose ? ` · ${st.loose} line${st.loose === 1 ? '' : 's'} not used` : ''}</div>
-        <div style="display:flex;gap:6px;margin-top:6px"><button type="button" class="plan-btn" data-wd="create" style="font-weight:600"${st.walls.length ? '' : ' disabled'}>Create ${st.walls.length} walls</button><button type="button" class="plan-btn" data-wd="clear">Clear</button></div>
-        <p style="font-size:12px;color:var(--text-muted);margin:4px 0 0">Shown in amber on the plan. Rooms already drawn take the walls round them; every other closed space becomes a room. Enter creates, Esc clears.</p>` : ''}
+        <div style="font-size:13px">${kept.length} wall${kept.length === 1 ? '' : 's'} (${ext} outside, ${kept.length - ext} inside)${doors ? ` · ${doors} door${doors === 1 ? '' : 's'}` : ''}${dropped ? ` <span style="color:#9a3412">· ${dropped} dropped</span>` : ''}${st.loose ? ` · ${st.loose} line${st.loose === 1 ? '' : 's'} not used` : ''}</div>
+        <div style="display:flex;gap:6px;margin-top:6px" role="group" aria-label="Click mode"><button type="button" class="plan-btn" data-wd="mkeep" aria-pressed="${this.mode === 'keep'}" style="${this.mode === 'keep' ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">Keep</button><button type="button" class="plan-btn" data-wd="msub" aria-pressed="${this.mode === 'subtract'}" style="${this.mode === 'subtract' ? 'font-weight:600;outline:2px solid #c2410c' : ''}">Subtract</button></div>
+        <p style="font-size:12px;color:var(--text-muted);margin:4px 0">Not every pair of lines is a wall: Alt-click a piece to drop it (it turns red; Alt-click again keeps it), or drag a box with Alt held to drop every piece inside it. Shift-click or a Shift-drag keeps. In Subtract mode a click or a drag drops without Alt (for touch). Backspace undoes the last drop or keep.</p>
+        ${layerRows ? `<div style="font-size:12px;font-weight:600;margin-top:6px">By layer</div><div style="display:grid;grid-template-columns:1fr auto;gap:6px 8px;align-items:center;font-size:12px">${layerRows}</div>` : ''}
+        <div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="plan-btn" data-wd="create" style="font-weight:600"${kept.length ? '' : ' disabled'}>Create ${kept.length} walls</button><button type="button" class="plan-btn" data-wd="clear">Clear</button></div>
+        <p style="font-size:12px;color:var(--text-muted);margin:4px 0 0">Kept pieces in amber, dropped in red. Rooms already drawn take the walls round them; every other closed space becomes a room. Enter creates, Esc clears.</p>` : ''}
       <div class="plan-props-sec">Settings</div>
       <label class="plan-field">Outline drawn as one line: outside wall (mm)<input type="number" min="50" max="1000" step="5" data-wd="text" value="${Math.round(s.tExt * 1000)}" style="width:100%"></label>
       <label class="plan-field">Single line inside: inside wall (mm)<input type="number" min="50" max="1000" step="5" data-wd="tint" value="${Math.round(s.tInt * 1000)}" style="width:100%"></label>
       <label class="plan-field">Doors up to (m)<input type="number" min="0.5" max="3" step="0.1" data-wd="door" value="${s.doorMax}" style="width:100%"></label>
+      <label class="plan-field">Drop pieces shorter than (m) — stair treads, cupboard fronts<input type="number" min="0" max="5" step="0.1" data-wd="minlen" value="${s.minWallLen}" style="width:100%"></label>
+      ${s.skipLayers.length ? `<div class="plan-field" style="font-size:12px">Layers left out: ${s.skipLayers.map(l => `<button type="button" class="plan-btn" data-wd="unskip" data-l="${escHtml(l)}" title="Use this layer again" style="padding:1px 8px">${escHtml(l)} ✕</button>`).join(' ')}</div>` : ''}
       <label class="plan-field">Wall layers (DXF, regex — shared with Detect room)<input type="text" data-wd="layers" value="${escHtml(o.layers)}" style="width:100%"></label>`;
   },
   onPanel(e) {
@@ -264,14 +323,19 @@ Object.assign(PlanWallDetect, {
       else if (k === 'pick') { this.picking = !this.picking; this._changed(); }
       else if (k === 'create') this.create();
       else if (k === 'clear') this.clear();
+      else if (k === 'mkeep' || k === 'msub') { this.mode = k === 'msub' ? 'subtract' : 'keep'; this._changed(); }
+      else if ((k === 'ldrop' || k === 'lkeep') && this.staged) this._setDrop(this.staged.walls.filter(w => (w.layer || '(no layer)') === t.dataset.l), k === 'ldrop');
+      else if (k === 'unskip') { s.skipLayers = s.skipLayers.filter(l => l !== t.dataset.l); PlanMarkup.markDirty(); this._changed(); }
       return true;
     }
+    if (k === 'lskip') { this._skipNext = this._skipNext || new Set(); if (t.checked) this._skipNext.add(t.dataset.l); else this._skipNext.delete(t.dataset.l); return true; }
     if (e.type !== 'change') return true;
     const mm = (v, lo, hi) => { const x = parseFloat(v); return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) / 1000 : null; };
     if (k === 'text') { const v = mm(t.value, 50, 1000); if (v) s.tExt = v; }
     else if (k === 'tint') { const v = mm(t.value, 50, 1000); if (v) s.tInt = v; }
     else if (k === 'door') { const v = parseFloat(t.value); if (Number.isFinite(v)) s.doorMax = Math.max(0.5, Math.min(3, v)); }
     else if (k === 'layers') { this._rd().layers = t.value || PlanRoomDetect.DEFAULT_LAYERS; }
+    else if (k === 'minlen') { const v = parseFloat(t.value); if (Number.isFinite(v)) s.minWallLen = Math.max(0, Math.min(5, v)); if (this.staged && this.staged.from === 'dxf') { this.review(this.staged, s.minWallLen); this._undo = []; this._changed(); } }
     PlanMarkup.markDirty();
     return true;
   },
@@ -279,14 +343,23 @@ Object.assign(PlanWallDetect, {
   drawStaged(ctx, zoom) {
     const st = this.staged, f = PlanEngine.factor(); if (!st || !f) return;
     ctx.save();
-    ctx.fillStyle = 'rgba(245,158,11,0.55)'; ctx.strokeStyle = '#b45309'; ctx.lineWidth = 1 / zoom;
+    ctx.lineWidth = 1 / zoom;
     for (const w of st.walls) {
       const ax = w.a.x / f, ay = w.a.y / f, bx = w.b.x / f, by = w.b.y / f, L = Math.hypot(bx - ax, by - ay); if (L < 1e-9) continue;
-      const h = w.t / 2 / f, px = -(by - ay) / L * h, py = (bx - ax) / L * h;
+      const h = Math.max(w.t / 2 / f, 2 / zoom), px = -(by - ay) / L * h, py = (bx - ax) / L * h;
+      ctx.fillStyle = w.drop ? 'rgba(254,202,202,0.7)' : 'rgba(245,158,11,0.55)'; ctx.strokeStyle = w.drop ? '#dc2626' : '#b45309';
+      ctx.setLineDash(w.drop ? [5 / zoom, 3 / zoom] : []);
       ctx.beginPath(); ctx.moveTo(ax + px, ay + py); ctx.lineTo(bx + px, by + py); ctx.lineTo(bx - px, by - py); ctx.lineTo(ax - px, ay - py); ctx.closePath(); ctx.fill(); ctx.stroke();
     }
+    ctx.setLineDash([]);
+    const B = this._box;
+    if (B) {
+      ctx.fillStyle = B.drop ? 'rgba(220,38,38,0.06)' : 'rgba(37,99,235,0.06)'; ctx.strokeStyle = B.drop ? '#dc2626' : '#2563eb'; ctx.lineWidth = 1.5 / zoom; ctx.setLineDash([6 / zoom, 4 / zoom]);
+      ctx.fillRect(Math.min(B.x0, B.x1), Math.min(B.y0, B.y1), Math.abs(B.x1 - B.x0), Math.abs(B.y1 - B.y0));
+      ctx.strokeRect(Math.min(B.x0, B.x1), Math.min(B.y0, B.y1), Math.abs(B.x1 - B.x0), Math.abs(B.y1 - B.y0)); ctx.setLineDash([]);
+    }
     ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#b45309';
-    for (const d of st.doors) { ctx.beginPath(); ctx.arc(d.x / f, d.y / f, 5 / zoom, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    for (const d of this.keptDoors(st)) { ctx.beginPath(); ctx.arc(d.x / f, d.y / f, 5 / zoom, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
     ctx.restore();
   },
 });
@@ -296,12 +369,43 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
   onActivate() { PlanWallDetect.picking = false; if (typeof PlanMarkup !== 'undefined') PlanMarkup.refreshProps(); },
   onDeactivate() { PlanWallDetect.staged = null; PlanWallDetect.picking = false; setTimeout(() => PlanMarkup.refreshProps(), 0); },
   cancel() { PlanWallDetect.clear(); },
-  onMove() { if (PlanWallDetect.picking) PlanEngine.fg.style.cursor = PlanEngine.findRoomAt(arguments[0]) ? 'pointer' : 'crosshair'; },
-  onDown(pt) {
-    if (!PlanWallDetect.picking) return;
+  onMove(pt) {
+    const D = PlanWallDetect;
+    if (D._box) { D._box.x1 = pt.x; D._box.y1 = pt.y; PlanEngine.requestDraw({ fg: true }); return; }
+    if (D.picking) PlanEngine.fg.style.cursor = PlanEngine.findRoomAt(pt) ? 'pointer' : 'crosshair';
+  },
+  onUp() {
+    const D = PlanWallDetect, B = D._box, f = PlanEngine.factor(); D._box = null;
+    if (!B || !D.staged || !f) return;
+    if (Math.abs(B.x1 - B.x0) + Math.abs(B.y1 - B.y0) < 4 / PlanEngine.view.zoom) { PlanEngine.requestDraw({ fg: true }); return; }
+    D._setDrop(D.inBox(D.staged.walls, { x0: B.x0 * f, y0: B.y0 * f, x1: B.x1 * f, y1: B.y1 * f }), B.drop);
+    PlanEngine.requestDraw({ fg: true });
+  },
+  onDown(pt, e) {
+    const D = PlanWallDetect, f = PlanEngine.factor();
+    if (!D.picking && D.staged && f) {                                 // reviewing: drop / keep pieces
+      const z = PlanEngine.view.zoom, m = { x: pt.x * f, y: pt.y * f };
+      const sub = !!(e && e.altKey) || (D.mode === 'subtract' && !(e && e.shiftKey)), keep = !!(e && e.shiftKey);
+      const w = D.wallAt(D.staged.walls, m, 6 / z * f);
+      if (w) {
+        if (e && e.altKey) D._setDrop([w], !w.drop);                    // Alt-click toggles
+        else if (keep) D._setDrop([w], false);
+        else D._setDrop([w], sub ? true : (D.mode === 'keep' ? false : true));
+        return;
+      }
+      if (sub || keep) D._box = { x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y, drop: !keep };   // a box from empty space
+      return;
+    }
+    if (!D.picking) return;
     const rm = PlanEngine.findRoomAt(pt);
     if (!rm || (rm.points || []).length < 3 || ['perimeter', 'escape', 'obtrusive'].includes(rm.kind)) { UI.toast('Click inside a room or outline you have drawn.', 'info', 3000); return; }
     PlanWallDetect.fromOutline(rm);
+  },
+  keyFirst(e) {                                                      // Backspace: undo the last drop / keep (never deletes the selection)
+    const D = PlanWallDetect;
+    if (e.key === 'Backspace' && D.staged && D._undo.length) { for (const [w, was] of D._undo.pop()) w.drop = was; D._changed(); return true; }
+    if (e.key === 'Escape' && (D.staged || D.picking)) { D.clear(); return true; }
+    return false;
   },
   onKey(e) {
     if (e.key === 'Enter' && PlanWallDetect.staged) { PlanWallDetect.create(); return true; }
