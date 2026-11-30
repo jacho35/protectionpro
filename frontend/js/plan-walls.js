@@ -217,9 +217,11 @@ const PlanWalls = {
   // Split a wall at the point nearest pt; returns the new node.
   splitWall(w, pt) {
     const a = this.node(w.a), b = this.node(w.b), h = this._distSeg(pt, a, b);
+    const ops = this._capture([w]);
     const n = this._newNode(h.x, h.y);
     const oldB = w.b; w.b = n.id;
-    this._newWall(n.id, oldB, w);
+    const w2 = this._newWall(n.id, oldB, w);
+    this._reassign(ops, [w, w2]);
     return n;
   },
 
@@ -272,7 +274,7 @@ const PlanWalls = {
     if (ws.length === 2) {
       const [w1, w2] = ws, o1 = w1.a === n.id ? w1.b : w1.a, o2 = w2.a === n.id ? w2.b : w2.a;
       if (o1 === o2 || this._between(o1, o2)) pm.walls = pm.walls.filter(w => w !== w1 && w !== w2);
-      else { w1.a = o1; w1.b = o2; pm.walls = pm.walls.filter(w => w !== w2); }
+      else { const ops = this._capture([w1, w2]); w1.a = o1; w1.b = o2; pm.walls = pm.walls.filter(w => w !== w2); this._reassign(ops, [w1]); }
     } else if (ws.length === 1) pm.walls = pm.walls.filter(w => w !== ws[0]);
     this._tidy();
     return true;
@@ -282,6 +284,96 @@ const PlanWalls = {
     const pm = this._pm(), set = new Set(ids);
     pm.walls = pm.walls.filter(w => !set.has(w.id));
     this._tidy();
+  },
+
+  // ─────────────────────────── doors and windows ───────────────────────────
+  // wall.openings: [{ id, type door|window|opening, at (m from node a to the middle), w (m), hinge 0|1 (0 = the jamb
+  // nearer node a), side 1|-1 (the face it opens to: + = the left of a → b) }]. Cut out of the band; rooms unchanged.
+  OPENING: { door: { name: 'Door', w: 0.8 }, window: { name: 'Window', w: 1.2 }, opening: { name: 'Opening', w: 0.9 } },
+  _geo(w) {
+    const a = this.node(w.a), b = this.node(w.b); if (!a || !b) return null;
+    const len = Math.hypot(b.x - a.x, b.y - a.y); if (len < 1e-9) return null;
+    const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+    return { a, b, len, ux, uy, nx: -uy, ny: ux };
+  },
+  // The opening's span along the wall in px from node a, kept inside the wall.
+  _span(w, op, f, g) {
+    g = g || this._geo(w); if (!g) return null;
+    const W = Math.min(op.w / f, g.len), c = Math.max(W / 2, Math.min(g.len - W / 2, op.at / f));
+    return { s0: c - W / 2, s1: c + W / 2, c };
+  },
+  // World positions of the openings of these walls (centre, hinge jamb, side), to put them back after the walls change.
+  _capture(walls) {
+    const f = this._f(), out = [];
+    if (!f) return out;
+    for (const w of walls) {
+      const g = this._geo(w); if (!g) continue;
+      for (const op of (w.openings || [])) {
+        const sp = this._span(w, op, f, g), hs = op.hinge ? sp.s1 : sp.s0;
+        out.push({ op, c: { x: g.a.x + g.ux * sp.c, y: g.a.y + g.uy * sp.c }, h: { x: g.a.x + g.ux * hs, y: g.a.y + g.uy * hs }, sn: { x: g.nx * (op.side || 1), y: g.ny * (op.side || 1) } });
+      }
+      w.openings = [];
+    }
+    return out;
+  },
+  _reassign(list, walls) {
+    const f = this._f(); if (!f) return;
+    for (const it of list) {
+      let best = null;
+      for (const w of walls) {
+        const g = this._geo(w); if (!g) continue;
+        const h = this._distSeg(it.c, g.a, g.b);
+        if (h.d > Math.max(w.t / 2 / f, 2) || (best && h.d >= best.d)) continue;
+        best = { w, g, d: h.d, s: h.t * g.len };
+      }
+      if (!best) continue;
+      const { w, g } = best, sh = (it.h.x - g.a.x) * g.ux + (it.h.y - g.a.y) * g.uy;
+      const op = Object.assign({}, it.op, { at: best.s * f, hinge: sh > best.s ? 1 : 0, side: (it.sn.x * g.nx + it.sn.y * g.ny) < 0 ? -1 : 1 });
+      (w.openings || (w.openings = [])).push(op);
+    }
+  },
+  // Add an opening to a wall with its middle at atM (m from node a); null when the wall is too short for it.
+  addOpening(w, type, atM, wM) {
+    const g = this._geo(w), f = this._f(); if (!g || !f) return null;
+    const width = wM || (this.OPENING[type] || this.OPENING.door).w;
+    if (g.len * f < width + 0.02) return null;
+    const op = { id: AppState.planGenId('pmwo'), type, at: atM, w: width, hinge: 0, side: 1 };
+    const sp = this._span(w, op, f, g); op.at = sp.c * f;
+    (w.openings || (w.openings = [])).push(op);
+    return op;
+  },
+  // The opening under the point: { wall, op }.
+  openingAt(pt, zoom) {
+    const f = this._f(); if (!f) return null;
+    for (const w of this.walls()) {
+      if (!(w.openings || []).length) continue;
+      const g = this._geo(w); if (!g) continue;
+      const s = (pt.x - g.a.x) * g.ux + (pt.y - g.a.y) * g.uy, d = Math.abs((pt.x - g.a.x) * g.nx + (pt.y - g.a.y) * g.ny);
+      if (d > w.t / 2 / f + 4 / zoom) continue;
+      for (const op of w.openings) { const sp = this._span(w, op, f, g); if (s >= sp.s0 && s <= sp.s1) return { wall: w, op }; }
+    }
+    return null;
+  },
+  // Door gaps Detect room bridged ([{a, b}] world, across the opening): a door in the wall that now runs there.
+  addDoorsFromGaps(gaps) {
+    const f = this._f(); if (!f || !gaps || !gaps.length) return 0;
+    let n = 0;
+    for (const gp of gaps) {
+      const m = { x: (gp.a.x + gp.b.x) / 2, y: (gp.a.y + gp.b.y) / 2 }, wM = Math.hypot(gp.b.x - gp.a.x, gp.b.y - gp.a.y) * f;
+      if (wM < 0.4 || wM > 3) continue;
+      let best = null;
+      for (const w of this.walls()) {
+        const g = this._geo(w); if (!g) continue;
+        if (Math.abs(((gp.b.x - gp.a.x) * g.ny - (gp.b.y - gp.a.y) * g.nx)) / (wM / f) < 0.9) continue;   // the gap runs along the wall
+        const h = this._distSeg(m, g.a, g.b);
+        if (h.d > w.t / 2 / f + 0.1 / f || (best && h.d >= best.d)) continue;
+        best = { w, g, d: h.d, s: h.t * g.len };
+      }
+      if (!best) continue;
+      if ((best.w.openings || []).some(op => Math.abs(op.at - best.s * f) < Math.max(op.w, wM) / 2)) continue;   // the gap on the other face of the same wall
+      if (this.addOpening(best.w, 'door', best.s * f, Math.round(wM * 20) / 20)) n++;
+    }
+    return n;
   },
 
   // Drop nodes no wall uses.
@@ -458,8 +550,10 @@ const PlanWalls = {
     const others = (pm.rooms || []).filter(r => r.wall && !rooms.includes(r) && (this._faceWallsOf(r).some(id => autoIds.has(id))));
     const hints = auto.map(w => ({ p: { ...this.node(w.a) }, q: { ...this.node(w.b) }, t: w.t, kind: w.kind }));
     const before = new Map(others.map(r => [r, r.points.map(p => ({ ...p }))]));
+    const ops = this._capture(auto);                    // their doors and windows go back onto the walls made again
     this.deleteWalls([...autoIds]);
     const res = this.fromRooms(rooms.concat(others), Object.assign({ hints }, o || {}));
+    this._reassign(ops, this.walls());
     res.changed = res.changed.filter(c => !before.has(c.room) || Math.abs(c.after - c.before) >= 0.05);
     return res;
   },
@@ -507,15 +601,18 @@ const PlanWalls = {
     }
     return this._patSrc ? ctx.createPattern(this._patSrc, 'repeat') : '#6b7280';
   },
-  // The outline pieces of every wall: its band, plus a mitred join at every node where walls meet.
+  // The fill pieces of every wall: its band less its openings, plus a mitred join at every node where walls meet.
   _shapes(f) {
     const pos = new Map(this.nodes().map(n => [n.id, n])), polys = [];
     const at = new Map();
     for (const w of this.walls()) {
-      const a = pos.get(w.a), b = pos.get(w.b); if (!a || !b) continue;
-      const len = Math.hypot(b.x - a.x, b.y - a.y); if (len < 1e-9) continue;
-      const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, h = w.t / 2 / f, px = -uy * h, py = ux * h;
-      polys.push({ w, pts: [{ x: a.x + px, y: a.y + py }, { x: b.x + px, y: b.y + py }, { x: b.x - px, y: b.y - py }, { x: a.x - px, y: a.y - py }] });
+      const g = this._geo(w); if (!g) continue;
+      const { a, b, ux, uy } = g, h = w.t / 2 / f, px = -uy * h, py = ux * h;
+      const cuts = (w.openings || []).map(op => this._span(w, op, f, g)).sort((p, q) => p.s0 - q.s0);
+      let s0 = 0;
+      const piece = (u, v) => { if (v - u > 1e-6) polys.push({ w, pts: [{ x: a.x + ux * u + px, y: a.y + uy * u + py }, { x: a.x + ux * v + px, y: a.y + uy * v + py }, { x: a.x + ux * v - px, y: a.y + uy * v - py }, { x: a.x + ux * u - px, y: a.y + uy * u - py }] }); };
+      for (const c of cuts) { piece(s0, c.s0); s0 = Math.max(s0, c.s1); }
+      piece(s0, g.len);
       (at.get(w.a) || at.set(w.a, []).get(w.a)).push({ ux, uy, h });
       (at.get(w.b) || at.set(w.b, []).get(w.b)).push({ ux: -ux, uy: -uy, h });
     }
@@ -542,11 +639,89 @@ const PlanWalls = {
     return { polys, joins };
   },
 
+  /**
+   * The outline of all the walls together: every edge of every fill piece, less the parts inside another piece (a
+   * point just outside the edge falls inside another piece). → [[x1, y1, x2, y2]] world px. Pure (node-tested).
+   */
+  outlineOf(shapes) {
+    const S = shapes.filter(p => p.length >= 3).map(p => {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const q of p) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+      return { p, sgn: this._sa(p) > 0 ? 1 : -1, x0, y0, x1, y1 };
+    });
+    const out = [];
+    const segX = (a, b, c, d) => {   // parameter on ab where it meets cd (ends included), or null
+      const ux = b.x - a.x, uy = b.y - a.y, vx = d.x - c.x, vy = d.y - c.y, den = ux * vy - uy * vx;
+      if (Math.abs(den) < 1e-12) return null;
+      const t = ((c.x - a.x) * vy - (c.y - a.y) * vx) / den, r = ((c.x - a.x) * uy - (c.y - a.y) * ux) / den;
+      return (t > 1e-9 && t < 1 - 1e-9 && r >= -1e-9 && r <= 1 + 1e-9) ? t : null;
+    };
+    S.forEach((A, ia) => {
+      const n = A.p.length;
+      for (let k = 0; k < n; k++) {
+        const a = A.p[k], b = A.p[(k + 1) % n], L = Math.hypot(b.x - a.x, b.y - a.y);
+        if (L < 1e-9) continue;
+        const bx0 = Math.min(a.x, b.x), bx1 = Math.max(a.x, b.x), by0 = Math.min(a.y, b.y), by1 = Math.max(a.y, b.y);
+        const near = S.filter((B, ib) => ib !== ia && B.x1 >= bx0 - 1e-6 && B.x0 <= bx1 + 1e-6 && B.y1 >= by0 - 1e-6 && B.y0 <= by1 + 1e-6);
+        const ts = [0, 1];
+        for (const B of near) for (let j = 0; j < B.p.length; j++) { const t = segX(a, b, B.p[j], B.p[(j + 1) % B.p.length]); if (t != null) ts.push(t); }
+        ts.sort((x, y) => x - y);
+        // outward normal of this edge (the piece's inside is on its left when its area is positive)
+        const ox = (b.y - a.y) / L * A.sgn, oy = -(b.x - a.x) / L * A.sgn, eps = 1e-3 * Math.max(1, Math.min(L, 50) / 50);
+        let run = null;
+        for (let i = 0; i + 1 < ts.length; i++) {
+          if (ts[i + 1] - ts[i] < 1e-9) continue;
+          const tm = (ts[i] + ts[i + 1]) / 2, m = { x: a.x + (b.x - a.x) * tm + ox * eps, y: a.y + (b.y - a.y) * tm + oy * eps };
+          const m0 = { x: a.x + (b.x - a.x) * tm, y: a.y + (b.y - a.y) * tm };
+          // inside another piece, or the same edge of an earlier piece (two pieces share a face: drawn once)
+          const hidden = near.some(B => m.x >= B.x0 && m.x <= B.x1 && m.y >= B.y0 && m.y <= B.y1 && this._pip(m, B.p))
+            || near.some(B => S.indexOf(B) < ia && B.p.some((q, j) => { const r = B.p[(j + 1) % B.p.length], lq = Math.hypot(r.x - q.x, r.y - q.y);
+              if (lq < 1e-9) return false;
+              const oxB = (r.y - q.y) / lq * B.sgn, oyB = -(r.x - q.x) / lq * B.sgn;
+              return ox * oxB + oy * oyB > 0.999 && this._distSeg(m0, q, r).d < 1e-6; }));
+          if (!hidden) { if (run && Math.abs(run[1] - ts[i]) < 1e-9) run[1] = ts[i + 1]; else { if (run) out.push(run); run = [ts[i], ts[i + 1], a, b]; } }
+        }
+        if (run) out.push(run);
+      }
+    });
+    return out.map(([t0, t1, a, b]) => [a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0, a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1]);
+  },
+
+  // Everything drawn for the walls, cached until a wall changes: fill pieces, outline, door and window symbols.
+  geometry() {
+    const f = this._f(); if (!f) return null;
+    const key = f + '|' + JSON.stringify(this.walls()) + JSON.stringify(this.nodes());
+    if (this._geomKey === key) return this._geom;
+    const { polys, joins } = this._shapes(f);
+    const outline = this.outlineOf(polys.map(p => p.pts).concat(joins));
+    const doors = [], windows = [], gaps = [];
+    for (const w of this.walls()) {
+      const g = this._geo(w); if (!g) continue;
+      const h = w.t / 2 / f;
+      for (const op of (w.openings || [])) {
+        const sp = this._span(w, op, f, g), P = (s, o) => ({ x: g.a.x + g.ux * s + g.nx * o, y: g.a.y + g.uy * s + g.ny * o });
+        if (op.type === 'window') {
+          for (const o of [-h, 0, h]) windows.push([P(sp.s0, o), P(sp.s1, o)]);
+        } else if (op.type === 'door') {
+          const sd = op.side || 1, hs = op.hinge ? sp.s1 : sp.s0, os = op.hinge ? sp.s0 : sp.s1, W = sp.s1 - sp.s0;
+          const H = P(hs, sd * h), leafEnd = P(hs, sd * (h + W)), shut = P(os, sd * h);
+          const a1 = Math.atan2(leafEnd.y - H.y, leafEnd.x - H.x), a2 = Math.atan2(shut.y - H.y, shut.x - H.x);
+          let d = a2 - a1; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+          const arc = []; for (let i = 0; i <= 12; i++) { const t = a1 + d * i / 12; arc.push({ x: H.x + Math.cos(t) * W, y: H.y + Math.sin(t) * W }); }
+          doors.push({ leaf: [H, leafEnd], arc, w, op });
+        } else gaps.push({ w, op });
+      }
+    }
+    this._geomKey = key;
+    this._geom = { polys, joins, outline, doors, windows, gaps };
+    return this._geom;
+  },
+
   draw(ctx, zoom, opts) {
     const f = this._f();
     if (!f || !this.walls().length) return;
     const sel = (opts && opts.noSel) || typeof PlanMarkup === 'undefined' ? new Set() : PlanMarkup.selectedIds;
-    const { polys, joins } = this._shapes(f);
+    const G = this.geometry(), { polys, joins } = G;
     ctx.save();
     const pat = this._pattern(ctx);
     if (pat && pat.setTransform && typeof DOMMatrix !== 'undefined') pat.setTransform(new DOMMatrix([1 / zoom, 0, 0, 1 / zoom, 0, 0]));
@@ -555,6 +730,17 @@ const PlanWalls = {
     for (const p of polys) { ctx.moveTo(p.pts[0].x, p.pts[0].y); for (let i = 1; i < 4; i++) ctx.lineTo(p.pts[i].x, p.pts[i].y); ctx.closePath(); }
     for (const j of joins) { ctx.moveTo(j[0].x, j[0].y); for (let i = 1; i < j.length; i++) ctx.lineTo(j[i].x, j[i].y); ctx.closePath(); }
     ctx.fill('nonzero');
+    ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 1 / zoom; ctx.beginPath();
+    for (const s of G.outline) { ctx.moveTo(s[0], s[1]); ctx.lineTo(s[2], s[3]); }
+    ctx.stroke();
+    // doors (leaf + swing) and windows (the two faces and the glass)
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 1 / zoom; ctx.beginPath();
+    for (const d of G.doors) { ctx.moveTo(d.leaf[0].x, d.leaf[0].y); ctx.lineTo(d.leaf[1].x, d.leaf[1].y); }
+    for (const l of G.windows) { ctx.moveTo(l[0].x, l[0].y); ctx.lineTo(l[1].x, l[1].y); }
+    ctx.stroke();
+    ctx.setLineDash([4 / zoom, 3 / zoom]); ctx.beginPath();
+    for (const d of G.doors) { d.arc.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); }
+    ctx.stroke(); ctx.setLineDash([]);
     const picked = polys.filter(p => sel.has(p.w.id));
     if (picked.length) {
       ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2 / zoom;
@@ -565,6 +751,19 @@ const PlanWalls = {
       for (const id of ns) { const n = this.node(id); if (n) { ctx.beginPath(); ctx.rect(n.x - h, n.y - h, 2 * h, 2 * h); ctx.fill(); ctx.stroke(); } }
     }
     ctx.restore();
+  },
+
+  // The walls for the plan DXF (plan px; plan_dxf.py turns them into metres): hatched fill pieces, the outline, and
+  // the door / window symbols. null when there are none.
+  dxfData() {
+    if (!this.walls().length || !this._f()) return null;
+    const G = this.geometry(), P = (q) => [q.x, q.y];
+    return {
+      fills: G.polys.map(p => p.pts.map(P)).concat(G.joins.map(j => j.map(P))),
+      outline: G.outline,
+      doors: G.doors.map(d => ({ leaf: d.leaf.map(P), arc: d.arc.map(P), w: d.op.w })),
+      windows: G.windows.map(l => l.map(P)),
+    };
   },
 
   // ─────────────────────────── properties ───────────────────────────
@@ -592,8 +791,22 @@ const PlanWalls = {
       <div class="plan-field"><label>Wall type ${this._kindSel(same('kind') ? w0.kind : '', 'kind')}</label></div>
       ${one ? `<div class="plan-props-sec">Rooms on this wall</div>
         ${rooms.length ? `<div style="display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:13px">${rooms.map(r => `<span>${escHtml(r.name || 'Room')}</span><span>${f ? (PlanEngine._polyArea(r.points) * f * f).toFixed(1) + ' m²' : ''}</span>`).join('')}</div>` : '<div style="font-size:13px;color:var(--text-muted)">None yet: a room appears when walls close round it.</div>'}` : ''}
+      ${one ? this._openingsHtml(one) : ''}
       <p style="font-size:12px;color:var(--text-muted);margin:8px 0">Drag the wall to slide it; the rooms on it follow. Drag a corner (white square) to move it. Shift-click a wall to add a corner, Alt-click or double-click a corner to remove it.</p>
       <button class="plan-props-delete" data-role="delete">Delete</button>`;
+  },
+
+  _openingsHtml(w) {
+    const ops = w.openings || [];
+    const typeSel = (op) => `<select data-pw="op-type" data-op="${escHtml(op.id)}" aria-label="Type">${Object.entries(this.OPENING).map(([k, v]) => `<option value="${k}"${k === op.type ? ' selected' : ''}>${v.name}</option>`).join('')}</select>`;
+    const rows = ops.map(op => `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 0;border-top:1px solid var(--border-color,#ddd)${op.id === this._selOp ? ';background:rgba(37,99,235,0.08)' : ''}">
+        ${typeSel(op)}
+        <label style="display:flex;align-items:center;gap:4px"><input type="number" min="300" max="6000" step="50" data-pw="op-w" data-op="${escHtml(op.id)}" value="${Math.round(op.w * 1000)}" aria-label="Width in mm" style="width:72px"> mm</label>
+        ${op.type === 'door' ? `<button type="button" class="plan-btn" data-pw="op-hinge" data-op="${escHtml(op.id)}" title="Hinge at the other jamb">Flip hinge</button><button type="button" class="plan-btn" data-pw="op-side" data-op="${escHtml(op.id)}" title="Open to the other side">Flip side</button>` : ''}
+        <button type="button" class="plan-btn" data-pw="op-del" data-op="${escHtml(op.id)}" aria-label="Remove this ${escHtml((this.OPENING[op.type] || {}).name || 'opening').toLowerCase()}">✕</button></div>`).join('');
+    return `<div class="plan-props-sec">Doors and windows</div>${rows || '<div style="font-size:13px;color:var(--text-muted)">None on this wall.</div>'}
+      <div style="display:flex;gap:6px;margin-top:6px"><button type="button" class="plan-btn" data-pw="op-add" data-v="door">+ Door</button><button type="button" class="plan-btn" data-pw="op-add" data-v="window">+ Window</button><button type="button" class="plan-btn" data-pw="op-add" data-v="opening">+ Opening</button></div>
+      <p style="font-size:12px;color:var(--text-muted);margin:4px 0 0">Drag a door or window along its wall to move it.</p>`;
   },
 
   // The Wall tool's options (the panel while the tool is armed).
@@ -608,6 +821,8 @@ const PlanWalls = {
       <div class="plan-field"><label>Finish each side (mm)
         <input type="number" min="0" max="100" step="1" data-pw="sfin" value="${Math.round(s.fin * 1000)}" style="width:100%"></label></div>
       <p style="font-size:12px;color:var(--text-muted);margin:4px 0 10px">Click from corner to corner; clicks snap to wall corners and onto walls (a T). Click the first corner again to close the loop: a room appears inside it. Enter finishes, Backspace takes back the last wall, Esc leaves the tool. Rooms are measured to the wall faces, less the finish.</p>
+      <div class="plan-props-sec">Doors and windows</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 10px"><button type="button" class="plan-btn" data-pw="op-tool" data-v="door"${f ? '' : ' disabled'}>Place doors</button><button type="button" class="plan-btn" data-pw="op-tool" data-v="window"${f ? '' : ' disabled'}>Place windows</button></div>
       <div class="plan-props-sec">Existing rooms</div>
       <p style="font-size:12px;color:var(--text-muted);margin:4px 0">Room edges facing each other within 400 mm become one shared wall; outside edges get a ${Math.round(s.tExt * 1000)} mm wall.</p>
       <button type="button" class="plan-btn" data-pw="convert" style="font-weight:600"${n && f ? '' : ' disabled'}>Make walls from ${n} room${n === 1 ? '' : 's'}</button>`;
@@ -634,6 +849,22 @@ const PlanWalls = {
     if (k === 'stmm' && isChange) { const v = mm(t.value, 50, 1000); if (v) s.t = v; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); return true; }
     if (k === 'skind' && isChange) { s.kind = t.value; if (s.kind === 'internal' && s.t > 0.2) s.t = 0.11; if (s.kind === 'external' && s.t < 0.2) s.t = 0.23; if (s.kind === 'partition' && s.t > 0.12) s.t = 0.1; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); return true; }
     if (k === 'sfin' && isChange) { const v = mm(t.value, 0, 100); s.fin = v || 0; PlanMarkup.markDirty(); return true; }
+    if (k === 'op-tool' && isClick) { PlanTools.set('wallopening', { type: t.dataset.v }); return true; }
+    if (k.startsWith('op-')) {
+      const w = sel[0]; if (!w) return true;
+      const op = (w.openings || []).find(o => o.id === t.dataset.op);
+      if (k === 'op-add' && isClick) {
+        if (!this.addOpening(w, t.dataset.v, this._lenM(w) / 2)) { UI.toast('The wall is too short for it.', 'warn', 3000); return true; }
+      } else if (!op) return true;
+      else if (k === 'op-type' && isChange) { op.type = t.value; }
+      else if (k === 'op-w' && isChange) { const v = mm(t.value, 300, 6000); if (!v) return true; if (v > this._lenM(w) - 0.02) { UI.toast('Wider than the wall.', 'warn', 3000); PlanMarkup.refreshProps(); return true; } op.w = v; }
+      else if (k === 'op-hinge' && isClick) op.hinge = op.hinge ? 0 : 1;
+      else if (k === 'op-side' && isClick) op.side = (op.side || 1) > 0 ? -1 : 1;
+      else if (k === 'op-del' && isClick) w.openings = w.openings.filter(o => o !== op);
+      else return true;
+      PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true });
+      return true;
+    }
     if (!sel.length) return true;
     let set = null;
     if (k === 't' && isClick) set = (w) => { w.t = +t.dataset.v / 1000; };
@@ -701,6 +932,22 @@ const PlanWalls = {
     d.moved = true; d.offM = f ? k * f : null;
     this.rebuild({ quiet: true }); PlanEngine.requestDraw({ fg: true });
   },
+  // A press on a door / window: its wall is picked and the opening drags along the wall.
+  pressOpening(pt, zoom) {
+    const h = this.openingAt(pt, zoom); if (!h) return null;
+    this._selOp = h.op.id;
+    if (!PlanMarkup.selectedIds.has(h.wall.id) || PlanMarkup.selectedIds.size > 1) PlanMarkup.selectOnly(h.wall.id); else PlanMarkup.refreshProps();
+    return { kind: 'opmove', wall: h.wall, op: h.op, start: { x: pt.x, y: pt.y }, moved: false };
+  },
+  dragOpening(d, pt) {
+    const g = this._geo(d.wall), f = this._f(); if (!g || !f) return;
+    if (!d.moved && Math.hypot(pt.x - d.start.x, pt.y - d.start.y) < 3 / PlanEngine.view.zoom) return;
+    let s = (pt.x - g.a.x) * g.ux + (pt.y - g.a.y) * g.uy;
+    if (AppState.planMarkup.settings.snapGrid) { const st = 0.05 / f; s = Math.round(s / st) * st; }
+    d.op.at = s * f; d.op.at = this._span(d.wall, d.op, f, g).c * f; d.moved = true;
+    PlanEngine.requestDraw({ fg: true });
+  },
+
   // Shift-click on a wall: a corner there (the wall splits in two)
   shiftClick(pt, zoom) {
     const h = this.wallAt(pt, 4 / zoom); if (!h) return false;
@@ -796,6 +1043,40 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
       }
     }
     if (h) PlanTools._drawSnapRing(ctx, h.x, h.y, h.snapped, zoom);
+  },
+});
+
+// ─────────────────────────── place doors / windows ───────────────────────────
+if (typeof PlanTools !== 'undefined') PlanTools.register({
+  id: 'wallopening', cursor: 'crosshair', _hover: null,
+  onActivate(opts) { this._type = (opts && opts.type) || 'door'; this._hover = null; if (typeof PlanMarkup !== 'undefined') PlanMarkup.refreshProps(); },
+  cancel() { this._hover = null; },
+  _at(pt) {
+    const z = PlanEngine.view.zoom, h = PlanWalls.wallAt(pt, 8 / z); if (!h) return null;
+    const g = PlanWalls._geo(h.wall), f = PlanEngine.factor(); if (!g || !f) return null;
+    let s = h.t * g.len;
+    if (AppState.planMarkup.settings.snapGrid) { const st = 0.05 / f; s = Math.round(s / st) * st; }
+    return { wall: h.wall, atM: s * f };
+  },
+  onMove(pt) { this._hover = this._at(pt); PlanEngine.requestDraw({ fg: true }); },
+  onDown(pt) {
+    if (!PlanEngine.factor()) { UI.toast('Calibrate the plan first.', 'warn', 4000); return; }
+    const h = this._at(pt);
+    if (!h) { UI.toast('Click on a wall.', 'info', 2500); return; }
+    const op = PlanWalls.addOpening(h.wall, this._type, h.atM);
+    if (!op) { UI.toast('That wall is too short for it.', 'warn', 3000); return; }
+    PlanWalls._selOp = op.id;
+    PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanEngine.requestDraw({ fg: true });
+  },
+  onKey(e) { if (e.key === 'Escape') { PlanTools.set('select'); return true; } return false; },
+  drawOverlay(ctx, zoom) {
+    const h = this._hover, f = PlanEngine.factor(); if (!h || !f) return;
+    const g = PlanWalls._geo(h.wall), op = { at: h.atM, w: (PlanWalls.OPENING[this._type] || PlanWalls.OPENING.door).w };
+    const sp = PlanWalls._span(h.wall, op, f, g), t = h.wall.t / 2 / f + 3 / zoom;
+    const P = (s, o) => [g.a.x + g.ux * s + g.nx * o, g.a.y + g.uy * s + g.ny * o];
+    ctx.save(); ctx.fillStyle = 'rgba(37,99,235,0.35)'; ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.5 / zoom;
+    ctx.beginPath(); [P(sp.s0, t), P(sp.s1, t), P(sp.s1, -t), P(sp.s0, -t)].forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
   },
 });
 

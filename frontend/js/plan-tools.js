@@ -237,6 +237,8 @@ PlanTools.register({
     }
     // 1a) a corner of a selected wall: drag it (every wall meeting there follows, and the rooms on them)
     if (typeof PlanWalls !== 'undefined') { const wn = PlanWalls.pressNode(pt, z); if (wn) { this._drag = wn; return; } }
+    // 1a2) a door / window in a wall (no device on it): picks the wall, a drag slides the opening along it
+    if (typeof PlanWalls !== 'undefined' && !e.shiftKey && !e.altKey && !PlanEngine.findElementAt(pt, 0)) { const od = PlanWalls.pressOpening(pt, z); if (od) { this._drag = od; return; } }
     // 1b) corner / edge midpoint of a selected room: drag to reshape, drag a
     // midpoint to add a corner there. (A room on walls follows its walls instead.)
     for (const rm of (pm.rooms || [])) {
@@ -373,6 +375,7 @@ PlanTools.register({
     if (this._drag.kind === 'mastpick') return;
     if (this._drag.kind === 'wallnode') { PlanWalls.dragNode(this._drag, pt); return; }
     if (this._drag.kind === 'wallmove') { PlanWalls.dragMove(this._drag, pt); return; }
+    if (this._drag.kind === 'opmove') { PlanWalls.dragOpening(this._drag, pt); return; }
     if (this._drag.kind === 'north') { PlanSolar.dragNorth(pt); return; }
     if (this._drag.kind === 'objmove') {                                                 // the object by the pointer's step; the 3D view follows live
       const dx = pt.x - this._drag.last.x, dy = pt.y - this._drag.last.y; if (!dx && !dy) return;

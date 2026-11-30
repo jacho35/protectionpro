@@ -145,4 +145,51 @@ ok('rooms detected one after another share walls (no doubled wall); an edited ou
   assert(W.walls().some(w => w.t === 0.28), 'the 280 mm wall is still there');
 });
 
+ok('outline of an L of two overlapping bands is the L’s perimeter (inner joins hidden)', () => {
+  const R = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+  const segs = W.outlineOf([R(0, 0, 10, 2), R(8, 0, 10, 10)]);
+  const len = segs.reduce((t, q) => t + Math.hypot(q[2] - q[0], q[3] - q[1]), 0);
+  near(len, 40, 1e-6, 'perimeter');
+});
+ok('a door cuts the band; splitting and joining the wall keeps it in the same place, hinge and side', () => {
+  W.addSegment({ x: 0, y: 0 }, { x: 600, y: 0 }, { t: 0.11 }, 1);
+  const w = W.walls()[0];
+  const op = W.addOpening(w, 'door', 4.5, 0.9);
+  op.hinge = 1; op.side = -1;
+  assert.strictEqual(W._shapes(0.01).polys.length, 2, 'two band pieces either side of the door');
+  W.splitWall(w, { x: 200, y: 0 });                         // the door is now on the second piece (2–6 m)
+  const w2 = W.walls().find(x => (x.openings || []).length);
+  assert(w2 && w2 !== w); near(w2.openings[0].at, 2.5, 1e-9, 'at on the new wall');
+  assert.strictEqual(w2.openings[0].hinge, 1); assert.strictEqual(w2.openings[0].side, -1);
+  assert(W.removeNode(W.nodeAt({ x: 200, y: 0 }, 1)));       // join them again
+  const back = W.walls().find(x => (x.openings || []).length);
+  near(back.openings[0].at, 4.5, 1e-9, 'back at 4.5 m'); assert.strictEqual(back.openings[0].hinge, 1); assert.strictEqual(back.openings[0].side, -1);
+  const G = W.geometry(); assert.strictEqual(G.doors.length, 1); near(Math.hypot(G.doors[0].leaf[1].x - G.doors[0].leaf[0].x, G.doors[0].leaf[1].y - G.doors[0].leaf[0].y), 90, 1e-9, 'leaf = width');
+});
+ok('Detect room’s door gaps become one door in the wall (the gap on each face is the same door)', () => {
+  house();
+  const n = W.addDoorsFromGaps([{ a: { x: 494.5, y: 600 }, b: { x: 494.5, y: 700 } }, { a: { x: 505.5, y: 600 }, b: { x: 505.5, y: 700 } }]);
+  assert.strictEqual(n, 1);
+  const w = W.walls().find(x => (x.openings || []).length);
+  near(w.openings[0].w, 1, 1e-9); assert(Math.abs(W.node(w.a).x - 500) < 1e-6);
+});
+ok('re-made walls (rooms detected beside them) keep their doors', () => {
+  const R = (id, x0, y0, x1, y1) => ({ id, name: id, points: [{ x: x0 * 100, y: y0 * 100 }, { x: x1 * 100, y: y0 * 100 }, { x: x1 * 100, y: y1 * 100 }, { x: x0 * 100, y: y1 * 100 }] });
+  const L = R('Lounge', 0.115, 0.115, 4.945, 7.885); pm().rooms.push(L);
+  W.regenerate([L], { tExt: 0.23, fin: 0 });
+  const left = W.walls().find(w => Math.abs(W.node(w.a).x) < 1e-6 && Math.abs(W.node(w.b).x) < 1e-6);
+  W.addOpening(left, 'window', 3, 1.2);
+  const K = R('Kitchen', 5.055, 0.115, 11.885, 4.445); pm().rooms.push(K);
+  W.regenerate([K], { tExt: 0.23, fin: 0 });
+  const ops = W.walls().flatMap(w => (w.openings || []).map(o => ({ w, o })));
+  assert.strictEqual(ops.length, 1); assert.strictEqual(ops[0].o.type, 'window');
+  assert(Math.abs(W.node(ops[0].w.a).x) < 1e-6);
+});
+
+ok('the house outline is the outside perimeter plus every room’s, nothing inside the walls', () => {
+  house();
+  const len = W.geometry().outline.reduce((t, q) => t + Math.hypot(q[2] - q[0], q[3] - q[1]), 0) / 100;
+  near(len, 2 * (12.23 + 8.23) + 2 * (4.83 + 7.77) + 2 * (6.83 + 4.33) + 2 * (3.39 + 3.33) + 2 * (3.33 + 3.33), 1e-6, 'outline m');
+});
+
 console.log(`${n} passed`);

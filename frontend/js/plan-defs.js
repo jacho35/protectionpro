@@ -77,6 +77,7 @@ const PLAN_DXF_LAYERS = {
   fixed: {
     trench: ['EL_TRENCH', ['MV', 'LV', 'SL', 'FIBRE']], crossing: ['EL_DUCTS', ['MV', 'LV', 'SL', 'FIBRE', 'DUCTS']],   // DUCTS: a sheet of the road crossing ducts alone
     room: ['EL_ROOMS', 'all'], measurement: ['EL_DIM', 'all'], text: ['EL_TEXT', 'all'],
+    wall: ['EL_WALLS', 'all'], opening: ['EL_DOORS', 'all'],   // walls (plan-walls.js): hatch + outline; doors and windows in them
     cctv: ['EL_CCTV_COVERAGE', ['ELV']],   // the CCTV tab's DORI zone outlines (CctvWS.dxfZones); written only when a camera is on the plan
     wifi: ['EL_WIFI_COVERAGE', ['ELV']],   // the WiFi tab's predicted-signal contour lines (WifiWS.dxfZones); written only when an access point is on the plan
   },

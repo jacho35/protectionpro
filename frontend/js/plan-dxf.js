@@ -119,6 +119,7 @@ const PlanDXF = {
     for (const list of [pm.routes, pm.trenches, pm.rooms, pm.measurements]) for (const r of list || []) for (const p of r.points || []) add(p);
     for (const c of pm.crossings || []) { add(c.p1); add(c.p2); }
     for (const t of pm.texts || []) add(t);
+    for (const n of pm.wallNodes || []) add(n);
     return isFinite(x0) ? [x0, y0, x1, y1] : null;
   },
   // Does the plan fit the paper's viewport at 1 : scale? And the smallest listed scale that fits.
@@ -471,6 +472,8 @@ const PlanDXF = {
     if (!wifiZones.length) delete layerSheets[FX.wifi];
     const cctvZones = typeof CctvWS !== 'undefined' ? CctvWS.dxfZones() : [];      // the CCTV tab's DORI zone outlines, in plan px
     if (!cctvZones.length) delete layerSheets[FX.cctv];
+    const walls = typeof PlanWalls !== 'undefined' ? PlanWalls.dxfData() : null;    // walls: hatched pieces, outline, doors / windows (plan px)
+    if (!walls) { delete layerSheets[FX.wall]; delete layerSheets[FX.opening]; }
     const af = (typeof AppState.planActiveFloor === 'function') && AppState.planActiveFloor();
     const sheets = this._sheets(pm);
     const legend = this._legend(pm, { elements, legRoutes, trenches, crossings, typical, FX, opt });
@@ -479,11 +482,11 @@ const PlanDXF = {
       factor, floorName: (af && af.name) || '', domain: pm.settings.domain || '',
       fileName: ((AppState.projectName || 'plan').replace(/[^\w-]+/g, '_')) + (af && af.name ? '_' + af.name.replace(/[^\w-]+/g, '_') : ''),
       layers: Object.entries(layers).map(([name, color]) => ({ name, color, linetype: ltypes[name] || null })),
-      extraLayers: { [FX.trench]: '#787878', [FX.crossing]: this._hex((PLAN_DEFS.crossings || {}).color) || '#f97316', [FX.room]: roomStroke, [FX.text]: '#111827', [FX.measurement]: dimCol, ...(wifiZones.length ? { [FX.wifi]: '#0e7490' } : {}), ...(cctvZones.length ? { [FX.cctv]: '#7c3aed' } : {}) },
+      extraLayers: { [FX.trench]: '#787878', [FX.crossing]: this._hex((PLAN_DEFS.crossings || {}).color) || '#f97316', [FX.room]: roomStroke, [FX.text]: '#111827', [FX.measurement]: dimCol, ...(wifiZones.length ? { [FX.wifi]: '#0e7490' } : {}), ...(cctvZones.length ? { [FX.cctv]: '#7c3aed' } : {}), ...(walls ? { [FX.wall]: '#334155', [FX.opening]: '#334155' } : {}) },
       fixedLayers: FX, layerSheets, sheets, legend, titleBlock, crossingLabels, labels: { style: opt.labels || 'circle' },
       layout: { paper: opt.paper || 'A1', margin: this.MARGIN_MM, scale: opt.scale, extents: this._extents(pm, factor) },
       textH: H, ltscale: opt.scale / 100, scale: opt.scale,
-      blocks, elements, routes, trenches, rooms, measurements, crossings, texts, backgrounds, wifiZones, cctvZones,
+      blocks, elements, routes, trenches, rooms, measurements, crossings, texts, backgrounds, wifiZones, cctvZones, ...(walls ? { walls } : {}),
     };
 
     // UX-10: disable the trigger + show a busy overlay for the backend round-trip.

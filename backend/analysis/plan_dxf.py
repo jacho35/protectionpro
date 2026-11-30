@@ -62,7 +62,9 @@ CROSSING_LABEL_BLOCK = "EL_DUCTCOUNT_"      # a leader + circle + COUNT attribut
 ATTR_TAGS = ["REF", "TYPE", "DBFED", "CIRCUIT", "PHASE", "LOAD_VA", "CABLE"]
 
 # Layers of the plan items that are not symbols or routes (frontend PLAN_DXF_LAYERS.fixed sends the same names as `fixedLayers`).
-FIXED_LAYERS = {"trench": "EL_TRENCH", "crossing": "EL_DUCTS", "room": "EL_ROOMS", "measurement": "EL_DIM", "text": "EL_TEXT", "wifi": "EL_WIFI_COVERAGE", "cctv": "EL_CCTV_COVERAGE"}
+FIXED_LAYERS = {"trench": "EL_TRENCH", "crossing": "EL_DUCTS", "room": "EL_ROOMS", "measurement": "EL_DIM", "text": "EL_TEXT", "wifi": "EL_WIFI_COVERAGE", "cctv": "EL_CCTV_COVERAGE",
+                "wall": "EL_WALLS", "opening": "EL_DOORS"}
+WALL_HATCH = ("ANSI31", 0.015)   # pattern and scale in metres: lines about 48 mm apart, like the plan's hatch
 # What the importer reads by layer when an entity carries no KIND: the current name and the one used before.
 _IMPORT_LAYERS = {k: {v, old} for (k, v), old in zip(FIXED_LAYERS.items(), ("PP_TRENCH", "PP_TRENCH", "PP_ROOMS", "PP_DIM", "PP_TEXT"))}
 
@@ -623,6 +625,34 @@ def build_dxf(payload: Dict[str, Any], load_image=None, notes: List[str] | None 
             lab = msp.add_text(rm["label"], dxfattribs={"height": H, "layer": L_ROOMS, "style": TEXT_STYLE})
             lab.set_placement((cx, cy), align=TextEntityAlignment.MIDDLE_CENTER)
             _set_meta(lab, {"KIND": "roomlabel"})
+    # Walls (plan-walls.js): the fill pieces hatched, the outline of all of them as lines, doors (leaf + swing) and windows.
+    walls = payload.get("walls") or {}
+    if walls:
+        L_WALLS, L_OPEN = fixed["wall"], fixed["opening"]
+        _ensure_layer(doc, L_WALLS, extras.get(L_WALLS) or "#334155")
+        _ensure_layer(doc, L_OPEN, extras.get(L_OPEN) or "#334155")
+        for poly in walls.get("fills", []):
+            pts = [(X(p[0]), Y(p[1])) for p in poly]
+            if len(pts) < 3:
+                continue
+            h = msp.add_hatch(dxfattribs={"layer": L_WALLS})
+            h.set_pattern_fill(WALL_HATCH[0], scale=WALL_HATCH[1])
+            h.paths.add_polyline_path(pts, is_closed=True)
+        for s in walls.get("outline", []):
+            ent = msp.add_line((X(s[0]), Y(s[1])), (X(s[2]), Y(s[3])), dxfattribs={"layer": L_WALLS})
+            _set_meta(ent, {"KIND": "wall"})
+        for d in walls.get("doors", []):
+            leaf = [(X(p[0]), Y(p[1])) for p in d.get("leaf", [])]
+            if len(leaf) == 2:
+                ent = msp.add_line(leaf[0], leaf[1], dxfattribs={"layer": L_OPEN})
+                _set_meta(ent, {"KIND": "door", "WIDTH": d.get("w")})
+            arc = [(X(p[0]), Y(p[1])) for p in d.get("arc", [])]
+            if len(arc) >= 2:
+                msp.add_lwpolyline(arc, dxfattribs={"layer": L_OPEN})
+        for ln in walls.get("windows", []):
+            if len(ln) == 2:
+                ent = msp.add_line((X(ln[0][0]), Y(ln[0][1])), (X(ln[1][0]), Y(ln[1][1])), dxfattribs={"layer": L_OPEN})
+                _set_meta(ent, {"KIND": "window"})
     for m in payload.get("measurements", []):
         pts = [(X(p[0]), Y(p[1])) for p in m.get("pts", [])]
         if len(pts) >= 2:

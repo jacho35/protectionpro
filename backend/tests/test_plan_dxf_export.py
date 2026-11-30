@@ -264,3 +264,25 @@ def test_cctv_dori_zones_are_polylines_with_a_level_label_on_their_own_layer():
     # a plan without CCTV has neither the layer's entities nor a changed output
     plain = _read(build_dxf(_payload()))
     assert not [e for e in plain.modelspace() if e.dxf.layer == "EL_CCTV_COVERAGE"]
+
+
+def test_walls_hatched_with_outline_doors_and_windows():
+    """Walls (plan-walls.js dxfData): hatched fill pieces and outline lines on EL_WALLS, doors and windows on EL_DOORS."""
+    walls = {"fills": [[[0, 0], [100, 0], [100, 4], [0, 4]], [[120, 0], [200, 0], [200, 4], [120, 4]]],
+             "outline": [[0, 0, 100, 0], [120, 0, 200, 0], [0, 4, 100, 4], [120, 4, 200, 4], [100, 0, 100, 4], [120, 0, 120, 4]],
+             "doors": [{"leaf": [[100, 4], [100, 24]], "arc": [[100, 24], [110, 21], [117, 14], [120, 4]], "w": 1.0}],
+             "windows": []}
+    doc = _read(build_dxf(_payload(walls=walls, fixedLayers={"wall": "EL_WALLS", "opening": "EL_DOORS"})))
+    msp = doc.modelspace()
+    hatches = list(msp.query("HATCH[layer=='EL_WALLS']"))
+    assert len(hatches) == 2 and hatches[0].dxf.pattern_name == "ANSI31"
+    assert len(msp.query("LINE[layer=='EL_WALLS']")) == 6
+    (leaf,) = msp.query("LINE[layer=='EL_DOORS']")
+    assert leaf.dxf.start.y == pytest.approx(-4 * 0.05) and leaf.dxf.end.y == pytest.approx(-24 * 0.05)   # y flipped, metres
+    assert len(msp.query("LWPOLYLINE[layer=='EL_DOORS']")) == 1
+    assert "EL_WALLS" in doc.layers and "EL_DOORS" in doc.layers
+
+
+def test_no_walls_no_wall_layers():
+    doc = _read(build_dxf(_payload()))
+    assert "EL_WALLS" not in doc.layers

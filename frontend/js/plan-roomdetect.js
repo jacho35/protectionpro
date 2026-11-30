@@ -41,7 +41,7 @@ const PlanRoomDetect = {
       const pts = ring.map(i => g.verts[i]);
       if (area > 1e-9 && this._pip(click, pts)) {
         if (area > o.maxArea) return { ok: false, reason: 'too-large', area };
-        return { ok: true, points: this._dropCollinear(pts, o.tol), area, bridged: g.bridged };
+        return { ok: true, points: this._dropCollinear(pts, o.tol), area, bridged: g.bridged, doors: this._doorsOn(g.bridges, pts, Math.max(o.tol * 3, o.snap || 0)) };
       }
       // The nearest edge belongs to something around or inside the click's
       // face but not bounding it (an island, or the outside of the plan):
@@ -78,7 +78,7 @@ const PlanRoomDetect = {
       if (eset.has(k)) continue;
       eset.add(k); edges.push([a, b]);
     }
-    const g = { verts, edges, alive: edges.map(() => true), adj: null, bridged: bridges.length };
+    const g = { verts, edges, alive: edges.map(() => true), adj: null, bridged: bridges.length, bridges };
     this._pruneDeadEnds(g);
     this._buildAdj(g);
     return g;
@@ -173,6 +173,20 @@ const PlanRoomDetect = {
   // nearest point on another segment, within `gap`. Door openings are wall
   // end to wall end; a wall stopping short of a perpendicular wall is the
   // second case.
+  // The door gaps a region's outline runs across: bridges with both ends on its boundary. [[x1,y1,x2,y2]]
+  _doorsOn(bridges, pts, tol) {
+    if (!bridges || !bridges.length) return [];
+    const onRing = (x, y) => {
+      for (let i = 0, n = pts.length; i < n; i++) {
+        const a = pts[i], b = pts[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+        const t = L2 > 0 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)) : 0;
+        if (Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y) <= tol) return true;
+      }
+      return false;
+    };
+    return bridges.filter(b => onRing(b[0], b[1]) && onRing(b[2], b[3])).map(b => b.slice(0, 4));
+  },
+
   _bridgeGaps(S, gap, tol) {
     if (!(gap > 0)) return [];
     const q = (x, y) => Math.round(x / tol) + ',' + Math.round(y / tol);
@@ -588,7 +602,7 @@ Object.assign(PlanRoomDetect, {
         const area = this._signedArea(pts);
         if (!(area > 1e-9) || area < o.minArea || area > o.maxArea) continue;
         if (o.minWidth > 0 && 4 * area / this._perimeter(pts) < o.minWidth) continue;
-        out.push({ points: pts, area, seed: this._interior(pts), bridged: g.bridged });
+        out.push({ points: pts, area, seed: this._interior(pts), bridged: g.bridged, doors: this._doorsOn(g.bridges, pts, Math.max(o.tol * 3, o.snap || 0)) });
       }
     });
     return this._leaves(out).sort((a, b) => a.seed[1] - b.seed[1] || a.seed[0] - b.seed[0]);
@@ -942,6 +956,7 @@ Object.assign(PlanRoomDetect, {
     return {
       ok: true, source: 'dxf', bridged: best.r.bridged, layers: best.lt.names, layerMatched: best.lt.matched,
       points: best.r.points.map(([x, y]) => PlanDxfImport.worldOf(desc, x, y)),
+      doors: (best.r.doors || []).map(b => ({ a: PlanDxfImport.worldOf(desc, b[0], b[1]), b: PlanDxfImport.worldOf(desc, b[2], b[3]) })),   // door gaps it closed: doors in the walls
     };
   },
 
@@ -1065,6 +1080,7 @@ Object.assign(PlanRoomDetect, {
         items.push({
           points: c.points.map(([x, y]) => PlanDxfImport.worldOf(d, x, y)),
           seed: (([x, y]) => PlanDxfImport.worldOf(d, x, y))(c.seed),
+          doors: (c.doors || []).map(b => ({ a: PlanDxfImport.worldOf(d, b[0], b[1]), b: PlanDxfImport.worldOf(d, b[2], b[3]) })),
           label,
         });
       }
@@ -1170,7 +1186,7 @@ Object.assign(PlanRoomDetect, {
       const ins = this._inset(it.points, target);
       if (!ins) bad++;
       const pts = ins || it.points;
-      this.staged.items.push({ id: 's' + (this._sid = (this._sid || 0) + 1), raw: it.points, points: pts, seed: ins ? this._seedOf(pts) : it.seed, source: it.source, label: it.label || '' });
+      this.staged.items.push({ id: 's' + (this._sid = (this._sid || 0) + 1), raw: it.points, points: pts, seed: ins ? this._seedOf(pts) : it.seed, source: it.source, label: it.label || '', doors: it.doors || [] });
     }
     if (bad) UI.toast(`${bad} ${bad === 1 ? 'region is' : 'regions are'} too narrow for a ${this.opts(target).insetM} m inset and ${bad === 1 ? 'keeps' : 'keep'} the wall line.`, 'warn', 5000);
     this._changed();
@@ -1298,7 +1314,7 @@ Object.assign(PlanRoomDetect, {
     this.leak = null;
     if (m === 'add') {
       if (this.staged.items.some(it => this._inside(it, pt))) { UI.toast(`That ${lim.noun} is already in the set.`, 'info', 3000); return; }
-      this.stage(target, [{ points: res.points, seed: this._seedOf(res.points), source: res.source, label: this._labelAt(pt, target) }], false);
+      this.stage(target, [{ points: res.points, seed: this._seedOf(res.points), source: res.source, label: this._labelAt(pt, target), doors: res.doors }], false);
       return;
     }
     // create now; a staged candidate for the same region is replaced by it
@@ -1373,6 +1389,7 @@ Object.assign(PlanRoomDetect, {
       // the strips between the rooms become walls: one shared wall where two rooms face each other, outside walls elsewhere
       PlanWalls.rebuild({ quiet: true });
       PlanWalls.regenerate(made, { fin: Math.max(0, this.opts('room').insetM || 0) });
+      PlanWalls.addDoorsFromGaps(items.flatMap(it => it.doors || []));   // the door openings it closed become doors in the walls
     }
     PlanMarkup.setSelection(ids);
     PlanMarkup.snapshot(); PlanMarkup.markDirty();
