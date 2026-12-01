@@ -245,27 +245,191 @@ const PlanWallDetect = {
    * wall whose face it lies on (`t`, null where none: the caller's outside thickness).
    * walls [{a, b, t}] m → [{ outer: [{x, y}], t: [per edge], gaps: [{a, b, w}] on it, area }] largest first. Pure.
    */
+  //
+  // Done on a grid, not by joining the wall bands exactly: a real drawing's detected walls overlap, double up and miss
+  // each other by a millimetre, and an exact outline of those breaks open (the building then never closes). The bands
+  // are laid on a grid (5 cm, coarser on a big site), the outside flooded in from the edge, everything it does not
+  // reach is building; an opening (erode, then grow back by OPEN m) cuts off lone walls sticking out (site walls,
+  // boundary lines); the edge of each piece is traced, straightened (Douglas–Peucker) and every straight run put back
+  // on the wall face it lies along, so the outline is exact where there is a wall and has no jog shorter than MINEDGE.
   envelopesOf(walls, maxGap) {
-    if (typeof PlanSpace === 'undefined' || !walls.length) return [];
+    if (!walls.length) return [];
     const br = this.bridgeGaps(walls, maxGap == null ? 5.5 : maxGap);
-    const bands = br.walls.map(w => this._band(w)).filter(Boolean);
-    const fps = PlanSpace.footprintsOf(bands, 0);
-    return fps.map(fp => {
-      const outer = this._simplify(fp.outer, 0.005);
-      const t = outer.map((p, k) => {
-        const q = outer[(k + 1) % outer.length], m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, L = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-        let best = null;
-        for (const w of br.walls) {
-          const wl = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1;
-          if (Math.abs(((q.x - p.x) * (w.b.y - w.a.y) - (q.y - p.y) * (w.b.x - w.a.x)) / (L * wl)) > 0.035) continue;   // not along the edge
-          const d = this._dist(m, w.a, w.b);
-          if (Math.abs(d - w.t / 2) < 0.01 && (!best || w.t > best)) best = w.t;
-        }
-        return best;
-      });
+    const G = this._massGrid(br.walls);
+    if (!G) return [];
+    const res = [];
+    for (const ring of this._massRings(G)) {
+      const outer = this._snapRing(ring, br.walls, G.r);
+      if (!outer || outer.length < 3) continue;
+      const area = Math.abs(this._sa(outer));
+      if (area < 4) continue;                                              // a column, a stair block: not a building
+      const t = outer.map((p, k) => this._faceT(p, outer[(k + 1) % outer.length], br.walls));
       const gaps = br.gaps.filter(g => { const m = { x: (g.a.x + g.b.x) / 2, y: (g.a.y + g.b.y) / 2 }; return outer.some((p, k) => this._dist(m, p, outer[(k + 1) % outer.length]) < 0.45); });
-      return { outer, t, gaps, area: PlanSpace._area(outer) };
-    }).sort((x, y) => y.area - x.area);
+      res.push({ outer, t, gaps, area });
+    }
+    return res.sort((x, y) => y.area - x.area);
+  },
+  _sa(p) { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a.x * b.y - b.x * a.y; } return s / 2; },
+  // The thickest found wall whose face the edge p→q lies on (null: none).
+  _faceT(p, q, walls) {
+    const m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, L = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    let best = null;
+    for (const w of walls) {
+      const wl = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1;
+      if (Math.abs(((q.x - p.x) * (w.b.y - w.a.y) - (q.y - p.y) * (w.b.x - w.a.x)) / (L * wl)) > 0.035) continue;   // not along the edge
+      if (Math.abs(this._dist(m, w.a, w.b) - w.t / 2) < 0.01 && (!best || w.t > best)) best = w.t;
+    }
+    return best;
+  },
+  // The walls' bands on a grid: g 1 = wall; mass 1 = building (not reached from outside), opened.
+  _massGrid(walls) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const w of walls) for (const p of [w.a, w.b]) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+    if (!(x1 > x0 || y1 > y0)) return null;
+    const pad = 1.5;
+    x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+    const r = Math.max(0.05, Math.sqrt((x1 - x0) * (y1 - y0) / 6e6));   // ≤ ~6 M cells
+    const W = Math.ceil((x1 - x0) / r), H = Math.ceil((y1 - y0) / r), N = W * H;
+    const g = new Uint8Array(N), grow = r * 0.75;                       // a cell touched by a band is wall (no leak between cells)
+    for (const w of walls) {
+      const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 1e-9) continue;
+      const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, h = w.t / 2 + grow;
+      const ex = Math.abs(ux) * h + Math.abs(uy) * h + h, ey = ex;
+      const i0 = Math.max(0, Math.floor((Math.min(w.a.x, w.b.x) - ex - x0) / r)), i1 = Math.min(W - 1, Math.ceil((Math.max(w.a.x, w.b.x) + ex - x0) / r));
+      const j0 = Math.max(0, Math.floor((Math.min(w.a.y, w.b.y) - ey - y0) / r)), j1 = Math.min(H - 1, Math.ceil((Math.max(w.a.y, w.b.y) + ey - y0) / r));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const cx = x0 + (i + 0.5) * r - w.a.x, cy = y0 + (j + 0.5) * r - w.a.y, s = cx * ux + cy * uy;
+        if (Math.abs(-cx * uy + cy * ux) <= h && s >= -h && s <= L + h) g[j * W + i] = 1;
+      }
+    }
+    const mass = new Uint8Array(N).fill(1), st = [];
+    const push = (k) => { if (mass[k] && !g[k]) { mass[k] = 0; st.push(k); } };
+    for (let i = 0; i < W; i++) { push(i); push(N - W + i); }
+    for (let j = 0; j < H; j++) { push(j * W); push(j * W + W - 1); }
+    while (st.length) { const k = st.pop(), i = k % W; if (i > 0) push(k - 1); if (i < W - 1) push(k + 1); if (k >= W) push(k - W); if (k < N - W) push(k + W); }
+    // opening by a square of half-size OPEN: a wall alone (no inside behind it) goes, the building keeps its edge
+    const K = Math.max(1, Math.round(0.35 / r));
+    // separable, a running count over a window of 2K + 1: erode keeps a cell when the whole window is in, dilate when any is
+    const pass = (src, len, step, base, erode, dst) => {
+      let c = 0;
+      for (let i = 0; i <= Math.min(K, len - 1); i++) c += src[base + i * step];
+      for (let i = 0; i < len; i++) {
+        const lo = i - K, hi = i + K;
+        const full = Math.min(hi, len - 1) - Math.max(lo, 0) + 1 === 2 * K + 1;
+        dst[base + i * step] = erode ? (full && c === 2 * K + 1 ? 1 : 0) : (c > 0 ? 1 : 0);
+        if (hi + 1 < len) c += src[base + (hi + 1) * step];
+        if (lo >= 0) c -= src[base + lo * step];
+      }
+    };
+    const filt = (src, erode) => {
+      const a = new Uint8Array(N), b = new Uint8Array(N);
+      for (let j = 0; j < H; j++) pass(src, W, 1, j * W, erode, a);
+      for (let i = 0; i < W; i++) pass(a, H, W, i, erode, b);
+      return b;
+    };
+    const opened = filt(filt(mass, true), false);
+    return { W, H, x0, y0, r, mass: opened, g };
+  },
+  // The outer edge of every piece of the mass, in metres (staircase on the cell edges, then straightened).
+  _massRings(G) {
+    const { W, H, x0, y0, r, mass, g } = G, N = W * H, seen = new Uint8Array(N), rings = [];
+    const at = (i, j) => i >= 0 && j >= 0 && i < W && j < H && mass[j * W + i] === 1;
+    for (let k0 = 0; k0 < N; k0++) {
+      if (!mass[k0] || seen[k0]) continue;
+      // flood the piece; its first cell (lowest row, then leftmost) has its bottom edge on the outer boundary
+      const q = [k0]; seen[k0] = 1; let n = 0, floor = 0;
+      while (q.length) { const k = q.pop(), i = k % W; n++; if (!g[k]) floor++;
+        for (const m of [i > 0 ? k - 1 : -1, i < W - 1 ? k + 1 : -1, k >= W ? k - W : -1, k < N - W ? k + W : -1]) if (m >= 0 && mass[m] && !seen[m]) { seen[m] = 1; q.push(m); } }
+      if (n * r * r < 4 || floor * r * r < 2) continue;                   // too small, or solid wall with no inside
+      // walk the outer boundary (piece on the left), corner to corner on the cell grid; diagonal pinches turn right
+      const si = k0 % W, sj = (k0 / W) | 0, pts = [];
+      let x = si, y = sj, dx = 1, dy = 0;
+      for (let guard = 0; guard < 4 * N; guard++) {
+        pts.push([x, y]);
+        x += dx; y += dy;
+        // the cells ahead-left / ahead-right of the corner just reached, the piece kept on the left (4-connected:
+        // two pieces touching only at a corner stay two)
+        const cl = this._cellLeft(x, y, dx, dy), cr = this._cellRight(x, y, dx, dy);
+        const inL = at(cl[0], cl[1]), inR = at(cr[0], cr[1]);
+        if (!inL) { const t = dx; dx = -dy; dy = t; }                      // turn left
+        else if (inR) { const t = dx; dx = dy; dy = -t; }                  // turn right
+        if (x === si && y === sj && dx === 1 && dy === 0) break;           // round to the start
+      }
+      const ring = this._dp(this._dropStraight(pts).map(([i, j]) => ({ x: x0 + i * r, y: y0 + j * r })), r * 1.5);
+      if (ring.length >= 3) rings.push(ring);
+    }
+    return rings;
+  },
+  // At grid corner (x, y) heading (dx, dy): the cell ahead on the left / on the right.
+  _cellLeft(x, y, dx, dy) { return dx === 1 ? [x, y] : dx === -1 ? [x - 1, y - 1] : dy === 1 ? [x - 1, y] : [x, y - 1]; },
+  _cellRight(x, y, dx, dy) { return dx === 1 ? [x, y - 1] : dx === -1 ? [x - 1, y] : dy === 1 ? [x, y] : [x - 1, y - 1]; },
+  _dropStraight(p) {
+    return p.filter((b, i) => { const a = p[(i - 1 + p.length) % p.length], c = p[(i + 1) % p.length]; return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) !== 0; });
+  },
+  // Douglas–Peucker on a closed ring.
+  _dp(p, tol) {
+    if (p.length < 4) return p;
+    let far = 0, fd = -1;
+    for (let i = 1; i < p.length; i++) { const d = Math.hypot(p[i].x - p[0].x, p[i].y - p[0].y); if (d > fd) { fd = d; far = i; } }
+    const run = (a, b) => {               // indices a..b along the ring (b may wrap)
+      const idx = []; for (let i = a; ; i = (i + 1) % p.length) { idx.push(i); if (i === b) break; }
+      const keep = new Array(idx.length).fill(false); keep[0] = keep[idx.length - 1] = true;
+      const rec = (s, e) => { let m = -1, md = tol; for (let k = s + 1; k < e; k++) { const d = this._dist(p[idx[k]], p[idx[s]], p[idx[e]]); if (d > md) { md = d; m = k; } } if (m >= 0) { keep[m] = true; rec(s, m); rec(m, e); } };
+      rec(0, idx.length - 1);
+      return idx.filter((_, k) => keep[k]);
+    };
+    const A = run(0, far), B = run(far, 0);
+    return A.concat(B.slice(1, -1)).map(i => p[i]);
+  },
+  /**
+   * Put each straight run of a traced ring back on the wall face it lies along (a band's long side within 2.5 cells,
+   * within 3°, overlapping it most), join the runs where their lines meet, and take out runs shorter than MINEDGE
+   * (a step between two runs on near one line becomes one run on the longer one's line). → [{x, y}] or null.
+   */
+  _snapRing(ring, walls, r) {
+    const MINEDGE = 0.2, tol = 2.5 * r;
+    const faces = [];
+    for (const w of walls) { const b = this._band(w); if (b) faces.push([b[0], b[1], w.t], [b[2], b[3], w.t]); }
+    // lines: { p (a point), u (unit direction), len }
+    let lines = ring.map((a, k) => {
+      const b = ring[(k + 1) % ring.length], L = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
+      let best = null, bo = 0;
+      if (L >= 2 * r) for (const [fa, fb] of faces) {
+        const fl = Math.hypot(fb.x - fa.x, fb.y - fa.y); if (fl < 1e-9) continue;
+        const fx = (fb.x - fa.x) / fl, fy = (fb.y - fa.y) / fl;
+        if (Math.abs(ux * fy - uy * fx) > 0.25) continue;                 // the ends' distance below decides
+        const off = Math.abs((a.x - fa.x) * -fy + (a.y - fa.y) * fx) + Math.abs((b.x - fa.x) * -fy + (b.y - fa.y) * fx);
+        if (off / 2 > tol) continue;
+        const s0 = (a.x - fa.x) * fx + (a.y - fa.y) * fy, s1 = (b.x - fa.x) * fx + (b.y - fa.y) * fy;
+        const ov = Math.min(Math.max(s0, s1), fl) - Math.max(Math.min(s0, s1), 0) - off;   // overlap, nearer wins a tie
+        if (ov > bo) { bo = ov; best = { fa, fx, fy }; }
+      }
+      if (best) { const sgn = ux * best.fx + uy * best.fy >= 0 ? 1 : -1; return { p: { x: best.fa.x, y: best.fa.y }, u: { x: best.fx * sgn, y: best.fy * sgn }, len: L }; }
+      return { p: { x: a.x, y: a.y }, u: { x: ux, y: uy }, len: L };
+    });
+    const meet = (A, B) => {
+      const den = A.u.x * B.u.y - A.u.y * B.u.x;
+      if (Math.abs(den) < 0.05) return null;                               // near parallel: no corner of their own
+      const s = ((B.p.x - A.p.x) * B.u.y - (B.p.y - A.p.y) * B.u.x) / den;
+      return { x: A.p.x + s * A.u.x, y: A.p.y + s * A.u.y };
+    };
+    for (let guard = 0; guard < 4 * ring.length + 8 && lines.length >= 3; guard++) {
+      const n = lines.length;
+      // merge neighbours on near one line (the longer one's line)
+      let k = lines.findIndex((A, i) => { const B = lines[(i + 1) % n]; return Math.abs(A.u.x * B.u.y - A.u.y * B.u.x) < 0.05 && A.u.x * B.u.x + A.u.y * B.u.y > 0 && Math.abs((B.p.x - A.p.x) * -A.u.y + (B.p.y - A.p.y) * A.u.x) < Math.max(tol, MINEDGE); });
+      if (k >= 0) { const A = lines[k], B = lines[(k + 1) % n], keep = A.len >= B.len ? A : B; keep.len = A.len + B.len; lines.splice(k, 1, keep); lines.splice((k + 1) % (n), 1); lines = lines.filter(Boolean); continue; }
+      const pts = lines.map((L, i) => meet(lines[(i - 1 + n) % n], L));
+      // a corner that is not there (two lines nearly parallel the wrong way) or a run too short: take the run out
+      let bad = pts.findIndex(p => !p);
+      if (bad < 0) {
+        let sh = -1, sl = MINEDGE;
+        for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y), d = (b.x - a.x) * lines[i].u.x + (b.y - a.y) * lines[i].u.y; if (d < 0 || l < sl) { sl = d < 0 ? -1 : l; sh = i; if (d < 0) break; } }
+        if (sh < 0) return pts;
+        bad = sh;
+      }
+      lines.splice(bad, 1);
+    }
+    return null;
   },
 
   _dist(p, a, b) {
