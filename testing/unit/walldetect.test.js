@@ -6,7 +6,7 @@ global.AppState = { planMarkup: { walls: [], wallNodes: [], rooms: [], settings:
 global.PlanEngine = { factor: () => 0.01, view: { zoom: 1 }, requestDraw() {},
   _polyArea(p) { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a.x * b.y - b.x * a.y; } return Math.abs(s / 2); } };
 let rn = 0;
-global.PlanMarkup = { selectedIds: new Set(), nextCounter: () => `Room ${++rn}`, snapshot() {}, markDirty() {}, refreshProps() {} };
+global.PlanMarkup = { selectedIds: new Set(), nextCounter: () => `Room ${++rn}`, snapshot() {}, markDirty() {}, refreshProps() {}, selectOnly() {} };
 global.UI = { toast() {} };
 global.escHtml = (s) => String(s);
 global.PlanWalls = require('../../frontend/js/plan-walls.js');
@@ -79,6 +79,44 @@ ok('reviewing: every wall knows its layer; short pieces start dropped; a box dro
   assert.strictEqual(D.keptDoors(res).length, 0, 'the door goes with its wall');
   const shortRes = D.review(D.fromLines(tag([[0, 0, 0.5, 0], [0, 0.2, 0.5, 0.2]], 'A-WALL'), {}), 0.6);
   assert(shortRes.walls.length === 1 && shortRes.walls[0].drop, 'a 0.5 m piece starts dropped');
+});
+
+// ─── one Detect: rooms are the faces of the found walls ───
+const house = () => {          // 12 × 8 m, 230 mm outside walls, a 110 mm inside wall with a 900 mm door gap, a cross wall
+  const L = [...rect(0, 0, 12, 8), ...rect(0.23, 0.23, 11.77, 7.77)];
+  for (const x of [5, 5.11]) L.push([x, 0.23, x, 3], [x, 3.9, x, 7.77]);
+  for (const y of [4.5, 4.61]) L.push([5.11, y, 11.77, y]);
+  return L;
+};
+const stage = () => { D.staged = Object.assign(D.review(D.fromLines(house(), { tExt: 0.23, tInt: 0.11, door: 1.2 }), 0.6), { from: 'dxf' }); D.set = []; D._scr = null; };
+const m2 = (r) => PlanEngine._polyArea(r.points) * 1e-4;
+ok('Detect: the found walls close three rooms (faces); nothing on the plan changes while previewing', () => {
+  stage();
+  const sc = D.scratch();
+  assert.strictEqual(sc.faces.length, 3);
+  assert.strictEqual(W.walls().length, 0, 'the preview works on a copy');
+  const A = sc.faces.map(fc => PlanSpace._area(fc.room) * 1e-4).sort((a, b) => a - b);
+  near(A[0], 6.66 * 3.16, 1e-6); near(A[1], 6.66 * 4.27, 1e-6); near(A[2], 4.77 * 7.54, 1e-6);
+});
+ok('Detect: a click inside a room takes it and its walls only; the others stay to take', () => {
+  stage();
+  const fc = D.faceAt({ x: 250, y: 400 });
+  const rm = D.createFaces([fc]);
+  near(m2(rm), 4.77 * 7.54, 1e-6, 'lounge');
+  assert.strictEqual(AppState.planMarkup.rooms.length, 1);
+  assert.strictEqual(W.walls().reduce((n, w) => n + (w.openings || []).length, 0), 1, 'the door in its wall');
+  assert.strictEqual(D.scratch().faces.length, 2, 'two rooms left to take');
+});
+ok('Detect: Shift-clicked rooms become one room, with no wall between them', () => {
+  stage();
+  const a = D.faceAt({ x: 800, y: 200 }), b = D.faceAt({ x: 800, y: 600 });
+  D.set = [a.key, b.key];
+  D.createSet();
+  const rm = AppState.planMarkup.rooms[0];
+  assert.strictEqual(AppState.planMarkup.rooms.length, 1);
+  near(m2(rm), 6.66 * (7.54 - 0), 1e-6, 'both parts and the strip of the wall not made');
+  assert(!W.walls().some(w => { const p = W.node(w.a), q = W.node(w.b); return Math.abs(p.y - q.y) < 1e-6 && Math.abs(p.y - 455.5) < 1; }), 'no cross wall');
+  assert.strictEqual(W.overlaps().length, 0);
 });
 
 console.log(`${n} passed`);

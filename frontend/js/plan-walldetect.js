@@ -255,7 +255,7 @@ Object.assign(PlanWallDetect, {
     const act = walls.filter(w => w.drop !== drop).map(w => [w, w.drop]);
     if (!act.length) return;
     for (const [w] of act) w.drop = drop;
-    this._undo.push(act);
+    this._undo.push(act); this._scr = null;
     this._changed();
   },
   _changed() { PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); },
@@ -330,6 +330,8 @@ Object.assign(PlanWallDetect, {
       if (k === 'detect') this.detectDrawing();
       else if (k === 'pick') { this.picking = !this.picking; this._changed(); }
       else if (k === 'create') this.create();
+      else if (k === 'cset') this.createSet();
+      else if (k === 'xset') { this.set = []; this._changed(); }
       else if (k === 'clear') this.clear();
       else if (k === 'mkeep' || k === 'msub') { this.mode = k === 'msub' ? 'subtract' : 'keep'; this._changed(); }
       else if ((k === 'ldrop' || k === 'lkeep') && this.staged) this._setDrop(this.staged.walls.filter(w => (w.layer || '(no layer)') === t.dataset.l), k === 'ldrop');
@@ -421,6 +423,215 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
     return false;
   },
   drawOverlay(ctx, zoom) { PlanWallDetect.drawStaged(ctx, zoom); },
+});
+
+// ─────────────────────────── one Detect: walls first, rooms are their faces ───────────────────────────
+// The Space section's *Detect* tool (`detect`). With DXF wall lines: the walls are found (fromLines, reviewed as above)
+// and the rooms are the faces those walls close, so rooms and walls always agree; doors come from the gaps. A plain
+// click inside a face takes that room and the walls round it; Shift-click faces into a set and Create makes them one
+// room with no walls between them (Alt-click takes one out); Detect all makes everything. With only a plan image /
+// PDF, Detect room's traced rooms are used (it builds their walls by the same overlap rule).
+Object.assign(PlanWallDetect, {
+  set: [],               // face keys Shift-clicked into the one-room set
+  _scr: null,            // the faces of the kept walls: { key, st, faces: [{ key, pts, room, walls, pieces }] }
+
+  // 'dxf' (wall lines on the visible drawings), 'image' (a visible plan image or PDF) or null
+  source() {
+    const f = PlanEngine.factor();
+    if (f && this._lines(f).lines.length) return 'dxf';
+    if ((AppState.planMarkup.plans || []).some(p => p.visible !== false) || (typeof PlanDxfImport !== 'undefined' && PlanDxfImport.list().some(d => !d.hidden))) return 'image';
+    return null;
+  },
+  settingsChanged(k) {
+    if (!this.staged || this.staged.from !== 'dxf') return;
+    if (k === 'b-minlen') { this.review(this.staged, this._set().minWallLen); this._undo = []; }
+    else if (['b-layers', 'b-hatch', 'b-door', 'b-text', 'b-tint', 'b-unskip'].includes(k)) this.detectDrawing();
+    this.set = []; this._scr = null;
+  },
+
+  /**
+   * The faces the kept walls would close, worked out on a copy of the floor's walls (nothing on the plan changes): the
+   * existing walls plus the kept found ones, laid with the same overlap rule. Only faces with a new wall and no room yet.
+   */
+  scratch() {
+    const st = this.staged, f = PlanEngine.factor(); if (!st || !f) return null;
+    const key = st.walls.map(w => w.drop ? 0 : 1).join('') + '|' + PlanWalls.walls().length + '|' + (AppState.planMarkup.rooms || []).length + '|' + f;
+    if (this._scr && this._scr.key === key && this._scr.st === st) return this._scr;
+    const pm = AppState.planMarkup, W = pm.walls || [], N = pm.wallNodes || [], FR = PlanWalls._faceRooms, MK = PlanWalls._mapKey, seq = pm._seq;
+    pm.walls = W.map(w => Object.assign({}, w, { openings: [] })); pm.wallNodes = N.map(n => Object.assign({}, n));
+    const exist = new Set(pm.walls.map(w => w.id)), out = [];
+    try {
+      for (const w of st.walls) if (!w.drop) PlanWalls.addSegment({ x: w.a.x / f, y: w.a.y / f }, { x: w.b.x / f, y: w.b.y / f }, { t: w.t, kind: w.kind, fin: 0 }, 0.03 / f);
+      const byId = new Map(pm.walls.map(w => [w.id, w])), pos = new Map(pm.wallNodes.map(n => [n.id, n]));
+      const roomsIn = (pm.rooms || []).filter(r => r.wall && (r.points || []).length >= 3).map(r => PlanWalls._interior(r.points));
+      for (const fc of PlanWalls.faces(pm.wallNodes, pm.walls)) {
+        if (!fc.walls.some(id => !exist.has(id))) continue;
+        if (roomsIn.some(ip => PlanWalls._pip(ip, fc.pts))) continue;
+        const r = PlanWalls.offsetPoly(fc.pts, fc.walls.map(id => { const w = byId.get(id); return (w.t / 2 + (w.fin || 0)) / f; }));
+        if (!r) continue;
+        out.push({ key: fc.walls.slice().sort().join(','), pts: fc.pts, room: r.pts, walls: fc.walls.slice(),
+          pieces: fc.walls.map(id => { const w = byId.get(id); return { id, a: { x: pos.get(w.a).x, y: pos.get(w.a).y }, b: { x: pos.get(w.b).x, y: pos.get(w.b).y }, t: w.t, kind: w.kind, old: exist.has(id) }; }) });
+      }
+    } finally { pm.walls = W; pm.wallNodes = N; PlanWalls._faceRooms = FR; PlanWalls._mapKey = MK; pm._seq = seq; }
+    this._scr = { key, st, faces: out };
+    this.set = this.set.filter(k => out.some(fc => fc.key === k));
+    return this._scr;
+  },
+  faceAt(pt) {
+    const sc = this.scratch(); if (!sc) return null;
+    return sc.faces.filter(fc => PlanWalls._pip(pt, fc.pts)).sort((a, b) => PlanSpace._area(a.pts) - PlanSpace._area(b.pts))[0] || null;
+  },
+
+  // Make these faces one room: the walls round them (none between them), the doors in those walls, then the room.
+  createFaces(faces) {
+    const f = PlanEngine.factor(); if (!faces.length || !f) return null;
+    const count = new Map();
+    for (const fc of faces) for (const id of new Set(fc.walls)) count.set(id, (count.get(id) || 0) + 1);
+    const seen = new Set(), pieces = [];
+    for (const fc of faces) for (const pc of fc.pieces) { if (seen.has(pc.id) || count.get(pc.id) > 1 || pc.old) continue; seen.add(pc.id); pieces.push(pc); }
+    const made = [], tol = 0.03 / f;
+    for (const pc of pieces) made.push(...PlanWalls.addSegment(pc.a, pc.b, { t: pc.t, kind: pc.kind, fin: 0 }, tol));
+    let doors = 0;
+    const ws = new Set(made);
+    for (const d of this.keptDoors(this.staged)) {
+      const h = PlanWalls.wallAt({ x: d.x / f, y: d.y / f }, 0.05 / f); if (!h || !ws.has(h.wall.id)) continue;
+      if ((h.wall.openings || []).length) continue;
+      if (PlanWalls.addOpening(h.wall, 'door', h.t * PlanWalls._geo(h.wall).len * f, d.w)) doors++;
+    }
+    const pm = AppState.planMarkup;
+    const rm = { id: AppState.planGenId('pmrm'), name: PlanMarkup.nextCounter('_room', 'Room '), points: faces[0].room.map(p => ({ x: p.x, y: p.y })), color: null, wall: true, source: 'dxf' };
+    pm.rooms.push(rm);
+    PlanWalls.rebuild({ quiet: true });
+    if (!pm.rooms.includes(rm)) return null;
+    this.set = []; this._scr = null;
+    PlanMarkup.selectOnly(rm.id);
+    PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true });
+    const A = PlanEngine._polyArea(rm.points) * f * f;
+    UI.toast(`${rm.name}: ${A.toFixed(1)} m²${faces.length > 1 ? ` from ${faces.length} parts` : ''}${made.length ? `, ${made.length} wall${made.length === 1 ? '' : 's'}` : ''}${doors ? `, ${doors} door${doors === 1 ? '' : 's'}` : ''}.`, 'success', 4000);
+    return rm;
+  },
+  createSet() { const sc = this.scratch(); if (!sc) return; this.createFaces(sc.faces.filter(fc => this.set.includes(fc.key))); },
+
+  renderPanel(el) {
+    const src = this._src, f = PlanEngine.factor();
+    if (src === 'image') {
+      el.innerHTML = `<div class="plan-props-title">Detect</div><p style="font-size:12px;color:var(--text-muted);margin:0 0 8px">No DXF wall lines on this floor, so rooms are traced from the plan image (dark lines are walls). Each room gets its walls, shared where rooms face each other.</p><div data-wd-rd></div>`;
+      PlanRoomDetect.renderOptions(el.querySelector('[data-wd-rd]'), 'room', true);
+      return;
+    }
+    const st = this.staged, sc = this.scratch();
+    const kept = st ? st.walls.filter(w => !w.drop) : [], dropped = st ? st.walls.length - kept.length : 0, doors = st ? this.keptDoors(st).length : 0;
+    const nRooms = sc ? sc.faces.length : 0, inSet = sc ? sc.faces.filter(fc => this.set.includes(fc.key)) : [];
+    let setArea = f ? inSet.reduce((a, fc) => a + PlanSpace._area(fc.room) * f * f, 0) : 0;
+    if (f && inSet.length > 1) {                           // plus the strips of the walls between the parts, which are not made
+      const cnt = new Map(); for (const fc of inSet) for (const id of new Set(fc.walls)) cnt.set(id, (cnt.get(id) || 0) + 1);
+      const done = new Set();
+      for (const fc of inSet) for (const pc of fc.pieces) if (cnt.get(pc.id) > 1 && !done.has(pc.id)) { done.add(pc.id); setArea += Math.hypot(pc.b.x - pc.a.x, pc.b.y - pc.a.y) * f * (pc.t + 2 * 0); }
+    }
+    const layers = st && st.from === 'dxf' ? this.byLayer(st.walls) : {};
+    const layerRows = Object.entries(layers).filter(([, v]) => v.n).map(([k, v]) => `<span>${escHtml(k)} <span style="color:var(--text-muted)">· ${v.dropped} of ${v.n} dropped</span></span>
+      <span style="display:flex;gap:4px"><button type="button" class="plan-btn" data-wd="ldrop" data-l="${escHtml(k)}"${v.dropped === v.n ? ' disabled' : ''}>Drop all</button><button type="button" class="plan-btn" data-wd="lkeep" data-l="${escHtml(k)}"${v.dropped ? '' : ' disabled'}>Keep all</button></span>
+      ${v.dropped === v.n && k !== '(no layer)' ? `<label style="grid-column:1/-1;display:flex;gap:6px;font-size:12px"><input type="checkbox" data-wd="lskip" data-l="${escHtml(k)}"${this._skipNext && this._skipNext.has(k) ? ' checked' : ''}> Leave ${escHtml(k)} out of the wall layers next time</label>` : ''}`).join('');
+    el.innerHTML = `<div class="plan-props-title">Detect</div>
+      ${f ? '' : '<p style="color:#b45309;font-size:13px">Calibrate the plan first: walls are found by their real thickness.</p>'}
+      ${PlanWalls.buildingCard()}
+      ${!src ? '<p style="font-size:13px">Import the architect’s DXF (walls, rooms and doors are found from its wall lines) or a plan image / PDF (rooms are traced from it), then pick Detect again.</p>' : ''}
+      ${st ? `<div style="font-size:13px;padding:8px;border:1px solid var(--border-color,#e2e8f0);border-radius:6px;background:var(--panel-bg-2,#f8fafc)">Found <b>${kept.length} wall${kept.length === 1 ? '' : 's'} · ${nRooms} room${nRooms === 1 ? '' : 's'} · ${doors} door${doors === 1 ? '' : 's'}</b>${dropped ? ` <span style="color:#9a3412">· ${dropped} dropped</span>` : ''}</div>
+        <p style="font-size:12px;color:var(--text-muted);margin:6px 0">Click inside a room: take just that room and its walls. Shift-click rooms into a set: one room, no walls between them (Alt-click takes one out). Alt-click or Alt-drag a wall: drop it (red dashed); Shift-click keeps it. Backspace undoes.</p>
+        ${inSet.length ? `<div style="font-size:13px"><b>Set</b> ${inSet.length} part${inSet.length === 1 ? '' : 's'} → one room${f ? ` · about ${setArea.toFixed(1)} m²` : ''}</div>
+          <div style="display:flex;gap:6px;margin:4px 0 8px"><button type="button" class="plan-btn" data-wd="cset" style="font-weight:600">Create room</button><button type="button" class="plan-btn" data-wd="xset">Clear set</button></div>` : ''}
+        <div style="display:flex;gap:6px;margin-top:6px" role="group" aria-label="Click on a wall"><button type="button" class="plan-btn" data-wd="mkeep" aria-pressed="${this.mode === 'keep'}" style="${this.mode === 'keep' ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">Keep</button><button type="button" class="plan-btn" data-wd="msub" aria-pressed="${this.mode === 'subtract'}" style="${this.mode === 'subtract' ? 'font-weight:600;outline:2px solid #c2410c' : ''}">Subtract (touch)</button></div>
+        ${layerRows ? `<details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px;font-weight:600">By layer</summary><div style="display:grid;grid-template-columns:1fr auto;gap:6px 8px;align-items:center;font-size:12px;margin-top:4px">${layerRows}</div></details>` : ''}
+        <div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="plan-btn" data-wd="create" style="font-weight:600"${kept.length ? '' : ' disabled'}>Detect all: ${kept.length} walls, ${nRooms} rooms</button><button type="button" class="plan-btn" data-wd="detect">Find again</button></div>
+        <p style="font-size:12px;color:var(--text-muted);margin:4px 0 0">Walls amber, rooms tinted, the set blue. Enter creates the set (or everything), Esc clears.</p>` : (src === 'dxf' ? `<button type="button" class="plan-btn" data-wd="detect" style="font-weight:600"${f ? '' : ' disabled'}>Find walls and rooms</button>` : '')}`;
+    PlanWalls._bindCard(el);
+  },
+  drawFaces(ctx, zoom) {
+    const sc = this.scratch(); if (!sc) return;
+    ctx.save();
+    for (const fc of sc.faces) {
+      const on = this.set.includes(fc.key);
+      ctx.beginPath(); fc.room.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
+      ctx.fillStyle = on ? 'rgba(37,99,235,0.22)' : 'rgba(56,189,248,0.10)'; ctx.fill();
+      ctx.lineWidth = (on ? 2.2 : 1) / zoom; ctx.strokeStyle = on ? '#2563eb' : 'rgba(14,165,233,0.7)'; ctx.stroke();
+    }
+    const h = this._hoverFace;
+    if (h && !this.set.includes(h.key)) { ctx.beginPath(); h.room.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.lineWidth = 2 / zoom; ctx.strokeStyle = '#0ea5e9'; ctx.setLineDash([6 / zoom, 4 / zoom]); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.restore();
+  },
+});
+
+if (typeof PlanTools !== 'undefined') PlanTools.register({
+  id: 'detect', cursor: 'default',
+  _rd() { return PlanTools._tools.roomdetect; },
+  onActivate() {
+    const D = PlanWallDetect; D.set = []; D._scr = null; D.picking = false; D._hoverFace = null;
+    D._src = D.source();
+    if (D._src === 'dxf' && !D.staged) D.detectDrawing();
+    if (D._src === 'image') this._rd().onActivate();
+    if (typeof PlanMarkup !== 'undefined') PlanMarkup.refreshProps();
+  },
+  onDeactivate() { const D = PlanWallDetect; if (D._src === 'image') this._rd().onDeactivate(); D.staged = null; D.set = []; D._scr = null; D._hoverFace = null; setTimeout(() => PlanMarkup.refreshProps(), 0); },
+  cancel() { if (PlanWallDetect._src === 'image') return this._rd().cancel(); PlanWallDetect.clear(); },
+  get _draft() { return PlanWallDetect._src === 'image' ? this._rd()._draft : null; },
+  onMove(pt, e) {
+    const D = PlanWallDetect;
+    if (D._src === 'image') return this._rd().onMove(pt, e);
+    if (D._box) { D._box.x1 = pt.x; D._box.y1 = pt.y; PlanEngine.requestDraw({ fg: true }); return; }
+    const fc = D.staged ? D.faceAt(pt) : null;
+    if (fc !== D._hoverFace) { D._hoverFace = fc; PlanEngine.requestDraw({ fg: true }); }
+  },
+  onUp(pt, e) {
+    const D = PlanWallDetect;
+    if (D._src === 'image') return this._rd().onUp && this._rd().onUp(pt, e);
+    const B = D._box, f = PlanEngine.factor(); D._box = null;
+    if (!B || !D.staged || !f) return;
+    if (Math.abs(B.x1 - B.x0) + Math.abs(B.y1 - B.y0) < 4 / PlanEngine.view.zoom) { PlanEngine.requestDraw({ fg: true }); return; }
+    D._setDrop(D.inBox(D.staged.walls, { x0: B.x0 * f, y0: B.y0 * f, x1: B.x1 * f, y1: B.y1 * f }), B.drop);
+  },
+  onDown(pt, e) {
+    const D = PlanWallDetect, f = PlanEngine.factor();
+    if (D._src === 'image') return this._rd().onDown(pt, e);
+    if (!D.staged || !f) return;
+    const z = PlanEngine.view.zoom, m = { x: pt.x * f, y: pt.y * f }, alt = !!(e && e.altKey), shift = !!(e && e.shiftKey);
+    const w = D.wallAt(D.staged.walls, m, 6 / z * f);
+    if (w) {                                                   // on a found wall: drop / keep it
+      if (alt) D._setDrop([w], !w.drop);
+      else if (shift) D._setDrop([w], false);
+      else D._setDrop([w], D.mode === 'subtract');
+      return;
+    }
+    const fc = D.faceAt(pt);
+    if (fc) {                                                  // inside a room: take it, or add it to / take it out of the set
+      if (alt) { D.set = D.set.filter(k => k !== fc.key); D._changed(); return; }
+      if (shift) { if (D.set.includes(fc.key)) D.set = D.set.filter(k => k !== fc.key); else D.set.push(fc.key); D._changed(); return; }
+      if (D.mode === 'subtract') return;
+      D.createFaces([fc]);
+      return;
+    }
+    if (alt || shift || D.mode === 'subtract') D._box = { x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y, drop: !shift };   // a box from empty space
+  },
+  keyFirst(e) {
+    const D = PlanWallDetect;
+    if (D._src === 'image') return this._rd().keyFirst(e);
+    if (e.key === 'Backspace' && D.staged && D._undo.length) { for (const [w, was] of D._undo.pop()) w.drop = was; D._scr = null; D._changed(); return true; }
+    if (e.key === 'Escape' && D.set.length) { D.set = []; D._changed(); return true; }
+    if (e.key === 'Escape' && D.staged) { D.clear(); return true; }
+    return false;
+  },
+  onKey(e) {
+    const D = PlanWallDetect;
+    if (D._src === 'image') return this._rd().onKey(e);
+    if (e.key === 'Enter' && D.set.length) { D.createSet(); return true; }
+    if (e.key === 'Enter' && D.staged) { D.create(); return true; }
+    if (e.key === 'Escape') { if (D.staged) { D.clear(); return true; } PlanTools.set('select'); return true; }
+    return false;
+  },
+  drawOverlay(ctx, zoom) {
+    const D = PlanWallDetect;
+    if (D._src === 'image') return this._rd().drawOverlay(ctx, zoom);
+    D.drawFaces(ctx, zoom); D.drawStaged(ctx, zoom);
+  },
 });
 
 if (typeof module !== 'undefined' && module.exports) module.exports = PlanWallDetect;

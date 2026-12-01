@@ -67,8 +67,9 @@ const PlanUI = {
   // ─── Palette ───
   // kind → the tool id that draws it; disabled until that tool is registered.
   _toolFor(kind) {
-    return { element: 'place', route: 'route', trench: 'trench',
-      crossing: 'crossing', text: 'text', measurement: 'measurement', room: 'room', wall: 'wall', wallopening: 'wallopening', walldetect: 'walldetect', roomdetect: 'roomdetect', erfdetect: 'erfdetect', roofdetect: 'roofdetect', roofedit: 'roofedit', roofkeepout: 'roofkeepout', solararray: 'solararray', solardesign: 'solardesign', layout: 'layout', sllayout: 'sllayout', roomshape: 'roomshape', perimeter: 'perimeter', sportsfield: 'sportsfield' }[kind];
+    if (kind === 'draw') return typeof PlanWalls !== 'undefined' ? PlanWalls.drawTool() : 'wall';   // the Draw row: its last mode
+    return { element: 'place', route: 'route', spacedetect: 'detect', trench: 'trench',
+      crossing: 'crossing', text: 'text', measurement: 'measurement', room: 'room', wall: 'wall', wallopening: 'wallopening', walldetect: 'walldetect', roomdetect: 'roomdetect', erfdetect: 'erfdetect', roofdetect: 'roofdetect', roofedit: 'roofedit', roofkeepout: 'roofkeepout', solararray: 'solararray', solardesign: 'solardesign', layout: 'layout', sllayout: 'sllayout', roomshape: 'roomshape', roomrect: 'roomrect', perimeter: 'perimeter', sportsfield: 'sportsfield' }[kind];
   },
 
   // Folded palette groups (session only); the group last used stays open.
@@ -526,7 +527,10 @@ const PlanUI = {
       PlanTools.set(byMode[this.placeModeFor(type)] || 'place', { type });
     }
     else if (kind === 'solardesign') { Solar.open(); return; }
-    else PlanTools.set(this._toolFor(kind), { type });
+    else {
+      if ((kind === 'draw' || kind === 'spacedetect' || kind === 'wallopening') && typeof PlanMarkup !== 'undefined' && PlanMarkup.selectedIds.size) PlanMarkup.setSelection([]);   // the Space tools' panel, not the last selection's
+      PlanTools.set(this._toolFor(kind), { type });
+    }
     this.paletteEl.querySelectorAll('.plan-pal-item.armed').forEach(b => b.classList.remove('armed'));
     item.classList.add('armed');
   },
@@ -717,8 +721,10 @@ const PlanUI = {
     if (typeof PlanTools !== 'undefined' && PlanTools.active && PlanTools.active.id === 'solararray' && typeof PlanSolarArray !== 'undefined') { PlanSolarArray.renderOptions(el); return; }   // Place array: roofs, layout settings, single-line status
     if (typeof PlanTools !== 'undefined' && PlanTools.active && PlanTools.active.id === 'sllayout' && typeof SLLayoutUI !== 'undefined') { SLLayoutUI.renderOptions(el); return; }   // Street lighting layout: its four steps
     if (typeof PlanTools !== 'undefined' && PlanTools.active && (PlanTools.active.id === 'roomdetect' || PlanTools.active.id === 'erfdetect' || PlanTools.active.id === 'roofdetect') && typeof PlanRoomDetect !== 'undefined') { PlanRoomDetect.renderOptions(el, PlanTools.active.id === 'erfdetect' ? 'erf' : PlanTools.active.id === 'roofdetect' ? 'roof' : 'room'); return; }
+    if (typeof PlanTools !== 'undefined' && PlanTools.active && typeof PlanWalls !== 'undefined' && PlanWalls.isDrawTool(PlanTools.active) && !PlanMarkup.selectedIds.size && (PlanWalls.wallsOn() || PlanTools.active.id === 'wall')) { PlanWalls.renderDrawPanel(el, PlanTools.active); return; }   // Draw: walls · room · rectangle · shape, the Building card
+    if (typeof PlanTools !== 'undefined' && PlanTools.active && PlanTools.active.id === 'detect' && typeof PlanWallDetect !== 'undefined') { PlanWallDetect.renderPanel(el); return; }   // Detect: walls, rooms as their faces, doors
     if (typeof PlanTools !== 'undefined' && PlanTools.active && PlanTools.active.id === 'walldetect' && typeof PlanWallDetect !== 'undefined') { PlanWallDetect.renderOptions(el); return; }   // Detect walls: from the DXF or an outline
-    if (typeof PlanTools !== 'undefined' && PlanTools.active && (PlanTools.active.id === 'wall' || PlanTools.active.id === 'wallopening') && typeof PlanWalls !== 'undefined' && !PlanMarkup.selectedIds.size) { PlanWalls.renderOptions(el); return; }   // Walls: thickness of the next wall, Make walls from rooms
+    if (typeof PlanTools !== 'undefined' && PlanTools.active && PlanTools.active.id === 'wallopening' && typeof PlanWalls !== 'undefined' && !PlanMarkup.selectedIds.size) { PlanWalls.renderOpeningsPanel(el, PlanTools.active._type || 'door'); return; }   // Openings: door · window · opening
     if (typeof PlanReroute !== 'undefined' && PlanReroute.session) { PlanReroute.renderPanel(el); return; }     // Re-route from a kiosk / manhole: its preview panel
     if (PlanMarkup.context === 'plan' && PlanMarkup.mode === 'underlays') { this._renderUnderlayProps(el); return; }
     // The Lighting tab's Space step: a picked underlay shows its actions until something else is selected.

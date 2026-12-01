@@ -357,6 +357,12 @@ const PlanMarkup = {
     this._undoIndex = -1;
     this._undoNames = [];
     this._snapshot();
+    // A project made before rooms always had walls: overlapping walls merged, free rooms given walls (one undo step back).
+    if (typeof PlanWalls !== 'undefined' && PlanWalls.upgradeAll) {
+      let rep = null;
+      try { rep = PlanWalls.upgradeAll(); } catch (err) { console.error('Walls upgrade failed', err); this._restore(this._undoStack[this._undoIndex]); }
+      if (rep) { this._snapshot(); setTimeout(() => PlanWalls.reportUpgrade(rep), 0); }
+    }
     if (typeof PlanImages !== 'undefined') PlanImages.syncCache();
     if (typeof PlanDxfImport !== 'undefined') PlanDxfImport.syncFloor();
     if (this._active) {
@@ -641,9 +647,11 @@ const PlanMarkup = {
     }
     const kill = (arr) => { for (let i = arr.length - 1; i >= 0; i--) if (this.selectedIds.has(arr[i].id)) arr.splice(i, 1); };
     kill(pm.elements); kill(pm.routes); kill(pm.trenches);
+    // a room on walls takes the walls that bound only it (a wall shared with a room that stays, stays)
+    const roomWalls = typeof PlanWalls !== 'undefined' ? PlanWalls.wallsOnlyOf((pm.rooms || []).filter(r => r.wall && this.selectedIds.has(r.id)).map(r => r.id)) : [];
     kill(pm.crossings); if (pm.rooms) kill(pm.rooms); kill(pm.texts); kill(pm.measurements);
-    const wallIds = (pm.walls || []).filter(w => this.selectedIds.has(w.id)).map(w => w.id);
-    if (wallIds.length && typeof PlanWalls !== 'undefined') { PlanWalls.deleteWalls(wallIds); PlanWalls.rebuild(); }   // the rooms they bounded keep their last outline
+    const wallIds = [...new Set((pm.walls || []).filter(w => this.selectedIds.has(w.id)).map(w => w.id).concat(roomWalls))];
+    if (wallIds.length && typeof PlanWalls !== 'undefined') { PlanWalls.deleteWalls(wallIds); PlanWalls.rebuild(); }   // rooms whose wall goes join their neighbour, or stay open
     this.selectedIds.clear();
     if (circuitTouched) {
       // Reflect the removed devices into the linked board schedules (zeroes
@@ -832,7 +840,13 @@ const PlanMarkup = {
         if (def && def.requiresEndpoints && (!it.fromId || !it.toId)) continue;   // a feeder / service needs both its ends
       }
       if (c.kind === 'room' && it.name) it.name = it.name + ' (copy)';
-      if (c.kind === 'room') delete it.wall;   // a copy is a plain room: the walls keep the original
+      if (c.kind === 'room') { delete it.wall; delete it.open; }
+      // an indoor room's copy gets walls of its own round it (rooms always have walls)
+      if (c.kind === 'room' && (it.kind || 'room') === 'room' && typeof PlanWalls !== 'undefined' && PlanWalls.wallsOn() && PlanEngine.factor()) {
+        const base = Object.assign({}, it); delete base.points; delete base.id;
+        const rm = PlanWalls.roomFromOutline(it.points, base);
+        if (rm) { made.push(rm.id); continue; }
+      }
       if (!pm[list]) pm[list] = [];
       pm[list].push(it); made.push(it.id);
     }
@@ -1031,9 +1045,11 @@ const PlanMarkup = {
       case 'route': return `Drawing ${rtName(t)} — click points; ✓ Done / Enter finishes, Esc cancels.`;
       case 'trench': return 'Trench — click points; ✓ Done / Enter finishes. Esc cancels.';
       case 'measurement': return 'Measure — click points; ✓ Done / Enter finishes. Esc cancels.';
-      case 'room': return 'Room — click ≥3 points; ✓ Done / Enter closes it. Esc cancels.';
+      case 'room': return t === 'outdoor' ? 'Outdoor area — click ≥3 points; ✓ Done / Enter closes it. Esc cancels.' : 'Room — click the room’s inside corners (the walls go outside); ✓ Done / Enter closes it. Esc cancels.';
+      case 'roomrect': return 'Rectangle room — click two opposite inside corners (or drag); the walls go outside. Esc cancels.';
+      case 'detect': return 'Detect — click inside a room to take it with its walls; Shift-click rooms into one; Alt-click a wall drops it. Enter creates, Esc clears.';
       case 'walldetect': return 'Detect walls — from the DXF wall lines (Detect walls on the drawing) or a drawn outline (Pick an outline). Enter creates, Esc clears.';
-      case 'wallopening': return `Placing ${t === 'window' ? 'windows' : 'doors'} — click on a wall. Drag one along its wall with Select; Esc stops.`;
+      case 'wallopening': return `Placing ${t === 'window' ? 'windows' : t === 'opening' ? 'openings' : 'doors'} — click on a wall. Drag one along its wall with Select; Esc stops.`;
       case 'wall': return 'Walls — click corner to corner; click the first corner again to close a room. Enter finishes, Backspace takes the last wall back.';
       case 'perimeter': return 'Perimeter — click points along the fence; ✓ Done / Enter finishes. Esc cancels.';
       case 'roomdetect': return 'Detect room — click inside a room, or Detect all. Shift-click adds, Alt-click subtracts. Esc to stop.';

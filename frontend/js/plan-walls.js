@@ -53,6 +53,16 @@ const PlanWalls = {
     for (let i = 0; i + 1 < xs.length; i += 2) if (!best || xs[i + 1] - xs[i] > best[1] - best[0]) best = [xs[i], xs[i + 1]];
     return best ? { x: (best[0] + best[1]) / 2, y: c.y } : c;
   },
+  // A room's new outline turned to run the way its old one did and start at the corner nearest its old first corner, so
+  // anything keyed by its edge numbers (a ceiling's ridge wall, edge materials) stays on the same edge.
+  _alignTo(pts, old) {
+    let out = pts.map(p => ({ x: p.x, y: p.y }));
+    if (!old || old.length < 3 || out.length < 3) return out;
+    if ((this._sa(out) > 0) !== (this._sa(old) > 0)) out.reverse();
+    let k = 0, bd = Infinity;
+    out.forEach((p, i) => { const d = Math.hypot(p.x - old[0].x, p.y - old[0].y); if (d < bd) { bd = d; k = i; } });
+    return out.slice(k).concat(out.slice(0, k));
+  },
   _distSeg(p, a, b) {
     const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
     const t = L2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)) : 0;
@@ -187,7 +197,10 @@ const PlanWalls = {
     w.draw = ['centre', 'outer', 'inner'].includes(w.draw) ? w.draw : 'centre';   // the Wall tool's clicks are the centreline, the outside face or the inside face
     w.tExt = num(w.tExt, 0.05, 1, 0.23);     // Make walls from rooms: an outside edge's wall
     w.tInt = num(w.tInt, 0.05, 1, 0.11);     // … rooms drawn touching (no gap to measure); Detect walls: a single line inside an outline
-    w.doorMax = num(w.doorMax, 0.5, 3, 1.2); // Detect walls: a gap in a wall up to this is a door
+    w.doorMax = num(w.doorMax, 0.5, 3, 1.2); // a gap in a wall up to this is a door (Detect); also Detect room's gap to close
+    w.minWallLen = num(w.minWallLen, 0, 5, 0.6);   // Detect: shorter found pieces start dropped
+    if (!Array.isArray(w.skipLayers)) w.skipLayers = []; w.skipLayers = w.skipLayers.filter(v => typeof v === 'string').slice(0, 50);   // DXF layers Detect leaves out
+    w.drawMode = ['walls', 'room', 'rect', 'shape'].includes(w.drawMode) ? w.drawMode : 'rect';   // the Draw row's last mode
     return w;
   },
 
@@ -240,11 +253,103 @@ const PlanWalls = {
   },
 
   /**
-   * Add a wall from p to q (world px): its ends join nodes / walls within tol, walls it crosses are split there,
-   * and pieces that already exist are not doubled. Returns the ids of the walls made.
+   * Add a wall from p to q (world px). **Walls never overlap**: where the new band lies along an existing wall (parallel,
+   * centrelines closer than half their thicknesses added) the existing wall stays and only the parts beyond it are
+   * made, starting at that wall's end; an end inside another wall's band goes onto its centreline (a T). Its ends join
+   * nodes / walls within tol, walls it crosses are split there. Every way of making walls (the Wall tool, rooms,
+   * Detect, opening an old project) comes through here. Returns the ids of the walls made.
    */
   addSegment(p, q, props, tol) {
     tol = tol || 1e-6;
+    const f = this._f();
+    if (!f) return this._addRaw(p, q, props, tol);
+    const t0 = props.t || 0.1;
+    p = this._endOnBand(p, q, tol, t0); q = this._endOnBand(q, p, tol, t0);
+    const made = [];
+    for (const [a, b] of this._uncovered(p, q, props.t || 0.1, f)) made.push(...this._addRaw(a, b, props, tol));
+    return made;
+  },
+  PARALLEL_SIN: 0.035,    // walls within 2° of each other are parallel for the overlap rule
+  // The pieces of p→q no existing wall already covers ([[a, b]] world px). A piece next to a covered stretch starts at
+  // the covering wall's end node, so it joins that wall.
+  _uncovered(p, q, t, f) {
+    const L = Math.hypot(q.x - p.x, q.y - p.y);
+    if (L < 1e-9) return [];
+    const ux = (q.x - p.x) / L, uy = (q.y - p.y) / L, nx = -uy, ny = ux, eps = 0.005 / f;
+    const cov = [];
+    for (const w of this.walls()) {
+      const g = this._geo(w); if (!g) continue;
+      if (Math.abs(ux * g.uy - uy * g.ux) > this.PARALLEL_SIN) continue;
+      const lim = (t + w.t) / 2 / f - eps;
+      const da = (g.a.x - p.x) * nx + (g.a.y - p.y) * ny, db = (g.b.x - p.x) * nx + (g.b.y - p.y) * ny;
+      if (Math.max(Math.abs(da), Math.abs(db)) >= lim) continue;
+      const sa = (g.a.x - p.x) * ux + (g.a.y - p.y) * uy, sb = (g.b.x - p.x) * ux + (g.b.y - p.y) * uy;
+      const lo = Math.min(sa, sb), hi = Math.max(sa, sb);
+      if (Math.min(hi, L) - Math.max(lo, 0) < 0.01 / f) continue;
+      cov.push({ lo, hi, loN: sa <= sb ? g.a : g.b, hiN: sa <= sb ? g.b : g.a });
+    }
+    if (!cov.length) return [[p, q]];
+    cov.sort((x, y) => x.lo - y.lo);
+    const out = [], minLen = 0.02 / f;
+    let s = 0, from = p;
+    for (const c of cov) {
+      if (c.hi <= s) continue;
+      if (c.lo > s) { const to = c.lo >= L ? q : c.loN; if (c.lo - s > minLen) out.push([from, to]); }
+      if (c.hi > s) { s = c.hi; from = c.hiN; }
+      if (s >= L) break;
+    }
+    if (s < L - minLen) out.push([from, q]);
+    return out.filter(([a, b]) => Math.hypot(b.x - a.x, b.y - a.y) > minLen);
+  },
+  // An end whose band would run into another wall's band (a wall across it, not along it) goes onto that wall's
+  // centreline, so it makes a T (or an L at its end) there instead of a stub poking into the wall or a sliver short of it.
+  _endOnBand(p, other, tol, t) {
+    if (this.nodeAt(p, tol)) return p;
+    const f = this._f(), L = Math.hypot(other.x - p.x, other.y - p.y) || 1, ux = (other.x - p.x) / L, uy = (other.y - p.y) / L;
+    let best = null;
+    for (const w of this.walls()) {
+      const g = this._geo(w); if (!g) continue;
+      if (Math.abs(ux * g.uy - uy * g.ux) < 0.2) continue;
+      const h = this._distSeg(p, g.a, g.b);
+      if (h.d > (w.t + (t || 0)) / 2 / f + 1e-9 || (best && h.d >= best.d)) continue;
+      // only past the wall's end by less than the half-thickness: a corner (L), not a wall far beyond its end
+      const s = ((p.x - g.a.x) * g.ux + (p.y - g.a.y) * g.uy);
+      if (s < -(t || 0) / 2 / f - 1e-9 || s > g.len + (t || 0) / 2 / f + 1e-9) continue;
+      best = { d: h.d, x: h.x, y: h.y };
+    }
+    return best ? { x: best.x, y: best.y } : p;
+  },
+  // The walls that overlap another (the rule above broken, in a project made before it): pairs of ids.
+  overlaps() {
+    const f = this._f(), out = []; if (!f) return out;
+    const ws = this.walls().map(w => ({ w, g: this._geo(w) })).filter(o => o.g);
+    for (let i = 0; i < ws.length; i++) for (let j = i + 1; j < ws.length; j++) {
+      const A = ws[i], B = ws[j], g = A.g, h = B.g;
+      if (Math.abs(g.ux * h.uy - g.uy * h.ux) > this.PARALLEL_SIN) continue;
+      const lim = (A.w.t + B.w.t) / 2 / f - 0.005 / f;
+      const da = (h.a.x - g.a.x) * g.nx + (h.a.y - g.a.y) * g.ny, db = (h.b.x - g.a.x) * g.nx + (h.b.y - g.a.y) * g.ny;
+      if (Math.max(Math.abs(da), Math.abs(db)) >= lim) continue;
+      const sa = (h.a.x - g.a.x) * g.ux + (h.a.y - g.a.y) * g.uy, sb = (h.b.x - g.a.x) * g.ux + (h.b.y - g.a.y) * g.uy;
+      if (Math.min(Math.max(sa, sb), g.len) - Math.max(Math.min(sa, sb), 0) < 0.01 / f) continue;
+      out.push([A.w.id, B.w.id]);
+    }
+    return out;
+  },
+  // Lay every wall again through addSegment (oldest first), so overlapping and stacked walls become one; their doors
+  // and windows go onto the walls that remain. → number of walls taken out
+  tidyOverlaps() {
+    const f = this._f(); if (!f || !this.overlaps().length) return 0;
+    const pm = this._pm(), old = pm.walls.slice(), n0 = old.length;
+    const segs = old.map(w => ({ p: { ...this.node(w.a) }, q: { ...this.node(w.b) }, props: { t: w.t, fin: w.fin || 0, kind: w.kind, src: w.src, material: w.material } }));
+    const ops = this._capture(old);
+    pm.walls = []; pm.wallNodes = [];
+    for (const s of segs) this.addSegment(s.p, s.q, s.props, 0.002 / f);
+    this._reassign(ops, this.walls());
+    this._tidy();
+    return Math.max(0, n0 - this.walls().length);
+  },
+
+  _addRaw(p, q, props, tol) {
     const A = this._resolve(p, tol), B = this._resolve(q, tol);
     if (A.id === B.id) return [];
     const stops = [{ s: 0, n: A }, { s: 1, n: B }];
@@ -453,8 +558,9 @@ const PlanWalls = {
   rebuild(opts) {
     opts = opts || {};
     const pm = this._pm(), f = this._f();
+    const prevMap = this._faceRooms || new Map();
+    if (!f) return { lost: [], made: [], merged: [] };
     this._faceRooms = new Map();
-    if (!f) return { lost: [] };
     const faces = this.faces(pm.wallNodes, pm.walls);
     const wallById = new Map(pm.walls.map(w => [w.id, w]));
     for (const fc of faces) {
@@ -462,15 +568,43 @@ const PlanWalls = {
       const r = this.offsetPoly(fc.pts, d);
       fc.room = r ? r.pts : null;
     }
-    const lost = [];
-    const taken = new Set();
-    for (const rm of (pm.rooms || [])) {
-      if (!rm.wall || !rm.points || rm.points.length < 3) continue;
-      const ip = this._interior(rm.points);
-      const fc = faces.find(x => !taken.has(x) && x.room && this._pip(ip, x.pts));
-      if (!fc) { rm.wall = false; lost.push(rm); continue; }
-      taken.add(fc);
-      rm.points = fc.room.map(p => ({ x: p.x, y: p.y }));
+    // Which face each room on walls is: the face its inside point is in, and the one sharing most walls with the face
+    // it had (so a room keeps its own face while a wall is dragged across its middle). Larger rooms choose first.
+    const prev = new Map();
+    for (const [wid, rids] of (opts.prevMap || prevMap)) for (const rid of rids) { if (!prev.has(rid)) prev.set(rid, new Set()); prev.get(rid).add(wid); }
+    const rooms = (pm.rooms || []).filter(rm => rm.wall && rm.points && rm.points.length >= 3);
+    const info = new Map(rooms.map(rm => [rm, { ip: this._interior(rm.points), area: Math.abs(this._sa(rm.points)) }]));
+    const pairs = [];
+    for (const rm of rooms) {
+      const { ip } = info.get(rm), pw = prev.get(rm.id);
+      for (const fc of faces) {
+        if (!fc.room) continue;
+        const inside = this._pip(ip, fc.pts), shared = pw ? fc.walls.filter(id => pw.has(id)).length : 0;
+        if (inside || shared >= 2) pairs.push({ rm, fc, score: (inside ? 1000 : 0) + shared, area: info.get(rm).area });
+      }
+    }
+    pairs.sort((x, y) => y.score - x.score || y.area - x.area);
+    const taken = new Map(), placed = new Map();
+    for (const pr of pairs) { if (taken.has(pr.fc) || placed.has(pr.rm)) continue; taken.set(pr.fc, pr.rm); placed.set(pr.rm, pr.fc); }
+    const lost = [], merged = [];
+    for (const rm of rooms) {
+      if (placed.has(rm)) continue;
+      // its face was joined to a neighbour's (the wall between them deleted): the two rooms become one, the larger keeps its name
+      const host = !opts.live && faces.find(fc => fc.room && taken.has(fc) && this._pip(info.get(rm).ip, fc.pts));
+      if (host) {
+        const other = taken.get(host);
+        const keep = info.get(rm).area > info.get(other).area ? rm : other, drop = keep === rm ? other : rm;
+        taken.set(host, keep); placed.delete(drop); placed.set(keep, host);
+        merged.push({ keep, drop });
+        continue;
+      }
+      if (!rm.open) lost.push(rm);
+      rm.open = true;                                        // its walls don't close (yet): it keeps its last outline until they do
+    }
+    if (merged.length) { const gone = new Set(merged.map(m => m.drop)); pm.rooms = pm.rooms.filter(r => !gone.has(r)); if (typeof PlanMarkup !== 'undefined' && PlanMarkup.selectedIds) for (const m of merged) PlanMarkup.selectedIds.delete(m.drop.id); }
+    for (const [rm, fc] of placed) {
+      delete rm.open;
+      rm.points = this._alignTo(fc.room, rm.points);
       for (const id of fc.walls) { const l = this._faceRooms.get(id) || []; if (!l.includes(rm.id)) l.push(rm.id); this._faceRooms.set(id, l); }
     }
     const made = [];
@@ -483,9 +617,24 @@ const PlanWalls = {
         for (const id of fc.walls) { const l = this._faceRooms.get(id) || []; l.push(rm.id); this._faceRooms.set(id, l); }
       }
     }
+    // a wall drawn across a room splits it: the larger part keeps the room (its name and settings), the other is new
+    for (const m of made) {
+      const fm = faces.find(fc => fc.room && this._pip(this._interior(m.points), fc.pts)); if (!fm) continue;
+      for (const [r, fr] of placed) {
+        const pw = prev.get(r.id); if (!pw || fm.walls.filter(id => pw.has(id)).length < 2) continue;
+        if (Math.abs(this._sa(fm.room)) <= Math.abs(this._sa(fr.room))) continue;
+        const rp = r.points; r.points = this._alignTo(fm.room, rp); m.points = fr.room.map(p => ({ x: p.x, y: p.y }));
+        for (const [wid, rids] of this._faceRooms) this._faceRooms.set(wid, rids.map(id => id === r.id ? '\u0000' : id === m.id ? r.id : id).map(id => id === '\u0000' ? m.id : id));
+        placed.set(r, fm);
+        break;
+      }
+    }
     this._mapKey = this._mapKeyNow();
-    if (lost.length && !opts.quiet && typeof UI !== 'undefined') UI.toast(`${lost.map(r => r.name || 'A room').join(', ')} no longer ${lost.length === 1 ? 'has' : 'have'} walls all round and keep${lost.length === 1 ? 's' : ''} the last outline.`, 'info', 6000);
-    return { lost, made };
+    if (!opts.quiet && typeof UI !== 'undefined') {
+      if (merged.length) UI.toast(merged.map(m => `${m.drop.name || 'A room'} joined ${m.keep.name || 'its neighbour'}`).join(', ') + ': the wall between them is gone. Undo (Ctrl+Z) brings it back.', 'info', 6000);
+      if (lost.length) UI.toast(`${lost.map(r => r.name || 'A room').join(', ')}: the walls round ${lost.length === 1 ? 'it' : 'them'} no longer close (shown dashed red). ${lost.length === 1 ? 'It keeps' : 'They keep'} the last outline until a wall closes the gap.`, 'warn', 7000);
+    }
+    return { lost, made, merged };
   },
 
   // Rooms on a wall (from the last rebuild).
@@ -631,6 +780,80 @@ const PlanWalls = {
   },
   _mapKeyNow() { const pm = AppState.planMarkup; return (pm.activeFloorId || '') + '|' + (pm.walls || []).map(w => w.id + w.a + w.b).join(',') + '|' + (pm.rooms || []).filter(r => r.wall).map(r => r.id).join(','); },
   _faceWallsOf(rm) { this._mapFresh(); const out = []; for (const [wid, rids] of this._faceRooms) if (rids.includes(rm.id)) out.push(wid); return out; },
+
+  // Indoor rooms always have walls, except on a reticulation site plan (where a "room" is a building that blocks a view).
+  wallsOn() { const pm = AppState.planMarkup; return !!(pm && pm.settings && pm.settings.domain !== 'retic'); },
+
+  /**
+   * A room from its outline: **the corners are the room's inside** (its clear floor), and its walls are built outside
+   * them (outside thickness `tExt`, plus the finish). A side along an existing wall uses that wall (the overlap rule in
+   * addSegment), so a room drawn against its neighbour shares one wall. `base`: the room's own fields (name, task,
+   * ceiling …). Faces the new walls close off elsewhere get rooms too. → the room, or null (not calibrated / too small)
+   */
+  roomFromOutline(pts, base) {
+    const f = this._f(), pm = this._pm(), s = this.settings();
+    if (!f || !pts || pts.length < 3) return null;
+    const P = pts.map(p => ({ x: p.x, y: p.y })), fin = s.fin || 0, t = s.tExt;
+    const off = this.offsetPoly(P, P.map(() => -(t / 2 + fin) / f));
+    if (!off) return null;
+    const tol = Math.max(0.01 / f, 1e-6), ring = off.pts, n = ring.length, newWalls = new Set();
+    for (let k = 0; k < n; k++) for (const id of this.addSegment(ring[k], ring[(k + 1) % n], { t, fin, kind: 'external' }, tol)) newWalls.add(id);
+    const rm = Object.assign({ id: AppState.planGenId('pmrm'), name: PlanMarkup.nextCounter('_room', 'Room '), color: null }, base || {}, { points: P, wall: true });
+    delete rm.open;
+    pm.rooms.push(rm);
+    const r = this.rebuild({ newWalls, quiet: true });
+    this._lastMade = (r.made || []).filter(x => x !== rm);   // other faces the new walls closed off
+    return rm;
+  },
+
+  /**
+   * Bring every floor of a project made before the walls rework up to it: overlapping / stacked walls become one,
+   * and free indoor rooms get walls round them (rooms facing within 400 mm share one). Run when a project opens.
+   * → [{ floor, converted, removed, changed: [{name, before, after}], gone: [names] }] or null when nothing changed
+   */
+  upgradeAll() {
+    const pm = AppState.planMarkup;
+    if (!this.wallsOn() || !pm || !Array.isArray(pm.floors)) return null;
+    const active = pm.activeFloorId, out = [];
+    for (const fl of pm.floors) {
+      if (fl.id !== pm.activeFloorId) AppState.switchFloor(fl.id);
+      const r = this._upgradeFloor();
+      if (r) out.push(Object.assign({ floor: fl.name || 'Floor' }, r));
+    }
+    if (pm.activeFloorId !== active) AppState.switchFloor(active);
+    this._faceRooms = new Map(); this._mapKey = null;
+    return out.length ? out : null;
+  },
+  _upgradeFloor() {
+    const f = this._f(); if (!f) return null;
+    const pm = this._pm(), conv = this.convertible(), ov = this.overlaps().length;
+    if (!conv.length && !ov) return null;
+    const area = (r) => PlanEngine._polyArea(r.points) * f * f;
+    const before = new Map((pm.rooms || []).filter(r => (r.kind || 'room') === 'room' && r.points && r.points.length >= 3).map(r => [r.id, { name: r.name || 'Room', a: area(r) }]));
+    this._faceRooms = new Map();
+    let removed = 0;
+    if (ov) { removed = this.tidyOverlaps(); this.rebuild({ quiet: true, prevMap: new Map() }); }
+    if (conv.length) { this.rebuild({ quiet: true }); this.regenerate(conv); }
+    const changed = [], gone = [];
+    for (const [id, b] of before) {
+      const r = pm.rooms.find(x => x.id === id);
+      if (!r) { gone.push(b.name); continue; }
+      const a = area(r);
+      if (Math.abs(a - b.a) > 0.01 * Math.max(b.a, 1e-9)) changed.push({ name: b.name, before: b.a, after: a });
+    }
+    return { converted: conv.length, removed, changed, gone };
+  },
+  reportUpgrade(rep) {
+    if (typeof UI === 'undefined' || !rep) return;
+    const conv = rep.reduce((s, r) => s + r.converted, 0), rem = rep.reduce((s, r) => s + r.removed, 0);
+    const what = [conv ? `${conv} room${conv === 1 ? '' : 's'} given walls` : '', rem ? `${rem} overlapping wall${rem === 1 ? '' : 's'} merged` : ''].filter(Boolean).join(' and ');
+    const multi = rep.length > 1 || (AppState.planMarkup.floors || []).length > 1;
+    const rows = rep.flatMap(r => r.changed.map(c => `• ${multi ? r.floor + ' › ' : ''}${c.name}: ${c.before.toFixed(1)} m² → ${c.after.toFixed(1)} m²`)
+      .concat(r.gone.map(g => `• ${multi ? r.floor + ' › ' : ''}${g}: joined the room it overlapped`)));
+    if (!rows.length) { UI.toast(`Rooms and walls brought up to date: ${what}. No room area changed. Undo (Ctrl+Z) puts them back.`, 'success', 7000); return; }
+    const msg = `This project was made before rooms always had walls. On opening it: ${what}.\n\nThese rooms changed:\n${rows.join('\n')}\n\nUndo (Ctrl+Z) puts the floor back as it was. Nothing is saved until you save.`;
+    if (UI.alert) UI.alert(msg, { title: 'Rooms and walls brought up to date' }); else UI.toast(`${what}; ${rows.length} rooms changed.`, 'info', 8000);
+  },
 
   convertRooms(rooms) {
     rooms = rooms || this.convertible();
@@ -934,30 +1157,102 @@ const PlanWalls = {
       <p style="font-size:12px;color:var(--text-muted);margin:4px 0 0">Drag a door or window along its wall to move it.</p>`;
   },
 
-  // The Wall tool's options (the panel while the tool is armed).
-  renderOptions(el) {
-    const s = this.settings(), n = this.convertible().length, f = this._f();
-    el.innerHTML = `<div class="plan-props-title">Walls</div>
+  // ─────────────────────────── the Space panels: Draw, Openings, the Building card ───────────────────────────
+  DRAW_TOOLS: { walls: 'wall', room: 'room', rect: 'roomrect', shape: 'roomshape' },
+  // The tool the Draw row arms: the last Draw mode used.
+  drawTool() { return this.DRAW_TOOLS[this.settings().drawMode] || 'roomrect'; },
+  isDrawTool(t) { return !!t && (t.id === 'wall' || t.id === 'roomrect' || (t.id === 'room' && !(t._opts && t._opts.type === 'outdoor'))); },
+
+  /**
+   * The one Building settings card (a folded <details>, its summary the values in use): outside / inside wall
+   * thickness, the finish, the door gap, the shortest wall a detection keeps and the DXF wall layers. Draw, Detect and
+   * the upgrade of old projects all read these (the door gap is also Detect room's gap to close; the finish its inset).
+   */
+  buildingCard() {
+    const s = this.settings(), rd = typeof PlanRoomDetect !== 'undefined' ? PlanRoomDetect.opts('room') : { layers: '', hatch: true };
+    const short = (v) => v.length > 18 ? v.slice(0, 17) + '…' : v;
+    const summary = `outside ${Math.round(s.tExt * 1000)} · inside ${Math.round(s.tInt * 1000)} · finish ${Math.round(s.fin * 1000)} mm · doors ≤ ${s.doorMax} m · layers ${short(rd.layers || '')}`;
+    const num = (k, label, v, min, max, step) => `<label class="plan-field" style="font-size:12px">${label}<input type="number" min="${min}" max="${max}" step="${step}" data-pw="${k}" value="${v}" style="width:100%"></label>`;
+    return `<details class="pf-settings" data-pw-settings${this._bOpen ? ' open' : ''} style="border:1px solid var(--border-color,#d0d0d0);border-radius:6px;padding:6px 8px;margin-bottom:8px">
+      <summary style="cursor:pointer;font-size:13px"><b>Building</b> <span style="color:var(--text-muted)">${escHtml(summary)}</span></summary>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;margin-top:6px">
+        ${num('b-text', 'Outside wall (mm)', Math.round(s.tExt * 1000), 50, 1000, 5)}
+        ${num('b-tint', 'Inside wall (mm)', Math.round(s.tInt * 1000), 50, 1000, 5)}
+        ${num('b-fin', 'Finish, each face (mm)', Math.round(s.fin * 1000), 0, 100, 1)}
+        ${num('b-door', 'Door gaps up to (m)', s.doorMax, 0.5, 3, 0.1)}
+      </div>
+      <div style="font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted);margin-top:6px">Detect</div>
+      <label class="plan-field" style="font-size:12px">Wall layers (DXF, regex)<input type="text" data-pw="b-layers" value="${escHtml(rd.layers || '')}" style="width:100%"></label>
+      <label style="display:flex;gap:6px;font-size:12px;margin:2px 0"><input type="checkbox" data-pw="b-hatch"${rd.hatch ? ' checked' : ''}> Hatched walls count as walls</label>
+      ${num('b-minlen', 'Shortest wall kept (m)', s.minWallLen, 0, 5, 0.1)}
+      ${(s.skipLayers || []).length ? `<div class="plan-field" style="font-size:12px">Layers left out: ${s.skipLayers.map(l => `<button type="button" class="plan-btn" data-pw="b-unskip" data-l="${escHtml(l)}" title="Use this layer again" style="padding:1px 8px">${escHtml(l)} ✕</button>`).join(' ')}</div>` : ''}
+      <p style="font-size:11px;color:var(--text-muted);margin:4px 0 0">Stored with the project. Draw, Detect and the clean-up of old projects all use these.</p>
+    </details>`;
+  },
+  _bindCard(el) { const d = el.querySelector('[data-pw-settings]'); if (d) d.addEventListener('toggle', () => { this._bOpen = d.open; }); },
+  _onCard(k, t, isClick, isChange) {
+    const s = this.settings(), rd = typeof PlanRoomDetect !== 'undefined' ? PlanRoomDetect.opts('room') : {};
+    const mm = (v, lo, hi) => { const x = parseFloat(v); return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) / 1000 : null; };
+    const num = (v, lo, hi) => { const x = parseFloat(v); return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : null; };
+    if (k === 'b-unskip' && isClick) s.skipLayers = (s.skipLayers || []).filter(l => l !== t.dataset.l);
+    else if (k === 'b-hatch' && isChange) rd.hatch = t.checked;
+    else if (!isChange) return false;
+    else if (k === 'b-text') { const v = mm(t.value, 50, 1000); if (v) s.tExt = v; }
+    else if (k === 'b-tint') { const v = mm(t.value, 50, 1000); if (v) s.tInt = v; }
+    else if (k === 'b-fin') { const v = mm(t.value, 0, 100); s.fin = v || 0; }
+    else if (k === 'b-door') { const v = num(t.value, 0.5, 3); if (v != null) { s.doorMax = v; rd.gapM = v; } }
+    else if (k === 'b-layers') rd.layers = t.value || (typeof PlanRoomDetect !== 'undefined' ? PlanRoomDetect._defLayers('room') : '');
+    else if (k === 'b-minlen') { const v = num(t.value, 0, 5); if (v != null) s.minWallLen = v; }
+    else return false;
+    PlanMarkup.markDirty();
+    if (typeof PlanWallDetect !== 'undefined' && PlanWallDetect.settingsChanged) PlanWallDetect.settingsChanged(k);
+    PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true });
+    return true;
+  },
+
+  // The Draw panel: Walls · Room · Rectangle · Shape, the Building card, then the mode's own options.
+  renderDrawPanel(el, tool) {
+    const s = this.settings(), f = this._f(), cur = tool.id === 'wall' ? 'walls' : tool.id === 'roomrect' ? 'rect' : 'room';
+    const chip = (v, l) => `<button type="button" class="plan-btn" data-pw="dmode" data-v="${v}" aria-pressed="${cur === v}" style="${cur === v ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${l}</button>`;
+    el.innerHTML = `<div class="plan-props-title">Draw</div>
       ${f ? '' : '<p style="color:#b45309;font-size:13px">Calibrate the plan first: walls are drawn at their real thickness.</p>'}
-      <div class="plan-field"><label>Thickness of new walls</label>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px" role="group" aria-label="Draw">${chip('walls', 'Walls')}${chip('room', 'Room')}${chip('rect', 'Rectangle')}${chip('shape', 'Shape…')}</div>
+      ${this.buildingCard()}
+      ${cur === 'walls' ? this._wallOptsHtml() : this._roomOptsHtml(cur === 'rect')}`;
+    this._bindCard(el);
+  },
+  _roomOptsHtml(rect) {
+    const s = this.settings(), f = this._f();
+    return `<p style="font-size:13px;margin:4px 0 8px"><b>The corners you click are the inside of the room</b> (its clear floor). The walls are built outside them, ${Math.round(s.tExt * 1000)} mm thick (Building), so the room’s area is exactly what you click.</p>
+      ${rect ? '<p style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Click two opposite corners, or press, drag and let go. Esc cancels.</p>' : '<p style="font-size:12px;color:var(--text-muted);margin:0 0 8px">Click the corners; Enter or the first corner closes it. Backspace takes one back, Esc cancels.</p>'}
+      ${f ? '<p style="font-size:12px;color:var(--text-muted);margin:4px 0">A side drawn along a wall that is already there (on its face, or closer than a wall’s thickness) uses that wall, so rooms drawn side by side share one wall.</p>' : '<p style="color:#b45309;font-size:13px">Calibrate the plan to build the walls; until then the room is drawn without them.</p>'}`;
+  },
+  _wallOptsHtml() {
+    const s = this.settings();
+    return `<div class="plan-field"><label>Thickness of the walls you draw</label>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${this._chips(s.t, 'st')}
           <label style="display:flex;align-items:center;gap:4px"><input type="number" min="50" max="1000" step="5" data-pw="stmm" value="${Math.round(s.t * 1000)}" aria-label="Thickness in mm" style="width:72px"> mm</label></div></div>
       <div class="plan-field"><label>Clicks are the</label>
         <div style="display:flex;gap:6px;flex-wrap:wrap" role="group" aria-label="Clicks are the">${[['centre', 'Centreline'], ['outer', 'Outside face'], ['inner', 'Inside face']].map(([k, l]) => `<button type="button" class="plan-btn" data-pw="sdraw" data-v="${k}" aria-pressed="${s.draw === k}" style="${s.draw === k ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${l}</button>`).join('')}</div>
-        ${s.draw === 'centre' ? '' : '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">The wall goes on one side of the line you click (shown as you draw); press F to put it on the other side. When you close a loop, the wall goes inside an outside face and outside an inside face, whichever way you drew.</div>'}</div>
+        ${s.draw === 'centre' ? '' : '<div style="font-size:12px;color:var(--text-muted);margin-top:4px">The wall goes on one side of the line you click (shown as you draw); press F to put it on the other side. When you close a loop, the wall goes inside an outside face and outside an inside face, whichever way you drew. Tracing a building outline on its outside face gives its outside walls.</div>'}</div>
       <div class="plan-field"><label>Wall type ${this._kindSel(s.kind, 'skind')}</label></div>
-      <div class="plan-field"><label>Finish each side (mm)
-        <input type="number" min="0" max="100" step="1" data-pw="sfin" value="${Math.round(s.fin * 1000)}" style="width:100%"></label></div>
-      <p style="font-size:12px;color:var(--text-muted);margin:4px 0 10px">Click from corner to corner; clicks snap to wall corners and onto walls (a T). Click the first corner again to close the loop: a room appears inside it. Enter finishes, Backspace takes back the last wall, Esc leaves the tool. Rooms are measured to the wall faces, less the finish.</p>
-      <div class="plan-props-sec">Doors and windows</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 10px"><button type="button" class="plan-btn" data-pw="op-tool" data-v="door"${f ? '' : ' disabled'}>Place doors</button><button type="button" class="plan-btn" data-pw="op-tool" data-v="window"${f ? '' : ' disabled'}>Place windows</button></div>
-      <div class="plan-props-sec">Existing rooms</div>
-      <p style="font-size:12px;color:var(--text-muted);margin:4px 0">Room edges facing each other within 400 mm become one shared wall; outside edges get a ${Math.round(s.tExt * 1000)} mm wall.</p>
-      <button type="button" class="plan-btn" data-pw="convert" style="font-weight:600"${n && f ? '' : ' disabled'}>Make walls from ${n} room${n === 1 ? '' : 's'}</button>`;
+      <p style="font-size:12px;color:var(--text-muted);margin:4px 0 10px">Click from corner to corner; clicks snap to wall corners and onto walls (a T). Click the first corner again to close the loop: a room appears inside it. Enter finishes, Backspace takes back the last wall, Esc leaves the tool. A wall drawn along one already there becomes part of it.</p>`;
   },
+  // The Openings panel: the type to place, then click on a wall.
+  renderOpeningsPanel(el, type) {
+    const f = this._f(), chip = (v, l) => `<button type="button" class="plan-btn" data-pw="op-tool" data-v="${v}" aria-pressed="${type === v}" style="${type === v ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${l}</button>`;
+    el.innerHTML = `<div class="plan-props-title">Openings</div>
+      ${f ? '' : '<p style="color:#b45309;font-size:13px">Calibrate the plan first.</p>'}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px" role="group" aria-label="Type">${chip('door', 'Door')}${chip('window', 'Window')}${chip('opening', 'Opening')}</div>
+      <p style="font-size:12px;color:var(--text-muted);margin:4px 0">Click on a wall to put a ${(this.OPENING[type] || this.OPENING.door).name.toLowerCase()} there (${Math.round((this.OPENING[type] || this.OPENING.door).w * 1000)} mm wide; 50 mm steps with the grid snap). Select its wall to set the width, hinge, the side it opens to and its material; drag it along the wall to move it. Esc stops.</p>`;
+  },
+  // Kept for callers that still ask for the Walls panel by name.
+  renderOptions(el) { this.renderDrawPanel(el, { id: 'wall' }); },
+  renderRoomOptions(el, rect) { this.renderDrawPanel(el, { id: rect ? 'roomrect' : 'room' }); },
 
   roomNote(rm) {
-    return `<div class="plan-field" style="font-size:12px;color:var(--text-muted)">The shape follows its walls: move a wall to change it. <button type="button" class="plan-btn" data-pw="unlink" data-id="${escHtml(rm.id)}" style="padding:1px 8px">Unlink from walls</button></div>`;
+    if (rm.open) return `<div class="plan-field" style="font-size:12px;color:#b45309">The walls round this room don't close, so it keeps its last outline (dashed red). Draw the missing wall, or undo the change that opened it.</div>`;
+    return `<div class="plan-field" style="font-size:12px;color:var(--text-muted)">The room is the space inside its walls. Drag a corner or an edge to move its walls (the room next door follows); Shift-click an edge adds a corner, Alt-click a corner removes it. Delete takes the walls only this room has; delete the wall between two rooms to join them.</div>`;
   },
 
   // Clicks / changes inside the properties panel (routed here by plan-ui.js for any [data-pw]).
@@ -967,16 +1262,13 @@ const PlanWalls = {
     const sel = [...PlanMarkup.selectedIds].map(id => this.byId(id)).filter(Boolean);
     const isClick = e.type === 'click', isChange = e.type === 'change';
     const mm = (v, lo, hi) => { const x = parseFloat(v); return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) / 1000 : null; };
-    if (k === 'convert' && isClick) { this.convertRooms(); return true; }
-    if (k === 'unlink' && isClick) {
-      const rm = (AppState.planMarkup.rooms || []).find(r => r.id === t.dataset.id);
-      if (rm) { rm.wall = false; PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps(); }
-      return true;
-    }
     if (k === 'sdraw' && isClick) { s.draw = t.dataset.v; const tool = PlanTools._tools.wall; if (tool) tool._flip = false; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); return true; }
     if (k === 'st' && isClick) { s.t = +t.dataset.v / 1000; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); return true; }
     if (k === 'stmm' && isChange) { const v = mm(t.value, 50, 1000); if (v) s.t = v; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); return true; }
     if (k === 'skind' && isChange) { s.kind = t.value; if (s.kind === 'internal' && s.t > 0.2) s.t = 0.11; if (s.kind === 'external' && s.t < 0.2) s.t = 0.23; if (s.kind === 'partition' && s.t > 0.12) s.t = 0.1; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); return true; }
+    if (k.startsWith('b-')) return this._onCard(k, t, isClick, isChange) || true;
+    if (k === 'dmode' && isClick) { s.drawMode = t.dataset.v; PlanMarkup.markDirty(); PlanTools.set(this.DRAW_TOOLS[s.drawMode] || 'roomrect'); PlanMarkup.refreshProps(); return true; }
+    if (k === 'stext' && isChange) { const v = mm(t.value, 50, 1000); if (v) s.tExt = v; PlanMarkup.markDirty(); PlanEngine.requestDraw({ fg: true }); return true; }
     if (k === 'sfin' && isChange) { const v = mm(t.value, 0, 100); s.fin = v || 0; PlanMarkup.markDirty(); return true; }
     if (k === 'op-tool' && isClick) { PlanTools.set('wallopening', { type: t.dataset.v }); return true; }
     if (k.startsWith('op-')) {
@@ -1017,10 +1309,16 @@ const PlanWalls = {
   },
   dragNode(d, pt) {
     const z = PlanEngine.view.zoom;
+    if (d.off) {                                         // grabbed by a room corner: the room corner follows the pointer, the wall corner keeps its offset
+      const q = PlanTools.snap(pt, { wantElements: false, ignoreIds: new Set([d.viaRoom && d.viaRoom.id]) });
+      d.node.x = q.x + d.off.x; d.node.y = q.y + d.off.y; d.moved = true;
+      this.rebuild({ quiet: true, live: true }); PlanEngine.requestDraw({ fg: true });
+      return;
+    }
     const other = this.nodes().find(n => n !== d.node && Math.hypot(n.x - pt.x, n.y - pt.y) <= 8 / z);
     const q = other ? { x: other.x, y: other.y } : PlanTools.snap(pt, { wantElements: false });
     d.node.x = q.x; d.node.y = q.y; d.moved = true;
-    this.rebuild({ quiet: true }); PlanEngine.requestDraw({ fg: true });
+    this.rebuild({ quiet: true, live: true }); PlanEngine.requestDraw({ fg: true });
   },
   endNode(d) {
     // dropped onto another corner: the two become one
@@ -1061,7 +1359,7 @@ const PlanWalls = {
     if (f && s.snapGrid) { const step = 0.05 / f; k = Math.round(k / step) * step; }   // 50 mm steps while the grid snap is on
     for (const o of d.p0) { o.n.x = o.x + d.nx * k; o.n.y = o.y + d.ny * k; }
     d.moved = true; d.offM = f ? k * f : null;
-    this.rebuild({ quiet: true }); PlanEngine.requestDraw({ fg: true });
+    this.rebuild({ quiet: true, live: true }); PlanEngine.requestDraw({ fg: true });
   },
   // A press on a door / window: its wall is picked and the opening drags along the wall.
   pressOpening(pt, zoom) {
@@ -1077,6 +1375,79 @@ const PlanWalls = {
     if (AppState.planMarkup.settings.snapGrid) { const st = 0.05 / f; s = Math.round(s / st) * st; }
     d.op.at = s * f; d.op.at = this._span(d.wall, d.op, f, g).c * f; d.moved = true;
     PlanEngine.requestDraw({ fg: true });
+  },
+
+  // ── a selected room on walls: its corners and edges are its walls' (rework part 3) ──
+  // The wall corner under a room corner: the nearest corner of its face's walls, within the walls' reach.
+  roomCornerNode(rm, i) {
+    const f = this._f(), p = rm.points[i]; if (!f || !p) return null;
+    const ws = this._faceWallsOf(rm).map(id => this.byId(id)).filter(Boolean); if (!ws.length) return null;
+    const reach = Math.max(...ws.map(w => w.t / 2 + (w.fin || 0))) / f * 1.6 + 1e-6, ids = new Set();
+    for (const w of ws) { ids.add(w.a); ids.add(w.b); }
+    let best = null, bd = reach;
+    for (const id of ids) { const n = this.node(id); const d = n ? Math.hypot(n.x - p.x, n.y - p.y) : Infinity; if (d < bd) { bd = d; best = n; } }
+    return best;
+  },
+  // The wall a room edge runs along (its face is the edge).
+  roomEdgeWall(rm, i) {
+    const f = this._f(), n = rm.points.length, a = rm.points[i], b = rm.points[(i + 1) % n]; if (!f || !a || !b) return null;
+    const L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 1e-9) return null;
+    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    let best = null, bd = Infinity;
+    for (const id of this._faceWallsOf(rm)) {
+      const w = this.byId(id), g = w && this._geo(w); if (!g) continue;
+      if (Math.abs(((b.x - a.x) * g.uy - (b.y - a.y) * g.ux) / L) > this.PARALLEL_SIN) continue;
+      const h = this._distSeg(m, g.a, g.b), off = Math.abs(h.d - (w.t / 2 + (w.fin || 0)) / f);
+      if (h.t <= 0 || h.t >= 1 || off > 0.02 / f + 1e-6 || off >= bd) continue;
+      bd = off; best = w;
+    }
+    return best;
+  },
+  _selRoomsOnWalls() { return (AppState.planMarkup.rooms || []).filter(r => r.wall && !r.open && PlanMarkup.selectedIds.has(r.id) && (r.points || []).length >= 3); },
+  _roomEdgeHit(rm, pt, zoom) {
+    const n = rm.points.length;
+    for (let i = 0; i < n; i++) if (PlanEngine._distToSeg(pt, rm.points[i], rm.points[(i + 1) % n]) <= 6 / zoom) return i;
+    return -1;
+  },
+  // A press on a selected room's corner (drag the wall corner) or edge (slide that wall).
+  pressRoom(pt, zoom) {
+    for (const rm of this._selRoomsOnWalls()) {
+      const vi = PlanEngine.findVertexAt(rm.points, pt, 8);
+      if (vi >= 0) { const nd = this.roomCornerNode(rm, vi); if (nd) return { kind: 'wallnode', node: nd, viaRoom: rm, off: { x: nd.x - rm.points[vi].x, y: nd.y - rm.points[vi].y }, moved: false }; }
+      const ei = this._roomEdgeHit(rm, pt, zoom);
+      if (ei >= 0) { const w = this.roomEdgeWall(rm, ei); if (w) return this.startMove(w, pt); }
+    }
+    return null;
+  },
+  // Shift-click a selected room's edge: a corner in its wall there.
+  roomShiftClick(pt, zoom) {
+    for (const rm of this._selRoomsOnWalls()) {
+      const ei = this._roomEdgeHit(rm, pt, zoom); if (ei < 0) continue;
+      const w = this.roomEdgeWall(rm, ei); if (!w) continue;
+      const g = this._geo(w), h = this._distSeg(pt, g.a, g.b);
+      this.splitWall(w, { x: h.x, y: h.y });
+      this.changed();
+      return true;
+    }
+    return false;
+  },
+  // Alt-click / double-click a selected room's corner: remove that wall corner.
+  roomAltClick(pt, zoom) {
+    for (const rm of this._selRoomsOnWalls()) {
+      const vi = PlanEngine.findVertexAt(rm.points, pt, 8); if (vi < 0) continue;
+      const nd = this.roomCornerNode(rm, vi); if (!nd) continue;
+      if (!this.removeNode(nd)) { UI.toast('A corner where three or more walls meet stays. Delete a wall instead.', 'info', 4000); return true; }
+      this.changed();
+      return true;
+    }
+    return false;
+  },
+  // The walls that bound only these rooms (none shared with a room that stays): deleting the rooms takes them.
+  wallsOnlyOf(roomIds) {
+    const gone = new Set(roomIds), out = [];
+    this._mapFresh();
+    for (const [wid, rids] of this._faceRooms) if (rids.length && rids.every(id => gone.has(id))) out.push(wid);
+    return out;
   },
 
   // Shift-click on a wall: a corner there (the wall splits in two)
@@ -1225,6 +1596,80 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
         ctx.fillText(`${(len * f).toFixed(2)} m`, (a.x + h.x) / 2, (a.y + h.y) / 2 - t - 6 / zoom);
         ctx.restore();
       }
+    }
+    if (h) PlanTools._drawSnapRing(ctx, h.x, h.y, h.snapped, zoom);
+  },
+});
+
+// ─────────────────────────── the Rectangle room tool ───────────────────────────
+// Click two opposite corners (or press, drag and let go). The rectangle is the room's inside; its walls are built
+// outside it, so the room's area is the rectangle's.
+if (typeof PlanTools !== 'undefined') PlanTools.register({
+  id: 'roomrect', cursor: 'crosshair', _a: null, _hover: null, _downAt: null,
+  onActivate() { this._a = null; this._hover = null; this._downAt = null; if (typeof PlanMarkup !== 'undefined') PlanMarkup.refreshProps(); },
+  cancel() { this._a = null; this._hover = null; this._downAt = null; },
+  _snap(pt) { return PlanTools.snap(pt, { wantElements: false }); },
+  onMove(pt) { this._hover = this._snap(pt); PlanEngine.requestDraw({ fg: true }); },
+  onDown(pt) {
+    const q = this._snap(pt), p = { x: q.x, y: q.y };
+    if (!this._a) { this._a = p; this._downAt = p; PlanEngine.requestDraw({ fg: true }); return; }
+    this._commit(p);
+  },
+  onUp(pt) {
+    // a press-drag-release: the release is the other corner
+    if (!this._a || !this._downAt) return;
+    const q = this._snap(pt), z = PlanEngine.view.zoom;
+    if (Math.hypot(q.x - this._downAt.x, q.y - this._downAt.y) > 8 / z) this._commit({ x: q.x, y: q.y });
+    this._downAt = null;
+  },
+  _rect(a, b) { return [{ x: a.x, y: a.y }, { x: b.x, y: a.y }, { x: b.x, y: b.y }, { x: a.x, y: b.y }]; },
+  _commit(b) {
+    const a = this._a; this._a = null; this._downAt = null;
+    const f = PlanEngine.factor(), z = PlanEngine.view.zoom;
+    if (Math.abs(b.x - a.x) < 4 / z || Math.abs(b.y - a.y) < 4 / z) { UI.toast('Click two opposite corners of the room.', 'info', 3000); PlanEngine.requestDraw({ fg: true }); return; }
+    const pts = this._rect(a, b);
+    let rm = null;
+    if (PlanWalls.wallsOn() && f) {
+      rm = PlanWalls.roomFromOutline(pts);
+      if (!rm) { UI.toast('That room is too small for its walls.', 'warn', 4000); return; }
+    } else {
+      rm = { id: AppState.planGenId('pmrm'), name: PlanMarkup.nextCounter('_room', 'Room '), points: pts, color: null };
+      AppState.planMarkup.rooms.push(rm);
+    }
+    PlanMarkup.selectOnly(rm.id);
+    PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps();
+    if (f) {
+      const A = PlanEngine._polyArea(rm.points) * f * f, W = Math.abs(b.x - a.x) * f, D = Math.abs(b.y - a.y) * f;
+      UI.toast(`${rm.name}: ${A.toFixed(2)} m² inside the walls${Math.abs(A - W * D) > 0.005 ? ` (a side was laid onto the wall already there; you drew ${W.toFixed(2)} × ${D.toFixed(2)} m)` : ''}.`, 'success', 4000);
+    }
+    PlanEngine.requestDraw({ fg: true });
+  },
+  onKey(e) {
+    if (e.key === 'Escape') { if (this._a) { this.cancel(); PlanEngine.requestDraw({ fg: true }); return true; } PlanTools.set('select'); return true; }
+    return false;
+  },
+  drawOverlay(ctx, zoom) {
+    const h = this._hover, a = this._a, f = PlanEngine.factor();
+    if (a && h && (h.x !== a.x || h.y !== a.y)) {
+      const pts = this._rect(a, h), s = PlanWalls.settings();
+      ctx.save();
+      if (f && PlanWalls.wallsOn()) {                       // the walls, outside the room
+        const off = PlanWalls.offsetPoly(pts, pts.map(() => -(s.tExt + 2 * (s.fin || 0)) / f));
+        if (off) {
+          ctx.beginPath(); off.pts.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.closePath();
+          pts.slice().reverse().forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.closePath();
+          ctx.fillStyle = 'rgba(71,85,105,0.45)'; ctx.fill('evenodd');
+        }
+      }
+      ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.closePath();
+      ctx.fillStyle = 'rgba(56,189,248,0.18)'; ctx.fill();
+      ctx.lineWidth = 2 / zoom; ctx.strokeStyle = '#0ea5e9'; ctx.stroke();
+      if (f) {
+        const fs = 12 / zoom; ctx.font = `${fs}px system-ui, sans-serif`; ctx.fillStyle = '#0f172a'; ctx.textAlign = 'center';
+        const W = Math.abs(h.x - a.x) * f, D = Math.abs(h.y - a.y) * f;
+        ctx.fillText(`${W.toFixed(2)} × ${D.toFixed(2)} m · ${(W * D).toFixed(1)} m² inside`, (a.x + h.x) / 2, (a.y + h.y) / 2);
+      }
+      ctx.restore();
     }
     if (h) PlanTools._drawSnapRing(ctx, h.x, h.y, h.snapped, zoom);
   },

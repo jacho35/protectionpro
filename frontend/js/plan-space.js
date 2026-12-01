@@ -17,8 +17,14 @@ const PlanSpace = {
   // ─────────────────────────── the Space section ───────────────────────────
   rows(dom) {
     const c = (typeof PLAN_DEFS !== 'undefined' && PLAN_DEFS.room) ? PLAN_DEFS.room.stroke : '#0ea5e9';
+    if (dom !== 'retic') return [
+      { kind: 'draw', type: 'draw', name: 'Draw', color: c, desc: 'Walls, a room, a rectangle or a shape: what you click is the room’s inside, the walls go outside' },
+      { kind: 'spacedetect', type: 'detect', name: 'Detect', color: c, desc: 'Walls, rooms and doors from the architect’s DXF, or rooms from a plan image' },
+      { kind: 'wallopening', type: 'door', name: 'Openings', color: '#475569', desc: 'Doors, windows and openings: click on a wall' },
+      { kind: 'room', type: 'outdoor', name: 'Outdoor area', color: '#16a34a', desc: 'Draw it round everything: the building is cut out' },
+    ];
     return [
-      { kind: 'room', type: 'room', name: dom === 'retic' ? 'Building' : 'Room', color: c, desc: dom === 'retic' ? 'Click the corners: it blocks the view' : 'Click the corners' },
+      { kind: 'room', type: 'room', name: dom === 'retic' ? 'Building' : 'Room', color: c, desc: dom === 'retic' ? 'Click the corners: it blocks the view' : 'Click the room’s inside corners; the walls go outside them' },
       { kind: 'roomshape', type: 'roomshape', name: 'Room from a shape', color: c, desc: 'Rectangle, L, T, U or any outline' },
       { kind: 'roomdetect', type: 'roomdetect', name: 'Detect room', color: c, desc: 'Every closed room at once from the drawing, or click inside one' },
       { kind: 'wall', type: 'wall', name: 'Walls', color: '#475569', desc: 'Corner to corner; rooms fill in between' },

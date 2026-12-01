@@ -86,7 +86,7 @@ ok('a wall crossing another splits both; a collinear wall is not doubled', () =>
   W.addSegment({ x: 200, y: 0 }, { x: 200, y: 300 }, { t: 0.11 }, 1);
   assert.strictEqual(W.walls().length, 4);
   W.addSegment({ x: 100, y: 100 }, { x: 300, y: 100 }, { t: 0.11 }, 1);
-  assert.strictEqual(W.walls().length, 6);   // only 0–100 / 100–200 / 200–300 / 300–400 pieces plus the vertical two
+  assert.strictEqual(W.walls().length, 4);   // wholly on walls already there: nothing made, nothing split
 });
 ok('removing a corner between two walls joins them; a free end takes its wall', () => {
   W.addSegment({ x: 0, y: 0 }, { x: 100, y: 0 }, { t: 0.11 }, 1);
@@ -200,6 +200,141 @@ ok('drawing along a face: an open chain moves to one side with mitred corners; a
     near(PlanEngine._polyArea(W.offsetChain(p, 11.5, true)), 577 * 377, 1e-6, 'outside face: centreline inside');
     near(PlanEngine._polyArea(W.offsetChain(p, -11.5, true)), 623 * 423, 1e-6, 'inside face: centreline outside');
   }
+});
+
+// ─── the walls rework: walls never overlap, rooms always on walls ───
+const R = (x0, y0, x1, y1) => [{ x: x0 * 100, y: y0 * 100 }, { x: x1 * 100, y: y0 * 100 }, { x: x1 * 100, y: y1 * 100 }, { x: x0 * 100, y: y1 * 100 }];
+ok('walls never overlap: a wall along another (60 mm off) is not made; the part beyond it starts at its end', () => {
+  W.addSegment({ x: 0, y: 0 }, { x: 400, y: 0 }, { t: 0.23 }, 1);
+  assert.deepStrictEqual(W.addSegment({ x: 50, y: 6 }, { x: 350, y: 6 }, { t: 0.11 }, 1), []);
+  const made = W.addSegment({ x: 200, y: 6 }, { x: 600, y: 6 }, { t: 0.11 }, 1);
+  assert.strictEqual(made.length, 1);
+  const w = W.byId(made[0]), a = W.node(w.a);
+  assert.deepStrictEqual([a.x, a.y], [400, 0], 'the new piece joins the old wall at its end');
+  assert.strictEqual(W.overlaps().length, 0);
+  // two walls a whole thickness apart are two walls
+  assert.strictEqual(W.addSegment({ x: 0, y: 40 }, { x: 400, y: 40 }, { t: 0.23 }, 1).length, 1);
+});
+ok('an end inside a wall band goes onto its centreline (a T, no stub in the wall)', () => {
+  W.addSegment({ x: 0, y: 0 }, { x: 400, y: 0 }, { t: 0.23 }, 1);
+  W.addSegment({ x: 200, y: 8 }, { x: 200, y: 300 }, { t: 0.11 }, 1);
+  assert(W.nodes().some(n => n.x === 200 && n.y === 0), 'T node on the centreline');
+  assert.strictEqual(W.walls().length, 3);
+});
+ok('a room from its outline: the corners are the inside, the walls outside; its area is the outline', () => {
+  const rm = W.roomFromOutline(R(0, 0, 3, 4));
+  near(m2(rm), 12, 1e-6, 'room area');
+  assert.strictEqual(rm.wall, true); assert.strictEqual(W.walls().length, 4);
+  const a = W.node(W.walls()[0].a); assert(a.x < 0 && a.y < 0, 'centreline outside the clicks');
+});
+ok('a room drawn against its neighbour (on its wall face) shares one wall; both areas exact', () => {
+  W.roomFromOutline(R(0, 0, 3, 4));
+  const r2 = W.roomFromOutline(R(3.23, 0, 6, 4));          // its left side on the first room's outside wall face
+  assert.strictEqual(W.overlaps().length, 0, 'no stacked walls');
+  assert.strictEqual(W.faces(pm().wallNodes, pm().walls).length, 2);
+  near(m2(pm().rooms[0]), 12, 1e-6, 'first room'); near(m2(r2), 2.77 * 4, 1e-6, 'second room');
+});
+ok('rooms drawn 100 mm apart (less than a wall) end up on one wall, not two overlapping ones', () => {
+  W.roomFromOutline(R(0, 0, 3, 4));
+  W.roomFromOutline(R(3.1, 0, 6, 4));
+  assert.strictEqual(W.overlaps().length, 0);
+  assert.strictEqual(pm().rooms.filter(r => !r.open).length, 2);
+});
+ok('deleting the wall between two rooms makes one room; the larger keeps its name', () => {
+  const a = W.roomFromOutline(R(0, 0, 3, 4), { name: 'Small' });
+  const b = W.roomFromOutline(R(3.23, 0, 8, 4), { name: 'Big' });
+  const shared = W.walls().filter(w => W.roomsOn(w.id).length === 2).map(w => w.id);
+  assert(shared.length >= 1);
+  W.deleteWalls(shared);
+  // the walls left: the top and bottom of the two rooms meet in line with a node between; that is fine
+  const r = W.rebuild();
+  assert.strictEqual(pm().rooms.length, 1); assert.strictEqual(pm().rooms[0].name, 'Big');
+  assert.strictEqual(r.merged.length, 1); assert.strictEqual(r.merged[0].drop, a); assert.strictEqual(pm().rooms[0], b);
+});
+ok('a room whose walls stop closing stays (open) and takes its face again when they close', () => {
+  const rm = W.roomFromOutline(R(0, 0, 3, 4));
+  const w = W.walls()[0], a = { ...W.node(w.a) }, b = { ...W.node(w.b) }, t = w.t;
+  W.deleteWalls([w.id]);
+  W.rebuild();
+  assert.strictEqual(pm().rooms.length, 1); assert.strictEqual(rm.open, true); near(m2(rm), 12, 1e-6, 'last outline kept');
+  W.addSegment(a, b, { t, kind: 'external' }, 1);
+  W.rebuild();
+  assert.strictEqual(rm.open, undefined); near(m2(rm), 12, 1e-6);
+});
+ok('a live drag never merges rooms', () => {
+  W.roomFromOutline(R(0, 0, 3, 4)); W.roomFromOutline(R(3.23, 0, 8, 4));
+  W.deleteWalls(W.walls().filter(w => W.roomsOn(w.id).length === 2).map(w => w.id));
+  W.rebuild({ live: true });
+  assert.strictEqual(pm().rooms.length, 2); assert(pm().rooms.some(r => r.open));
+});
+ok('a room keeps its face while a wall is dragged across its middle (matched by its walls, not its centre)', () => {
+  const big = W.roomFromOutline(R(0, 0, 6, 4), { name: 'Big' });
+  const small = W.roomFromOutline(R(6.23, 0, 7, 4), { name: 'Small' });
+  W.rebuild();
+  const w = W.walls().find(x => W.roomsOn(x.id).length === 2);
+  const d = W.startMove(w, { x: (W.node(w.a).x + W.node(w.b).x) / 2, y: 200 });
+  W.dragMove(d, { x: (W.node(w.a).x + W.node(w.b).x) / 2 - 500, y: 200 });   // 5 m left: past Big's old centre
+  assert.strictEqual(pm().rooms.length, 2);
+  assert(m2(small) > m2(big), 'Small is now the larger room and is still Small');
+});
+ok('opening an old project: stacked walls merge and free rooms get walls; areas listed', () => {
+  // two walls drawn over each other (the bug) round a room on walls, and a free room beside it
+  W.roomFromOutline(R(0, 0, 3, 4));
+  const w = W.walls()[1];
+  W._addRaw({ ...W.node(w.a), x: W.node(w.a).x + 5 }, { ...W.node(w.b), x: W.node(w.b).x + 5 }, { t: 0.11, kind: 'internal' }, 1e-6);
+  pm().rooms.push({ id: 'free', name: 'Store', points: R(3.4, 0, 5, 4), color: null });
+  assert(W.overlaps().length > 0);
+  const rep = W._upgradeFloor();
+  assert.strictEqual(W.overlaps().length, 0, 'no overlaps left');
+  assert.strictEqual(rep.converted, 1); assert(rep.removed >= 1);
+  assert(pm().rooms.every(r => r.wall && !r.open), 'every room on walls');
+  near(m2(pm().rooms[0]), 12, 1e-6, 'the room on walls keeps its area');
+  assert.strictEqual(W._upgradeFloor(), null, 'a second open changes nothing');
+});
+ok('the room outline keeps its corner order (edge-keyed settings stay on their edge)', () => {
+  const rm = W.roomFromOutline(R(1, 1, 4, 3));
+  const p0 = { ...rm.points[0] };
+  W.rebuild();
+  near(rm.points[0].x, p0.x, 1e-6); near(rm.points[0].y, p0.y, 1e-6);
+  near(rm.points[0].x, 100, 1e-6); near(rm.points[0].y, 100, 1e-6);
+});
+
+// ─── part 3: edit the room, its walls follow ───
+ok('a room corner maps to its wall corner, a room edge to the wall it runs along', () => {
+  const rm = W.roomFromOutline(R(0, 0, 4, 3));
+  const nd = W.roomCornerNode(rm, 0);
+  assert(nd && Math.abs(nd.x - rm.points[0].x) < 20 && Math.abs(nd.y - rm.points[0].y) < 20, 'the wall corner next to the room corner');
+  for (let i = 0; i < 4; i++) {
+    const w = W.roomEdgeWall(rm, i), a = rm.points[i], b = rm.points[(i + 1) % 4], g = W._geo(w);
+    assert(w, 'edge ' + i + ' has its wall');
+    near(W._distSeg({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, g.a, g.b).d, 11.5, 1e-6, 'edge on the wall face');
+  }
+});
+ok('dragging a room edge slides its wall: the room and its neighbour change together', () => {
+  const a = W.roomFromOutline(R(0, 0, 4, 3), { name: 'A' }), b = W.roomFromOutline(R(4.23, 0, 8, 3), { name: 'B' });
+  W.rebuild();
+  const ei = a.points.findIndex((p, i) => { const q = a.points[(i + 1) % 4]; return Math.abs(p.x - q.x) < 1e-6 && p.x > 300; });
+  const w = W.roomEdgeWall(a, ei);
+  const d = W.startMove(w, { x: 400, y: 150 }); W.dragMove(d, { x: 450, y: 150 }); W.rebuild();
+  near(m2(a), 4.5 * 3, 1e-6, 'A grows'); near(m2(b), 3.27 * 3, 1e-6, 'B shrinks');
+});
+ok('a wall drawn across a room splits it; the larger part keeps the room, the other is new', () => {
+  const rm = W.roomFromOutline(R(0, 0, 6, 4), { name: 'Hall' });
+  W.rebuild();
+  const made = W.addSegment({ x: 302, y: -20 }, { x: 302, y: 420 }, { t: 0.11 }, 1);
+  const r = W.rebuild({ newWalls: new Set(made) });
+  assert.strictEqual(pm().rooms.length, 2); assert.strictEqual(r.made.length, 1);
+  const other = r.made[0];
+  assert(m2(rm) > m2(other), `Hall (${m2(rm).toFixed(2)}) is the larger part, not ${m2(other).toFixed(2)}`);
+});
+ok('deleting a room takes the walls only it had; the wall shared with a neighbour stays', () => {
+  const a = W.roomFromOutline(R(0, 0, 4, 3), { name: 'A' }), b = W.roomFromOutline(R(4.23, 0, 8, 3), { name: 'B' });
+  W.rebuild();
+  const only = W.wallsOnlyOf([a.id]);
+  const shared = W.walls().filter(w => W.roomsOn(w.id).length === 2).map(w => w.id);
+  assert(only.length >= 3); assert(!only.some(id => shared.includes(id)), 'the shared wall is not taken');
+  pm().rooms = pm().rooms.filter(r => r !== a); W.deleteWalls(only); W.rebuild();
+  assert.strictEqual(pm().rooms.length, 1); assert(!b.open, 'B still closed'); near(m2(b), 3.77 * 3, 1e-6);
 });
 
 console.log(`${n} passed`);
