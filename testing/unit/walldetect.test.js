@@ -119,4 +119,60 @@ ok('Detect: Shift-clicked rooms become one room, with no wall between them', () 
   assert.strictEqual(W.overlaps().length, 0);
 });
 
+// ─── Draw › Envelope ───
+// the design house, a 2 m window gap in the outside wall of the kitchen (x 6–8 on the north side)
+const gapHouse = () => {
+  const cut = (segs, i, x0, x1) => { const [a, , b] = [segs[i][0], 0, segs[i][2]]; const y = segs[i][1]; const lo = Math.min(a, b), hi = Math.max(a, b); segs.splice(i, 1, [lo, y, x0, y], [x1, y, hi, y]); return segs; };
+  return cut(rect(-0.115, -0.115, 12.115, 8.115), 0, 6, 8)
+    .concat(rect(0.115, 0.115, 4.945, 7.885).filter((_, i) => i !== 1), [[4.945, 0.115, 4.945, 6], [4.945, 7, 4.945, 7.885]])
+    .concat(cut(rect(5.055, 0.115, 11.885, 4.445), 0, 6, 8))
+    .concat(rect(5.055, 4.555, 8.445, 7.885).filter((_, i) => i !== 3), [[5.055, 7.885, 5.055, 7], [5.055, 6, 5.055, 4.555]])
+    .concat(rect(8.555, 4.555, 11.885, 7.885));
+};
+ok('Envelope › Pick: the house with a window gap is one outline, its outside face, 230 mm all round, the gap a 2 m window', () => {
+  const res = D.fromLines(gapHouse(), { door: 1.2 });
+  const env = D.envelopesOf(res.walls, 5.5);
+  assert.strictEqual(env.length, 1, 'one building');
+  const e = env[0];
+  assert.strictEqual(e.outer.length, 4, e.outer.map(p => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(' '));
+  near(e.area, 12.23 * 8.23, 1e-6, 'outside face');
+  e.t.forEach(t => near(t, 0.23, 1e-9, 'edge thickness'));
+  assert.strictEqual(e.gaps.length, 1); near(e.gaps[0].w, 2, 1e-9, 'window gap');
+});
+ok('Envelope › Pick: a gap wider than Bridge gaps opens the building (no outline round the rooms)', () => {
+  const env = D.envelopesOf(D.fromLines(gapHouse(), { door: 1.2 }).walls, 1.5);
+  assert(!env.some(e => Math.abs(e.area - 12.23 * 8.23) < 1e-3), 'not closed');
+});
+ok('Envelope › Pick: two buildings apart are two outlines, the larger first', () => {
+  const env = D.envelopesOf(D.fromLines(rect(0, 0, 10, 8).concat(rect(20, 0, 26, 5)), { tExt: 0.23 }).walls, 5.5);
+  assert.strictEqual(env.length, 2); near(env[0].area, 80, 1e-6); near(env[1].area, 30, 1e-6);
+});
+ok('Envelope: walls only, inwards from the outside face; the inside walls drawn later split it into rooms', () => {
+  const r = W.envelopeFromOutline([{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 800 }, { x: 0, y: 800 }], {});
+  assert.strictEqual(r.walls.length, 4); assert.strictEqual(r.room, null);
+  assert.strictEqual(AppState.planMarkup.rooms.length, 0, 'no room');
+  assert(W.walls().every(w => w.kind === 'external' && w.t === 0.23));
+  const xs = W.nodes().map(p => p.x).sort((a, b) => a - b); near(xs[0], 11.5, 1e-6, 'centreline 115 mm in');
+  const made = W.addSegment({ x: 500, y: 11.5 }, { x: 500, y: 788.5 }, { t: 0.11, kind: 'internal' }, 1);
+  W.rebuild({ newWalls: new Set(made) });
+  const areas = AppState.planMarkup.rooms.map(m2).sort((a, b) => a - b);
+  assert.strictEqual(areas.length, 2, areas.join(','));
+  near(areas[0], (5 - 0.23 - 0.055) * (8 - 0.46), 1e-6);
+});
+ok('Envelope: Make the inside one room, per-edge thickness from the drawing, and a window in a gap', () => {
+  const r = W.envelopeFromOutline([{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 800 }, { x: 0, y: 800 }],
+    { room: true, t: [0.23, 0.28, 0.23, 0.28], gaps: [{ a: { x: 600, y: 11.5 }, b: { x: 800, y: 11.5 }, type: 'window' }] });
+  assert(r.room, 'a room');
+  near(m2(r.room), (10 - 0.56) * (8 - 0.46), 1e-6, 'inside the 230 / 280 walls');
+  assert.strictEqual(r.openings, 1);
+  const op = W.walls().flatMap(w => w.openings || [])[0]; assert.strictEqual(op.type, 'window'); near(op.w, 2, 1e-9);
+});
+ok('Draw: Room from a shape is never a remembered mode (old projects with it open in Rectangle)', () => {
+  AppState.planMarkup.settings.walls = { drawMode: 'shape' };
+  assert.strictEqual(W.settings().drawMode, 'rect');
+  assert(!Object.values(W.DRAW_TOOLS).includes('roomshape'));
+  AppState.planMarkup.settings.walls = { drawMode: 'envelope' };
+  assert.strictEqual(W.drawTool(), 'envelope');
+});
+
 console.log(`${n} passed`);

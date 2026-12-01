@@ -18,7 +18,7 @@ const PlanSpace = {
   rows(dom) {
     const c = (typeof PLAN_DEFS !== 'undefined' && PLAN_DEFS.room) ? PLAN_DEFS.room.stroke : '#0ea5e9';
     if (dom !== 'retic') return [
-      { kind: 'draw', type: 'draw', name: 'Draw', color: c, desc: 'Walls, a room, a rectangle or a shape: what you click is the room’s inside, the walls go outside' },
+      { kind: 'draw', type: 'draw', name: 'Draw', color: c, desc: 'The building’s outside walls (Envelope), walls, a room, a rectangle or a shape' },
       { kind: 'spacedetect', type: 'detect', name: 'Detect', color: c, desc: 'Walls, rooms and doors from the architect’s DXF, or rooms from a plan image' },
       { kind: 'wallopening', type: 'door', name: 'Openings', color: '#475569', desc: 'Doors, windows and openings: click on a wall' },
       { kind: 'room', type: 'outdoor', name: 'Outdoor area', color: '#16a34a', desc: 'Draw it round everything: the building is cut out' },
