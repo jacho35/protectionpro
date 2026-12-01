@@ -184,6 +184,90 @@ const PlanWallDetect = {
     if (!r) return [];
     return r.pts.map((p, k) => ({ a: { x: p.x, y: p.y }, b: { ...r.pts[(k + 1) % r.pts.length] }, t, kind: 'external' }));
   },
+  // ─────────────────────────── pure: a building's envelope (Draw › Envelope › Pick) ───────────────────────────
+  /**
+   * Bridge the gaps in a line of walls: two found walls on one line (parallel, centrelines within half the thicker
+   * one) whose ends are 0–maxGap m apart are joined by a piece of the same thickness, so a window or garage-door gap
+   * does not open the building to the outside. walls [{a, b, t}] m → { walls: the walls + the bridges, gaps: [{a, b, w}] }
+   */
+  bridgeGaps(walls, maxGap) {
+    const out = walls.slice(), gaps = [];
+    const W = walls.map(w => { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); return L < 1e-9 ? null : { w, L, ux: (w.b.x - w.a.x) / L, uy: (w.b.y - w.a.y) / L }; });
+    const seen = new Set();
+    for (let i = 0; i < W.length; i++) {
+      const A = W[i]; if (!A) continue;
+      let best = null, cont = false;
+      for (let j = 0; j < W.length && !cont; j++) {
+        const B = W[j]; if (!B || j === i) continue;
+        if (Math.abs(A.ux * B.uy - A.uy * B.ux) > 0.035) continue;                       // within 2°
+        const off = Math.abs((B.w.a.x - A.w.a.x) * -A.uy + (B.w.a.y - A.w.a.y) * A.ux);
+        if (off > Math.max(A.w.t, B.w.t) / 2) continue;                                   // not on one line
+        // along A's axis: A runs 0…L; B's ends
+        const sb = [B.w.a, B.w.b].map(p => (p.x - A.w.a.x) * A.ux + (p.y - A.w.a.y) * A.uy), b0 = Math.min(...sb), b1 = Math.max(...sb);
+        if (b0 <= A.L + 1e-6 && b1 > A.L + 1e-6) { cont = true; break; }                   // A runs on into B: no gap at A's end
+        const g = b0 - A.L;                                                               // B starts after A ends
+        if (g <= 1e-6 || g > maxGap) continue;
+        if (!best || g < best.g) best = { j, g, b0 };
+      }
+      if (!best || cont) continue;
+      const k = i < best.j ? i + ',' + best.j : best.j + ',' + i; if (seen.has(k)) continue; seen.add(k);
+      const B = W[best.j];
+      const pa = A.ux * (A.w.b.x - A.w.a.x) + A.uy * (A.w.b.y - A.w.a.y) >= 0 ? A.w.b : A.w.a;   // A's far end along its axis
+      const pb = { x: A.w.a.x + A.ux * best.b0, y: A.w.a.y + A.uy * best.b0 };
+      const t = Math.max(A.w.t, B.w.t);
+      out.push({ a: { x: pa.x, y: pa.y }, b: pb, t, kind: A.w.kind || 'external', bridge: true });
+      gaps.push({ a: { x: pa.x, y: pa.y }, b: pb, w: best.g });
+    }
+    return { walls: out, gaps };
+  },
+  // A wall's band as a polygon, run on by half its thickness at both ends so corners close.
+  _band(w) {
+    const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 1e-9) return null;
+    const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, h = w.t / 2, nx = -uy * h, ny = ux * h;
+    const a = { x: w.a.x - ux * h, y: w.a.y - uy * h }, b = { x: w.b.x + ux * h, y: w.b.y + uy * h };
+    return [{ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny }, { x: b.x - nx, y: b.y - ny }, { x: a.x - nx, y: a.y - ny }];
+  },
+  // Drop corners that lie on the line of their neighbours (within tol m).
+  _simplify(loop, tol) {
+    let p = loop.slice(), changed = true;
+    while (changed && p.length > 3) {
+      changed = false;
+      for (let i = 0; i < p.length && p.length > 3; i++) {
+        const a = p[(i - 1 + p.length) % p.length], b = p[i], c = p[(i + 1) % p.length];
+        if (this._dist(b, a, c) < tol || Math.hypot(b.x - a.x, b.y - a.y) < tol) { p.splice(i, 1); changed = true; i--; }
+      }
+    }
+    return p;
+  },
+  /**
+   * The outside outline of every building the found walls make: the union of their bands (gaps up to maxGap bridged),
+   * its outer loops only (courtyards and rooms are not the envelope). Each edge carries the thickness of the found
+   * wall whose face it lies on (`t`, null where none: the caller's outside thickness).
+   * walls [{a, b, t}] m → [{ outer: [{x, y}], t: [per edge], gaps: [{a, b, w}] on it, area }] largest first. Pure.
+   */
+  envelopesOf(walls, maxGap) {
+    if (typeof PlanSpace === 'undefined' || !walls.length) return [];
+    const br = this.bridgeGaps(walls, maxGap == null ? 5.5 : maxGap);
+    const bands = br.walls.map(w => this._band(w)).filter(Boolean);
+    const fps = PlanSpace.footprintsOf(bands, 0);
+    return fps.map(fp => {
+      const outer = this._simplify(fp.outer, 0.005);
+      const t = outer.map((p, k) => {
+        const q = outer[(k + 1) % outer.length], m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, L = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+        let best = null;
+        for (const w of br.walls) {
+          const wl = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1;
+          if (Math.abs(((q.x - p.x) * (w.b.y - w.a.y) - (q.y - p.y) * (w.b.x - w.a.x)) / (L * wl)) > 0.035) continue;   // not along the edge
+          const d = this._dist(m, w.a, w.b);
+          if (Math.abs(d - w.t / 2) < 0.01 && (!best || w.t > best)) best = w.t;
+        }
+        return best;
+      });
+      const gaps = br.gaps.filter(g => { const m = { x: (g.a.x + g.b.x) / 2, y: (g.a.y + g.b.y) / 2 }; return outer.some((p, k) => this._dist(m, p, outer[(k + 1) % outer.length]) < 0.45); });
+      return { outer, t, gaps, area: PlanSpace._area(outer) };
+    }).sort((x, y) => y.area - x.area);
+  },
+
   _dist(p, a, b) {
     const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)) : 0;
     return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);

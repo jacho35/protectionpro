@@ -471,7 +471,7 @@ const PLAN_DEFS = {
   // The Lighting tab's drawing tools: zones the lighting is calculated over.
   lightingTools() {
     return [
-      { type: 'draw', kind: 'draw', name: 'Draw', color: this.room.stroke, desc: 'Walls, a room, a rectangle or a shape: what you click is the room’s inside, the walls go outside' },
+      { type: 'draw', kind: 'draw', name: 'Draw', color: this.room.stroke, desc: 'The building’s outside walls (Envelope), walls, a room, a rectangle or a shape' },
       { type: 'detect', kind: 'spacedetect', name: 'Detect', color: this.room.stroke, desc: 'Walls, rooms and doors from the architect’s DXF, or rooms from a plan image' },
       { type: 'door', kind: 'wallopening', name: 'Openings', color: '#475569', desc: 'Doors, windows and openings: click on a wall' },
       { type: 'outdoor', kind: 'room', name: 'Outdoor area', color: '#16a34a', desc: 'Car park, yard, walkway; drawn round the building, the building is cut out' },

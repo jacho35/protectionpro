@@ -200,7 +200,11 @@ const PlanWalls = {
     w.doorMax = num(w.doorMax, 0.5, 3, 1.2); // a gap in a wall up to this is a door (Detect); also Detect room's gap to close
     w.minWallLen = num(w.minWallLen, 0, 5, 0.6);   // Detect: shorter found pieces start dropped
     if (!Array.isArray(w.skipLayers)) w.skipLayers = []; w.skipLayers = w.skipLayers.filter(v => typeof v === 'string').slice(0, 50);   // DXF layers Detect leaves out
-    w.drawMode = ['walls', 'room', 'rect', 'shape'].includes(w.drawMode) ? w.drawMode : 'rect';   // the Draw row's last mode
+    w.drawMode = ['envelope', 'walls', 'room', 'rect'].includes(w.drawMode) ? w.drawMode : 'rect';   // the Draw row's last mode (Room from a shape is an action, never a mode)
+    w.envBy = ['pick', 'corners', 'rect'].includes(w.envBy) ? w.envBy : 'pick';   // Envelope: the outline from the drawing, clicked corners or a rectangle
+    w.envRoom = w.envRoom === true;                                  // Envelope: the inside becomes one room (off: walls only)
+    w.envOpenings = w.envOpenings !== false;                         // Envelope › Pick: doors and windows in the drawing's gaps
+    w.envGap = num(w.envGap, 0.5, 10, 5.5);                          // Envelope › Pick: gaps in a line of walls up to this are bridged (windows, garage doors)
     return w;
   },
 
@@ -519,7 +523,7 @@ const PlanWalls = {
     }
     return null;
   },
-  // Door gaps Detect room bridged ([{a, b}] world, across the opening): a door in the wall that now runs there.
+  // Door gaps Detect room bridged ([{a, b, type?}] world, across the opening): a door (or `type`) in the wall that now runs there.
   addDoorsFromGaps(gaps) {
     const f = this._f(); if (!f || !gaps || !gaps.length) return 0;
     let n = 0;
@@ -536,7 +540,7 @@ const PlanWalls = {
       }
       if (!best) continue;
       if ((best.w.openings || []).some(op => Math.abs(op.at - best.s * f) < Math.max(op.w, wM) / 2)) continue;   // the gap on the other face of the same wall
-      if (this.addOpening(best.w, 'door', best.s * f, Math.round(wM * 20) / 20)) n++;
+      if (this.addOpening(best.w, gp.type || 'door', best.s * f, Math.round(wM * 20) / 20)) n++;
     }
     return n;
   },
@@ -1158,10 +1162,41 @@ const PlanWalls = {
   },
 
   // ─────────────────────────── the Space panels: Draw, Openings, the Building card ───────────────────────────
-  DRAW_TOOLS: { walls: 'wall', room: 'room', rect: 'roomrect', shape: 'roomshape' },
+  DRAW_TOOLS: { envelope: 'envelope', walls: 'wall', room: 'room', rect: 'roomrect' },
   // The tool the Draw row arms: the last Draw mode used.
   drawTool() { return this.DRAW_TOOLS[this.settings().drawMode] || 'roomrect'; },
-  isDrawTool(t) { return !!t && (t.id === 'wall' || t.id === 'roomrect' || (t.id === 'room' && !(t._opts && t._opts.type === 'outdoor'))); },
+  isDrawTool(t) { return !!t && (t.id === 'wall' || t.id === 'roomrect' || t.id === 'envelope' || (t.id === 'room' && !(t._opts && t._opts.type === 'outdoor'))); },
+
+  /**
+   * A building's envelope: `loop` (world px, closed) is the **outside face**; its walls are built inwards from it,
+   * edge k `t[k]` m thick (null / missing → the Building card's outside thickness), type External, through addSegment
+   * (so it never doubles a wall already there). The inside is left without a room unless `room` (then one room
+   * fills it). `gaps` [{a, b, type}] world px: doors / windows put in the new walls.
+   * → { walls: [ids], room, openings: n } or null (not calibrated / too small for its walls)
+   */
+  envelopeFromOutline(loop, o) {
+    o = o || {};
+    const f = this._f(), s = this.settings();
+    if (!f || !loop || loop.length < 3) return null;
+    const P = loop.map(p => ({ x: p.x, y: p.y })), fin = s.fin || 0;
+    const T = P.map((_, k) => (o.t && o.t[k] > 0.04 && o.t[k] < 1.01) ? o.t[k] : s.tExt);
+    const off = this.offsetPoly(P, T.map(t => (t / 2 + fin) / f));
+    if (!off) return null;
+    const tol = Math.max(0.01 / f, 1e-6), ring = off.pts, n = ring.length, made = [];
+    for (let k = 0; k < n; k++) {
+      const e = off.src[k] >= 0 ? off.src[k] : off.src[(k + 1) % n];   // a step between two thicknesses takes the next edge's
+      made.push(...this.addSegment(ring[k], ring[(k + 1) % n], { t: T[e] != null ? T[e] : s.tExt, fin, kind: 'external' }, tol));
+    }
+    const r = this.rebuild({ newWalls: o.room ? new Set(made) : null, quiet: true });
+    const openings = o.gaps && o.gaps.length ? this.addDoorsFromGaps(o.gaps) : 0;
+    return { walls: made, room: (r.made || [])[0] || null, openings };
+  },
+  // After an envelope: Draw goes on with the inside walls (centreline, the Building card's inside thickness).
+  afterEnvelope() {
+    const s = this.settings();
+    s.drawMode = 'walls'; s.t = s.tInt; s.kind = 'internal'; s.draw = 'centre';
+    if (typeof PlanTools !== 'undefined') PlanTools.set('wall');
+  },
 
   /**
    * The one Building settings card (a folded <details>, its summary the values in use): outside / inside wall
@@ -1210,16 +1245,38 @@ const PlanWalls = {
     return true;
   },
 
-  // The Draw panel: Walls · Room · Rectangle · Shape, the Building card, then the mode's own options.
+  // The Draw panel: the modes (Envelope · Walls · Room · Rectangle), Room from a shape… (an action: it opens its dialog
+  // and Draw stays in its mode), the Building card, then the mode's own options.
   renderDrawPanel(el, tool) {
-    const s = this.settings(), f = this._f(), cur = tool.id === 'wall' ? 'walls' : tool.id === 'roomrect' ? 'rect' : 'room';
+    const s = this.settings(), f = this._f(), cur = tool.id === 'wall' ? 'walls' : tool.id === 'roomrect' ? 'rect' : tool.id === 'envelope' ? 'envelope' : 'room';
     const chip = (v, l) => `<button type="button" class="plan-btn" data-pw="dmode" data-v="${v}" aria-pressed="${cur === v}" style="${cur === v ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${l}</button>`;
     el.innerHTML = `<div class="plan-props-title">Draw</div>
       ${f ? '' : '<p style="color:#b45309;font-size:13px">Calibrate the plan first: walls are drawn at their real thickness.</p>'}
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px" role="group" aria-label="Draw">${chip('walls', 'Walls')}${chip('room', 'Room')}${chip('rect', 'Rectangle')}${chip('shape', 'Shape…')}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px" role="group" aria-label="Draw">${chip('envelope', 'Envelope')}${chip('walls', 'Walls')}${chip('room', 'Room')}${chip('rect', 'Rectangle')}</div>
+      ${typeof RoomShape !== 'undefined' ? '<button type="button" class="plan-btn" data-pw="dshape" title="Rectangle, L, T, U or any outline, typed in sizes. Draw stays in the mode it is in." style="width:100%;border-style:dashed;margin-bottom:8px">Room from a shape…</button>' : ''}
       ${this.buildingCard()}
-      ${cur === 'walls' ? this._wallOptsHtml() : this._roomOptsHtml(cur === 'rect')}`;
+      ${cur === 'walls' ? this._wallOptsHtml() : cur === 'envelope' ? this._envOptsHtml(tool) : this._roomOptsHtml(cur === 'rect')}`;
     this._bindCard(el);
+  },
+  _envOptsHtml(tool) {
+    const s = this.settings(), by = s.envBy;
+    const seg = (v, l) => `<button type="button" class="plan-btn" data-pw="envby" data-v="${v}" aria-pressed="${by === v}" style="flex:1;${by === v ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${l}</button>`;
+    const help = {
+      pick: 'Point inside a building: the outside outline of its walls on the DXF lights up. Click to build it. Shift-click adds a building to a set (Enter builds the set), Alt-click takes one out.',
+      corners: 'Click the outside corners of the building; click the first corner, or press Enter, to close it. Backspace takes one back, Esc cancels.',
+      rect: 'Click two opposite outside corners, or press, drag and let go. Esc cancels.',
+    }[by];
+    const env = tool && tool._env;
+    const found = by === 'pick' && env ? (env.err ? `<p style="font-size:12px;color:#b45309;margin:4px 0">${escHtml(env.err)}</p>` : `<p style="font-size:12px;color:var(--text-muted);margin:4px 0">${env.list.length} building outline${env.list.length === 1 ? '' : 's'} found on the drawing${tool._set && tool._set.length ? ` · ${tool._set.length} in the set` : ''}.</p>`) : '';
+    return `<p style="font-size:13px;margin:4px 0 8px"><b>Only the outside walls of the building.</b> The outline is the building’s outside face; the walls go inwards from it, ${Math.round(s.tExt * 1000)} mm thick (Building)${by === 'pick' ? ', or as thick as the drawing shows them' : ''}.</p>
+      <div class="plan-field"><label>Take the outline by</label>
+        <div style="display:flex;gap:6px" role="group" aria-label="Take the outline by">${seg('pick', 'Pick')}${seg('corners', 'Corners')}${seg('rect', 'Rectangle')}</div></div>
+      <p style="font-size:12px;color:var(--text-muted);margin:4px 0 8px">${help}</p>
+      ${found}
+      ${by === 'pick' ? `<label class="plan-field" style="font-size:12px">Bridge gaps in a wall up to (m) <input type="number" min="0.5" max="10" step="0.1" data-pw="envgap" value="${s.envGap}" style="width:72px"></label>
+      <label style="display:flex;gap:6px;font-size:13px;margin:4px 0"><input type="checkbox" data-pw="envopen"${s.envOpenings ? ' checked' : ''}> Doors and windows in the drawing’s gaps</label>` : ''}
+      <label style="display:flex;gap:6px;font-size:13px;margin:4px 0"><input type="checkbox" data-pw="envroom"${s.envRoom ? ' checked' : ''}> <span>Make the inside one room <span style="color:var(--text-muted)">(off: walls only; rooms come as you draw the inside walls)</span></span></label>
+      <p style="font-size:12px;color:var(--text-muted);margin:4px 0 10px">Once it is built, Draw goes on with <b>Walls</b> at the inside thickness: a wall from one envelope wall to another splits the inside into rooms.</p>`;
   },
   _roomOptsHtml(rect) {
     const s = this.settings(), f = this._f();
@@ -1268,6 +1325,11 @@ const PlanWalls = {
     if (k === 'skind' && isChange) { s.kind = t.value; if (s.kind === 'internal' && s.t > 0.2) s.t = 0.11; if (s.kind === 'external' && s.t < 0.2) s.t = 0.23; if (s.kind === 'partition' && s.t > 0.12) s.t = 0.1; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); return true; }
     if (k.startsWith('b-')) return this._onCard(k, t, isClick, isChange) || true;
     if (k === 'dmode' && isClick) { s.drawMode = t.dataset.v; PlanMarkup.markDirty(); PlanTools.set(this.DRAW_TOOLS[s.drawMode] || 'roomrect'); PlanMarkup.refreshProps(); return true; }
+    if (k === 'dshape' && isClick) { if (typeof RoomShape !== 'undefined') RoomShape.open(); return true; }   // an action: Draw keeps its mode
+    if (k === 'envby' && isClick) { s.envBy = t.dataset.v; PlanMarkup.markDirty(); const tl = PlanTools._tools.envelope; if (tl && PlanTools.active === tl) tl.reset(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); return true; }
+    if (k === 'envroom' && isChange) { s.envRoom = t.checked; PlanMarkup.markDirty(); return true; }
+    if (k === 'envopen' && isChange) { s.envOpenings = t.checked; PlanMarkup.markDirty(); return true; }
+    if (k === 'envgap' && isChange) { const x = parseFloat(t.value); if (Number.isFinite(x)) s.envGap = Math.max(0.5, Math.min(10, x)); PlanMarkup.markDirty(); const tl = PlanTools._tools.envelope; if (tl && PlanTools.active === tl) tl.reset(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); return true; }
     if (k === 'stext' && isChange) { const v = mm(t.value, 50, 1000); if (v) s.tExt = v; PlanMarkup.markDirty(); PlanEngine.requestDraw({ fg: true }); return true; }
     if (k === 'sfin' && isChange) { const v = mm(t.value, 0, 100); s.fin = v || 0; PlanMarkup.markDirty(); return true; }
     if (k === 'op-tool' && isClick) { PlanTools.set('wallopening', { type: t.dataset.v }); return true; }
@@ -1672,6 +1734,183 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
       ctx.restore();
     }
     if (h) PlanTools._drawSnapRing(ctx, h.x, h.y, h.snapped, zoom);
+  },
+});
+
+// ─────────────────────────── the Envelope tool (Draw › Envelope) ───────────────────────────
+// Only the outside walls of a building, from its outside face: picked off the DXF (the outer outline of the walls Detect
+// finds, gaps bridged), clicked corner by corner, or a rectangle. The walls go inwards; the inside stays without a room
+// unless Make the inside one room is ticked. Then Draw goes on with Walls at the inside thickness.
+if (typeof PlanTools !== 'undefined') PlanTools.register({
+  id: 'envelope', cursor: 'crosshair',
+  _env: null,        // Pick: { list: [{ outer, t, gaps }] (world px), err } — found once per activation / setting change
+  _hoverEnv: null,   // Pick: the outline under the pointer
+  _set: [],          // Pick: outlines Shift-clicked into the set
+  _pts: null,        // Corners: the corners clicked
+  _a: null, _downAt: null,   // Rectangle: the first corner, and where a press began
+  _hover: null,
+  _by() { return PlanWalls.settings().envBy; },
+  reset() { this._env = null; this._hoverEnv = null; this._set = []; this._pts = null; this._a = null; this._downAt = null; this._hover = null; },
+  onActivate() { this.reset(); if (this._by() === 'pick') this._find(); if (typeof PlanMarkup !== 'undefined') PlanMarkup.refreshProps(); },
+  onDeactivate() { this.reset(); },
+  cancel() { this._pts = null; this._a = null; this._downAt = null; this._set = []; },
+
+  // Pick: every building outline on the visible DXFs (Detect's wall lines → walls → the outer outline of their bands).
+  _find() {
+    const f = PlanEngine.factor(), s = PlanWalls.settings(), D = typeof PlanWallDetect !== 'undefined' ? PlanWallDetect : null;
+    this._env = { list: [], err: null };
+    if (!f) { this._env.err = 'Calibrate the plan first: walls are built at their real thickness.'; return; }
+    if (!D) { this._env.err = 'Wall detection is not loaded.'; return; }
+    const { lines, dxfs } = D._lines(f);
+    if (!dxfs) { this._env.err = 'Pick reads the walls on a DXF drawing, and this floor has none. Use Corners or Rectangle on a plan image.'; return; }
+    if (!lines.length) { this._env.err = `No lines on the wall layers (${D._rd().layers}). Set them in the Building card.`; return; }
+    const res = D.review(D.fromLines(lines, { tExt: s.tExt, tInt: s.tInt, door: s.doorMax }), s.minWallLen);
+    const walls = res.walls.filter(w => !w.drop);
+    const px = (p) => ({ x: p.x / f, y: p.y / f });
+    // the doors Detect found (merged gaps ≤ the door gap): across the wall they sit in
+    const doors = D.keptDoors(res).map(d => {
+      const w = D.wallAt(walls, d, 0.05); if (!w) return null;
+      const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, ux = (w.b.x - w.a.x) / L * d.w / 2, uy = (w.b.y - w.a.y) / L * d.w / 2;
+      return { a: { x: d.x - ux, y: d.y - uy }, b: { x: d.x + ux, y: d.y + uy } };
+    }).filter(Boolean);
+    this._env.list = D.envelopesOf(walls, s.envGap).map(e => ({
+      outer: e.outer.map(px), t: e.t,
+      gaps: e.gaps.map(g => ({ a: px(g.a), b: px(g.b), type: g.w <= s.doorMax ? 'door' : 'window' }))
+        .concat(doors.filter(g => { const m = { x: (g.a.x + g.b.x) / 2, y: (g.a.y + g.b.y) / 2 }; return e.outer.some((p, k) => D._dist(m, p, e.outer[(k + 1) % e.outer.length]) < 0.45); })
+          .map(g => ({ a: px(g.a), b: px(g.b), type: 'door' }))),
+    }));
+    if (!this._env.list.length) this._env.err = 'No closed building outline found on the wall layers. Use Corners or Rectangle, or widen Bridge gaps.';
+  },
+  _envAt(pt) {
+    if (!this._env) this._find();
+    let best = null, ba = Infinity;
+    this._env.list.forEach((e, i) => { if (!PlanWalls._pip(pt, e.outer)) return; const a = Math.abs(PlanWalls._sa(e.outer)); if (a < ba) { ba = a; best = i; } });
+    return best;
+  },
+
+  _build(list) {
+    const s = PlanWalls.settings(); let n = 0, w = 0, op = 0, bad = 0;
+    for (const e of list) {
+      const r = PlanWalls.envelopeFromOutline(e.outer, { t: e.t, room: s.envRoom, gaps: s.envOpenings ? e.gaps : null });
+      if (!r) { bad++; continue; }
+      n++; w += r.walls.length; op += r.openings;
+    }
+    this.reset();
+    if (!n) { UI.toast('That outline is too small for its outside walls.', 'warn', 4000); PlanEngine.requestDraw({ fg: true }); return; }
+    PlanMarkup.snapshot(); PlanMarkup.markDirty();
+    UI.toast(`Envelope${n > 1 ? `s of ${n} buildings` : ''} built: ${w} outside wall${w === 1 ? '' : 's'}${op ? `, ${op} door${op === 1 ? '' : 's'} / window${op === 1 ? '' : 's'}` : ''}${bad ? ` (${bad} too small, left out)` : ''}. Now draw the inside walls.`, 'success', 5000);
+    PlanWalls.afterEnvelope();
+    PlanEngine.requestDraw({ fg: true });
+  },
+  _snap(pt) {
+    const z = PlanEngine.view.zoom;
+    if (this._pts && this._pts.length >= 3 && Math.hypot(pt.x - this._pts[0].x, pt.y - this._pts[0].y) <= 10 / z) return { x: this._pts[0].x, y: this._pts[0].y, snapped: 'vtx' };
+    return PlanTools.snap(pt, { wantElements: false });
+  },
+  _rect(a, b) { return [{ x: a.x, y: a.y }, { x: b.x, y: a.y }, { x: b.x, y: b.y }, { x: a.x, y: b.y }]; },
+  onMove(pt) {
+    if (this._by() === 'pick') this._hoverEnv = this._envAt(pt); else this._hover = this._snap(pt);
+    PlanEngine.requestDraw({ fg: true });
+  },
+  onDown(pt, e) {
+    if (!PlanEngine.factor()) { UI.toast('Calibrate the plan first: walls are built at their real thickness.', 'warn', 5000); return; }
+    const by = this._by();
+    if (by === 'pick') {
+      const i = this._envAt(pt);
+      if (i == null) { if (!(e && (e.shiftKey || e.altKey))) UI.toast(this._env.err || 'No building outline here: point inside a building on the drawing.', 'info', 4000); return; }
+      if (e && e.altKey) { this._set = this._set.filter(j => j !== i); }
+      else if (e && e.shiftKey) { this._set = this._set.includes(i) ? this._set.filter(j => j !== i) : this._set.concat([i]); }
+      else { const ids = this._set.includes(i) ? this._set : this._set.concat([i]); this._build(ids.map(j => this._env.list[j])); return; }
+      PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true });
+      return;
+    }
+    const q = this._snap(pt), p = { x: q.x, y: q.y };
+    if (by === 'rect') {
+      if (!this._a) { this._a = p; this._downAt = p; PlanEngine.requestDraw({ fg: true }); return; }
+      this._commitRect(p); return;
+    }
+    if (!this._pts) { this._pts = [p]; PlanEngine.requestDraw({ fg: true }); return; }
+    if (this._pts.length >= 3 && Math.hypot(p.x - this._pts[0].x, p.y - this._pts[0].y) < 1e-6) { this._closeCorners(); return; }
+    const last = this._pts[this._pts.length - 1];
+    if (Math.hypot(p.x - last.x, p.y - last.y) < 2 / PlanEngine.view.zoom) { if (this._pts.length >= 3) this._closeCorners(); return; }
+    this._pts.push(p); PlanEngine.requestDraw({ fg: true });
+  },
+  onUp(pt) {
+    if (this._by() !== 'rect' || !this._a || !this._downAt) return;
+    const q = this._snap(pt);
+    if (Math.hypot(q.x - this._downAt.x, q.y - this._downAt.y) > 8 / PlanEngine.view.zoom) this._commitRect({ x: q.x, y: q.y });
+    this._downAt = null;
+  },
+  _commitRect(b) {
+    const a = this._a, z = PlanEngine.view.zoom; this._a = null; this._downAt = null;
+    if (Math.abs(b.x - a.x) < 4 / z || Math.abs(b.y - a.y) < 4 / z) { UI.toast('Click two opposite outside corners of the building.', 'info', 3000); PlanEngine.requestDraw({ fg: true }); return; }
+    this._build([{ outer: this._rect(a, b), t: null, gaps: [] }]);
+  },
+  _closeCorners() { const pts = this._pts; this._pts = null; this._build([{ outer: pts, t: null, gaps: [] }]); },
+  // Backspace with a Pick set drops its last outline (before the editor's own Backspace can delete the selection).
+  keyFirst(e) {
+    if (e.key === 'Backspace' && this._by() === 'pick' && this._set.length) { this._set.pop(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); return true; }
+    return false;
+  },
+  onKey(e) {
+    const by = this._by();
+    if (e.key === 'Enter') {
+      if (by === 'pick' && this._set.length) { this._build(this._set.map(j => this._env.list[j])); return true; }
+      if (by === 'corners' && this._pts && this._pts.length >= 3) { this._closeCorners(); return true; }
+      return false;
+    }
+    if (e.key === 'Backspace') {
+      if (by === 'pick' && this._set.length) { this._set.pop(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); return true; }
+      if (by === 'corners' && this._pts) { this._pts.pop(); if (!this._pts.length) this._pts = null; PlanEngine.requestDraw({ fg: true }); return true; }
+      return false;
+    }
+    if (e.key === 'Escape') {
+      if (this._pts || this._a || this._set.length) { this.cancel(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); return true; }
+      PlanTools.set('select'); return true;
+    }
+    return false;
+  },
+  // The walls an outline would get: its band, inwards from the outside face.
+  _drawBand(ctx, outer, t) {
+    const f = PlanEngine.factor(), s = PlanWalls.settings(); if (!f) return;
+    const off = PlanWalls.offsetPoly(outer, outer.map((_, k) => ((t && t[k] > 0.04 ? t[k] : s.tExt) + 2 * (s.fin || 0)) / f));
+    if (!off) return;
+    ctx.beginPath(); outer.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.closePath();
+    off.pts.slice().reverse().forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.closePath();
+    ctx.fillStyle = 'rgba(71,85,105,0.5)'; ctx.fill('evenodd');
+  },
+  _path(ctx, pts, closed) { ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); if (closed) ctx.closePath(); },
+  drawOverlay(ctx, zoom) {
+    const by = this._by();
+    ctx.save();
+    if (by === 'pick' && this._env) {
+      this._env.list.forEach((e, i) => {
+        const lit = i === this._hoverEnv, inSet = this._set.includes(i);
+        if (lit || inSet) this._drawBand(ctx, e.outer, e.t);
+        this._path(ctx, e.outer, true);
+        if (lit || inSet) { ctx.fillStyle = 'rgba(37,99,235,0.06)'; ctx.fill(); }
+        ctx.strokeStyle = '#2563eb'; ctx.lineWidth = (lit || inSet ? 3 : 1.2) / zoom;
+        ctx.setLineDash(inSet ? [] : [10 / zoom, 6 / zoom]); ctx.globalAlpha = lit || inSet ? 1 : 0.45; ctx.stroke();
+        ctx.setLineDash([]); ctx.globalAlpha = 1;
+      });
+    }
+    const h = this._hover;
+    if (by === 'corners' && this._pts) {
+      const pts = h ? this._pts.concat([{ x: h.x, y: h.y }]) : this._pts;
+      if (pts.length >= 3) this._drawBand(ctx, pts, null);
+      this._path(ctx, pts, false); ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2 / zoom; ctx.setLineDash([10 / zoom, 6 / zoom]); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (by === 'rect' && this._a && h && (h.x !== this._a.x || h.y !== this._a.y)) {
+      const pts = this._rect(this._a, h), f = PlanEngine.factor();
+      this._drawBand(ctx, pts, null);
+      this._path(ctx, pts, true); ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2 / zoom; ctx.setLineDash([10 / zoom, 6 / zoom]); ctx.stroke(); ctx.setLineDash([]);
+      if (f) {
+        const fs = 12 / zoom; ctx.font = `${fs}px system-ui, sans-serif`; ctx.fillStyle = '#0f172a'; ctx.textAlign = 'center';
+        ctx.fillText(`${(Math.abs(h.x - this._a.x) * f).toFixed(2)} × ${(Math.abs(h.y - this._a.y) * f).toFixed(2)} m outside`, (this._a.x + h.x) / 2, (this._a.y + h.y) / 2);
+      }
+    }
+    ctx.restore();
+    if (h && by !== 'pick') PlanTools._drawSnapRing(ctx, h.x, h.y, h.snapped, zoom);
   },
 });
 
