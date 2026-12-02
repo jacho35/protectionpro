@@ -800,7 +800,7 @@ def _principal(request: Request, db):
         gid = int(payload["gid"]) if payload.get("amr") == "mcp" else None
     except (jwt.PyJWTError, KeyError, ValueError, TypeError):
         return None
-    if payload.get("amr") == "automation":
+    if payload.get("amr") == "automation" or payload.get("page"):
         return None                      # a headless page's token is not an MCP client
     user = db.query(User).filter(User.id == uid).first()
     if user is None or not user.is_active or int(payload.get("tv", 0) or 0) != (user.token_version or 0):

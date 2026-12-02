@@ -7,8 +7,9 @@ functions through ``Automation`` (frontend/js/automation.js), optionally saves, 
 returns what they returned.
 
 Each call gets a fresh browser context (no shared storage) signed in with a short-lived
-page token for the caller (routes/automation.py mints it). Every request the page makes
-outside the app's own origin is aborted, so a script can't reach the server's network.
+page token for the caller (routes/automation.py mints it). Nothing the page does can
+leave the app's own origin: requests and WebSockets elsewhere are aborted, everything
+else is sent to a proxy that doesn't exist, and WebRTC can't send UDP.
 The browser starts on first use and closes after ``IDLE_S`` seconds unused.
 
 Needs ``pip install playwright && playwright install --with-deps chromium`` (the
@@ -18,6 +19,7 @@ backend image does this); without it ``available()`` is False and the route says
 import asyncio
 import json
 import os
+import re
 import time
 from typing import Any, Optional
 from urllib.parse import urlsplit
@@ -65,10 +67,18 @@ async def _get_browser():
         if _browser is None or not _browser.is_connected():
             if _pw is None:
                 _pw = await async_playwright().start()
-            args = ["--disable-dev-shm-usage"]
+            # Belt and braces with the per-request guard in run(): every connection that
+            # isn't to the app itself (WebSockets included) goes to a proxy that doesn't
+            # exist, and WebRTC may not send UDP outside a proxy.
+            args = ["--disable-dev-shm-usage",
+                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                    "--webrtc-ip-handling-policy=disable_non_proxied_udp"]
+            host = urlsplit(self_url()).netloc
+            proxy = {"server": "http://127.0.0.1:9", "bypass": f"<-loopback>,{host}"}  # this order
             sandbox = os.environ.get("PP_AUTOMATION_SANDBOX", "1") != "0"
             try:
-                _browser = await _pw.chromium.launch(headless=True, chromium_sandbox=sandbox, args=args)
+                _browser = await _pw.chromium.launch(headless=True, chromium_sandbox=sandbox,
+                                                     args=args, proxy=proxy)
             except PlaywrightError as e:
                 if sandbox and "sandbox" in str(e).lower():
                     raise AutomationError(
@@ -146,6 +156,13 @@ async def run(token: str, *, project_id: Optional[int], action: Optional[str] = 
                 else:
                     await route.abort("blockedbyclient")
             await ctx.route("**/*", guard)
+
+            async def ws_guard(ws):
+                if _same_origin(ws.url.replace("ws", "http", 1), origin):
+                    ws.connect_to_server()
+                else:
+                    await ws.close(code=1008, reason="blocked")
+            await ctx.route_web_socket(re.compile(".*"), ws_guard)
             await ctx.add_init_script(script=f"({_INIT})({_js([token])})")
             page = await ctx.new_page()
             page.on("pageerror", lambda e: len(errors) < MAX_ERRORS and errors.append(str(e)))

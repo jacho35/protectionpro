@@ -67,9 +67,8 @@ def test_parse_path_forms():
     ("GET", "/api/auth/users", "mcp:read mcp:write", False),
     ("GET", "/api/admin/projects", "mcp:read mcp:write", False),
     ("PUT", "/api/settings/email", "mcp:read mcp:write", False),
-    ("GET", "/api/notifications", "mcp:read", False),
-    ("GET", "/api/notifications", "mcp:read mcp:app", True),
-    ("GET", "/api/auth/users", "mcp:read mcp:app", False),
+    ("GET", "/api/notifications", "mcp:read mcp:write", False),
+    ("GET", "/api/projects/3/shares", "mcp:read mcp:write", False),
 ])
 def test_mcp_route_rules(method, path, scope, ok):
     assert _mcp_allowed(method, path, scope) is ok
@@ -171,21 +170,37 @@ def test_automation_checks_access(client, monkeypatch):
               project_id=pid, action="overview", save=True)
 
 
-def test_scoped_automation_page_token_follows_mcp_rules(client):
+def test_scoped_automation_page_token_follows_mcp_rules(client, monkeypatch):
+    monkeypatch.setenv("PP_AUTOMATION", "0")
     from backend.models.database import get_db
     from backend.main import app
     db = next(app.dependency_overrides[get_db]())
     user = db.query(User).first()
-    page = create_access_token(user, amr="automation", extra={"scope": "mcp:app mcp:read"})
+    page = create_access_token(user, amr="automation", extra={"scope": "mcp:read"})
     h = {"Authorization": f"Bearer {page}"}
     pid = client.post("/api/projects", headers=client.user_headers,
                       json={"projectName": "P", "components": [], "wires": []}).json()["id"]
     assert client.get(f"/api/projects/{pid}", headers=h).status_code == 200
-    assert client.get("/api/notifications", headers=h).status_code == 200      # app load reads
+    assert client.get("/api/user-libraries", headers=h).status_code == 200     # app load reads
+    assert client.get("/api/notifications", headers=h).status_code == 403
+    assert client.get(f"/api/projects/{pid}/shares", headers=h).status_code == 403
     assert client.put(f"/api/projects/{pid}", headers=h, json={"projectName": "x"}).status_code == 403
     assert client.get("/api/auth/users", headers=h).status_code == 403
-    # an automation token is never an MCP client itself
+    # an automation token is never an MCP client itself, and can't start another run —
+    # with or without the scope header (no unscoped page from a scoped one)
     assert rpc(client, page, "ping").status_code == 401
+    for extra in ({}, {"X-MCP-Scope": "mcp:read mcp:write"}):
+        r = client.post("/api/automation/run", headers={**h, **extra}, json={"project_id": pid, "action": "overview"})
+        assert r.status_code == 403
+    # nor can an AI app's page token (amr mcp, marked page)
+    _, tok = connect(client)
+    from backend.auth import decode_token
+    p = decode_token(tok["access_token"])
+    mpage = create_access_token(user, amr="mcp", extra={"gid": p["gid"], "scope": p["scope"], "page": True})
+    r = client.post("/api/automation/run", headers={"Authorization": f"Bearer {mpage}"},
+                    json={"project_id": pid, "action": "overview"})
+    assert r.status_code == 403
+    assert rpc(client, mpage, "ping").status_code == 401
     # unscoped (plain REST caller's page) acts as the user
     full = create_access_token(user, amr="automation")
     assert client.put(f"/api/projects/{pid}", headers={"Authorization": f"Bearer {full}"},

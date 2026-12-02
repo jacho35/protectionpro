@@ -3,10 +3,12 @@
 Used by both MCP servers (backend/mcp_server.py in-process, clients/mcp over HTTP) for
 everything that only exists as browser JavaScript. The page is signed in with a
 15-minute token for the caller: a connected AI app's token (amr "mcp") passes on its own
-grant and scope plus "mcp:app" (the reads the app makes while loading, auth.py
-_MCP_APP), so the page can never do more than the caller; saving needs "mcp:write".
-A person's own token sent by an MCP tool (header X-MCP-Scope) gets a page under the
-same rules; a plain REST caller's page acts as the caller.
+grant and exactly its scope (every read the app makes while loading is in auth.py's
+MCP read rules; it just gets 403 for notifications), so the page can never do more
+than the caller; saving needs "mcp:write". A person's own token sent by an MCP tool
+(header X-MCP-Scope) gets a page under the same rules; a plain REST caller's page acts
+as the caller. A page's own token can't start another run (no nesting: a scoped page
+could otherwise ask for an unscoped one).
 """
 
 from datetime import timedelta
@@ -38,13 +40,14 @@ class AutomationRequest(BaseModel):
 def _page_token(request: Request, user: User, save: bool) -> str:
     raw = request.headers.get("authorization", "")[7:].strip()
     payload = decode_token(raw)
+    if payload.get("amr") == "automation" or payload.get("page"):
+        raise HTTPException(status_code=403, detail="A headless page can't start another run")
     if payload.get("amr") == "mcp":
         scope = str(payload.get("scope", ""))
         if save and "mcp:write" not in scope.split():
             raise HTTPException(status_code=403, detail="Saving needs write access (mcp:write)")
         return create_access_token(user, amr="mcp", ttl=PAGE_TOKEN_TTL,
-                                   extra={"gid": payload.get("gid"),
-                                          "scope": " ".join(sorted(set(scope.split()) | {"mcp:app"}))})
+                                   extra={"gid": payload.get("gid"), "scope": scope, "page": True})
     # The MCP relay / built-in tools say which scope they act with (X-MCP-Scope); the page
     # then follows the same MCP route rules. A plain REST caller gets a page as itself.
     asked = request.headers.get("x-mcp-scope")
@@ -53,7 +56,7 @@ def _page_token(request: Request, user: User, save: bool) -> str:
         if save and "mcp:write" not in scopes:
             raise HTTPException(status_code=403, detail="Saving needs write access (mcp:write)")
         return create_access_token(user, amr="automation", ttl=PAGE_TOKEN_TTL,
-                                   extra={"scope": " ".join(sorted(scopes | {"mcp:read", "mcp:app"}))})
+                                   extra={"scope": " ".join(sorted(scopes | {"mcp:read"}))})
     return create_access_token(user, amr="automation", ttl=PAGE_TOKEN_TTL)
 
 

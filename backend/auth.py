@@ -144,21 +144,11 @@ _MCP_WRITE = [
     ("POST", r"/api/plan-images"),
     ("PATCH", r"/api/plan-images/[A-Za-z0-9_-]+"),
 ]
-# Added for the page token of a headless app run (scope "mcp:app", minted by
-# routes/automation.py): the app reads whatever it needs while it loads.
-_MCP_APP = [
-    ("GET", r"/api/(projects|analysis|user-libraries|shared-libraries|library-submissions"
-            r"|plan-images|plan|notifications)(/.*)?"),
-]
-
-
 def _mcp_allowed(method: str, path: str, scope: str) -> bool:
     scopes = scope.split()
     rules = list(_MCP_READ)
     if "mcp:write" in scopes:
         rules += _MCP_WRITE
-    if "mcp:app" in scopes:
-        rules += _MCP_APP
     path = path.rstrip("/") or "/"
     return any(method == m and re.fullmatch(p, path) for m, p in rules)
 
