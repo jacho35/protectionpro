@@ -107,27 +107,58 @@ def _unauthorized(detail: str = "Not authenticated") -> HTTPException:
     )
 
 
-# What an MCP access token (amr "mcp") may reach through the REST API. Everything else
-# (account, admin, libraries, sharing, project deletion …) is refused whatever the user could do.
+# What an MCP access token (amr "mcp") may reach through the REST API: every app function
+# (projects, studies, reports, DXF, libraries, plan images, the headless app runner) except
+# account / admin / sharing / e-mail settings and deleting anything, which are refused
+# whatever the user could do. clients/mcp applies the same lists to its own api_request.
 _MCP_READ = [
     ("GET", r"/api/auth/me"),
     ("GET", r"/api/projects"),
+    ("GET", r"/api/projects/folders"),
     ("GET", r"/api/projects/\d+"),
-    ("GET", r"/api/projects/\d+/revisions"),
-    ("POST", r"/api/analysis/[a-z0-9-]+"),
+    ("GET", r"/api/projects/\d+/revisions(/\d+)?"),
+    ("GET", r"/api/projects/\d+/export/(json|csv)"),
+    ("GET", r"/api/analysis/[a-z0-9/-]+"),
+    ("POST", r"/api/analysis/[a-z0-9/-]+"),
+    ("POST", r"/api/reports/[a-z0-9-]+"),
+    ("GET", r"/api/plan/dxf-template"),
+    ("POST", r"/api/plan/dxf-(export|import)"),
+    ("POST", r"/api/drawing/dxf-export"),
+    ("GET", r"/api/user-libraries(/default-rates)?"),
+    ("GET", r"/api/shared-libraries(/activity|/\d+/members)?"),
+    ("GET", r"/api/library-submissions(/counts|/\d+)?"),
+    ("GET", r"/api/plan-images/[A-Za-z0-9_-]+(/meta)?"),
+    ("POST", r"/api/automation/run"),       # the runner itself refuses save without mcp:write
 ]
 _MCP_WRITE = [
     ("POST", r"/api/projects"),
     ("PUT", r"/api/projects/\d+"),
-    ("PATCH", r"/api/projects/\d+/rename"),
+    ("PATCH", r"/api/projects/\d+/(rename|move)"),
     ("POST", r"/api/projects/\d+/revisions"),
+    ("POST", r"/api/projects/folders"),
+    ("PUT", r"/api/projects/folders/\d+"),
+    ("PUT", r"/api/user-libraries(/default-rates)?"),
+    ("PUT", r"/api/shared-libraries/\d+/entries/[A-Za-z0-9_-]+/[^/]+(/retired)?"),
+    ("POST", r"/api/shared-libraries/\d+/entries/(import|upsert)"),
+    ("POST", r"/api/library-submissions(/\d+/resubmit)?"),
+    ("POST", r"/api/plan-images"),
+    ("PATCH", r"/api/plan-images/[A-Za-z0-9_-]+"),
+]
+# Added for the page token of a headless app run (scope "mcp:app", minted by
+# routes/automation.py): the app reads whatever it needs while it loads.
+_MCP_APP = [
+    ("GET", r"/api/(projects|analysis|user-libraries|shared-libraries|library-submissions"
+            r"|plan-images|plan|notifications)(/.*)?"),
 ]
 
 
 def _mcp_allowed(method: str, path: str, scope: str) -> bool:
+    scopes = scope.split()
     rules = list(_MCP_READ)
-    if "mcp:write" in scope.split():
+    if "mcp:write" in scopes:
         rules += _MCP_WRITE
+    if "mcp:app" in scopes:
+        rules += _MCP_APP
     path = path.rstrip("/") or "/"
     return any(method == m and re.fullmatch(p, path) for m, p in rules)
 
@@ -160,6 +191,10 @@ def get_current_user(
         raise _unauthorized("User not found or deactivated")
     if payload.get("amr") == "mcp":
         _check_mcp_token(payload, request, db)
+    elif payload.get("amr") == "automation" and payload.get("scope") is not None:
+        # A headless page run for an MCP client (routes/automation.py): same route rules.
+        if request is None or not _mcp_allowed(request.method, request.url.path, str(payload["scope"])):
+            raise HTTPException(status_code=403, detail="Not available to a connected AI app")
     if int(payload.get("tv", 0) or 0) != (user.token_version or 0):
         raise _unauthorized("Session expired — sign in again")
     return user

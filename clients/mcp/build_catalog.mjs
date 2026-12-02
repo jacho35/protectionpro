@@ -1,4 +1,4 @@
-// Regenerates protectionpro_mcp/component_catalog.json (types, ports, default props) from the
+// Regenerates backend/mcp_catalog.json (types, ports, default props — used by the MCP tools) from the
 // frontend's COMPONENT_DEFS:  node clients/mcp/build_catalog.mjs
 import fs from 'fs';
 import vm from 'vm';
@@ -18,5 +18,5 @@ for (const [type, d] of Object.entries(ctx.__defs)) {
     defaults: JSON.parse(JSON.stringify(d.defaults || {})),
   };
 }
-fs.writeFileSync(path.join(here, 'protectionpro_mcp', 'component_catalog.json'), JSON.stringify(out, null, 1) + '\n');
+fs.writeFileSync(path.join(here, '../../backend/mcp_catalog.json'), JSON.stringify(out, null, 1) + '\n');
 console.log(Object.keys(out).length, 'types');

@@ -1,0 +1,700 @@
+[
+ {
+  "name": "list_projects",
+  "description": "List the projects this account can open (id, name, timestamps, access).",
+  "inputSchema": {
+   "properties": {},
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "project_overview",
+  "description": "Project name, base MVA, frequency, and component counts by type.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "project_id"
+   ],
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "list_components",
+  "description": "List components as {id, type, name}. Optionally filter by type (e.g. 'bus',\n'transformer', 'cable') and/or a case-insensitive substring of the name.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "type": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "name_contains": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "project_id"
+   ],
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "get_component",
+  "description": "Full detail of one component (all props) plus the wires attached to it.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "component_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "project_id",
+    "component_id"
+   ],
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "list_revisions",
+  "description": "Saved revision snapshots of a project (newest first).",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "project_id"
+   ],
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "run_analysis",
+  "description": "Run a study and return the results (large results are truncated). `kind` is\nthe endpoint name under /api/analysis, e.g. 'fault', 'loadflow', 'arcflash',\n'cable-sizing', 'duty-check', 'contingency', 'voltage-stability',\n'motor-starting', 'street-lighting/split' (list_api_routes('/api/analysis')\nlists all ~70). Single-line studies take the project: give project_id and\n`params` (that study's options, e.g. {\"faultType\": \"3phase\"}, merged into the\nproject). Studies with their own request form (admd, retic-*, lighting, solar,\nearth-grid \u2026) take `body` instead (describe_api_route shows its schema; the\napp's own way to build and run them is app_run). Nothing is saved.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "kind": {
+     "default": "",
+     "type": "string"
+    },
+    "params": {
+     "anyOf": [
+      {
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "body": {
+     "anyOf": [
+      {
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "list_component_types",
+  "description": "Every component type that add_component accepts, with category, wiring ports\n(bus ports depend on its width: left, right, top_N, bottom_N, at_<x>) and the\nnames of its default props.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "update_component_props",
+  "description": "Change properties of ONE component, e.g. {\"name\": \"TX1\", \"rated_mva\": 2.5}.\nOnly the given props change. Unknown prop names are rejected (catches typos)\nunless allow_new_keys=True \u2014 call get_component first to see valid names.\nA revision snapshot is saved before the change.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "component_id": {
+     "type": "string"
+    },
+    "props": {
+     "type": "object"
+    },
+    "allow_new_keys": {
+     "default": false,
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "project_id",
+    "component_id",
+    "props"
+   ],
+   "type": "object"
+  },
+  "write": true
+ },
+ {
+  "name": "add_component",
+  "description": "Add a component at diagram position (x, y) (snapped to the 20 px grid) with\nthe app's default props for its type, overridden by `props`. Returns the new\nid \u2014 use it with add_wire. See list_component_types for types and ports.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "type": {
+     "type": "string"
+    },
+    "x": {
+     "type": "number"
+    },
+    "y": {
+     "type": "number"
+    },
+    "props": {
+     "anyOf": [
+      {
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "rotation": {
+     "default": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "project_id",
+    "type",
+    "x",
+    "y"
+   ],
+   "type": "object"
+  },
+  "write": true
+ },
+ {
+  "name": "move_component",
+  "description": "Move a component (snapped to the 20 px grid), optionally rotating it\n(0/90/180/270). Attached wires follow.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "component_id": {
+     "type": "string"
+    },
+    "x": {
+     "type": "number"
+    },
+    "y": {
+     "type": "number"
+    },
+    "rotation": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "project_id",
+    "component_id",
+    "x",
+    "y"
+   ],
+   "type": "object"
+  },
+  "write": true
+ },
+ {
+  "name": "delete_component",
+  "description": "Delete a component AND every wire attached to it. A revision snapshot is\nsaved first, so it can be restored from the app's revision history.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "component_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "project_id",
+    "component_id"
+   ],
+   "type": "object"
+  },
+  "write": true
+ },
+ {
+  "name": "add_wire",
+  "description": "Connect two component ports. Ports are checked against the component type\n(see list_component_types; bus ports: left, right, top_N, bottom_N, at_<x>).\nReturns the new wire id.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "from_component": {
+     "type": "string"
+    },
+    "from_port": {
+     "type": "string"
+    },
+    "to_component": {
+     "type": "string"
+    },
+    "to_port": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "project_id",
+    "from_component",
+    "from_port",
+    "to_component",
+    "to_port"
+   ],
+   "type": "object"
+  },
+  "write": true
+ },
+ {
+  "name": "delete_wire",
+  "description": "Remove one wire (the components stay).",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "wire_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "project_id",
+    "wire_id"
+   ],
+   "type": "object"
+  },
+  "write": true
+ },
+ {
+  "name": "create_project",
+  "description": "Create a new empty project owned by your account \u2192 {id, name}.",
+  "inputSchema": {
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "base_mva": {
+     "default": 100.0,
+     "type": "number"
+    },
+    "frequency": {
+     "default": 50,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "type": "object"
+  },
+  "write": true
+ },
+ {
+  "name": "rename_project",
+  "description": "Rename a project (revision snapshot saved first).",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "project_id",
+    "name"
+   ],
+   "type": "object"
+  },
+  "write": true
+ },
+ {
+  "name": "create_revision",
+  "description": "Save a labelled snapshot of the project's current state.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "label": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "required": [
+    "project_id"
+   ],
+   "type": "object"
+  },
+  "write": true
+ },
+ {
+  "name": "project_sections",
+  "description": "Every top-level section of a project's data with its size, so you know where\nthings live: components / wires / pages (single line), reticulation (Demand),\nplanMarkup (site plans, lighting, solar, WiFi/CCTV), earthGrids, tccViews,\nraceways, drawingSets, rateLibrary, *Results (saved study results) \u2026 Read one\nwith get_project_data.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "project_id"
+   ],
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "get_project_data",
+  "description": "Read any part of a project's data. `path` is dotted with [index] or\n[key=value] picks, e.g. 'reticulation', 'reticulation.kiosks[0]',\n'components[id=bus_3].props', 'planMarkup.plans[0].routes' (a JSON pointer\n'/reticulation/kiosks/0' also works). A list returns items offset..offset+limit.\nshape_only=True returns the keys / sizes one level down instead of the values\n(use it first on big sections).",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "path": {
+     "default": "",
+     "type": "string"
+    },
+    "shape_only": {
+     "default": false,
+     "type": "boolean"
+    },
+    "offset": {
+     "default": 0,
+     "type": "integer"
+    },
+    "limit": {
+     "default": 100,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "project_id"
+   ],
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "find_in_project",
+  "description": "Find where a name, id or value occurs in a project's data (case-insensitive,\nkeys and values). Returns the paths, for get_project_data / set_project_data.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "text": {
+     "type": "string"
+    },
+    "path": {
+     "default": "",
+     "type": "string"
+    },
+    "max_hits": {
+     "default": 50,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "project_id",
+    "text"
+   ],
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "set_project_data",
+  "description": "Write any part of a project's data (a revision snapshot is saved first).\n`path` as in get_project_data. mode: 'replace' sets the value at path (the\nparent must exist; a new key on an object is allowed); 'merge' shallow-merges an\nobject into the object at path; 'append' adds value to the list at path;\n'insert' puts value before the list index the path ends in. Prefer the specific\ntools (update_component_props, add_wire \u2026) and app_run actions where they exist:\nthey check what this tool can't. Saved study results don't update on their own \u2014\nrerun the study (app_run) after changing inputs.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "path": {
+     "type": "string"
+    },
+    "value": {},
+    "mode": {
+     "default": "replace",
+     "type": "string"
+    }
+   },
+   "required": [
+    "project_id",
+    "path",
+    "value"
+   ],
+   "type": "object"
+  },
+  "write": true
+ },
+ {
+  "name": "delete_project_data",
+  "description": "Remove the key or list item at `path` (a revision snapshot is saved first).\nFor single-line components use delete_component (it also removes their wires).",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "path": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "project_id",
+    "path"
+   ],
+   "type": "object"
+  },
+  "write": true
+ },
+ {
+  "name": "list_api_routes",
+  "description": "The app's REST routes this connection may call with api_request (method, path,\nsummary), filtered by path prefix, e.g. '/api/analysis', '/api/reports',\n'/api/shared-libraries'. Account, admin, sharing and deleting are never\navailable to an AI app.",
+  "inputSchema": {
+   "properties": {
+    "prefix": {
+     "default": "/api",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "describe_api_route",
+  "description": "The request body schema, parameters and description of one REST route (e.g.\n'/api/analysis/admd'), with every referenced model expanded.",
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "type": "string"
+    },
+    "method": {
+     "default": "POST",
+     "type": "string"
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "api_request",
+  "description": "Call any app REST route this connection may use (see list_api_routes): e.g.\nGET /api/user-libraries, POST /api/reports/pdf, POST /api/plan/dxf-export,\nPUT /api/shared-libraries/3/entries/cables/<id>. Writes need write access.\nAccount, admin, sharing and deleting are refused.",
+  "inputSchema": {
+   "properties": {
+    "method": {
+     "type": "string"
+    },
+    "path": {
+     "type": "string"
+    },
+    "body": {
+     "default": null
+    }
+   },
+   "required": [
+    "method",
+    "path"
+   ],
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "app_actions",
+  "description": "The named actions app_run can do, per workspace (Demand, BOQ, schedules,\nlighting, plans, solar, single-line studies, issues, exports \u2026), each with\nits arguments. Read this before app_run.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "app_run",
+  "description": "Open the project in the real app (headless) and run one of its named actions\n(app_actions lists them), e.g. 'demand.compute' (Demand's ADMD, earth-fault and\nmotor-start checks), 'boq.table', 'issues', 'study.run' {'study': 'fault'}.\nThe app's own code runs, exactly as when the buttons are pressed. save=True saves\nthe project afterwards (revision snapshot first) \u2014 needed to keep what the action\ncomputed or changed; save=False just returns the result.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "action": {
+     "type": "string"
+    },
+    "args": {
+     "anyOf": [
+      {
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "save": {
+     "default": false,
+     "type": "boolean"
+    },
+    "timeout_s": {
+     "default": 180,
+     "type": "number"
+    }
+   },
+   "required": [
+    "project_id",
+    "action"
+   ],
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "app_eval",
+  "description": "Run JavaScript inside the real app (headless) with the project open, for\nanything app_run has no action for. `script` is the body of an async function\nwith `args` in scope; return a JSON-serialisable value. Every app module is a\nglobal by its bare name (AppState, Retic, Canvas, Issues \u2026; app_run 'modules'\nlists them and their functions). save=True saves the project afterwards\n(revision snapshot first). Example: \"return AppState.toJSON().reticulation.settings\".",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "script": {
+     "type": "string"
+    },
+    "args": {
+     "anyOf": [
+      {
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "save": {
+     "default": false,
+     "type": "boolean"
+    },
+    "timeout_s": {
+     "default": 180,
+     "type": "number"
+    }
+   },
+   "required": [
+    "project_id",
+    "script"
+   ],
+   "type": "object"
+  },
+  "write": false
+ },
+ {
+  "name": "app_export",
+  "description": "Produce a file the app would download and return it: 'boq.xlsx', 'boq.csv',\n'boq.pdf', 'results.csv', 'sld.svg', 'sld.png', 'sld.pdf', 'sld.dxf',\n'project.json', 'demand-report.pdf', 'plan.pdf', 'plan.png' (app_actions lists\nthe current set). Made by the app itself, headless. The local ProtectionPro MCP\nserver saves it to disk and returns the path.",
+  "inputSchema": {
+   "properties": {
+    "project_id": {
+     "type": "integer"
+    },
+    "what": {
+     "type": "string"
+    },
+    "timeout_s": {
+     "default": 240,
+     "type": "number"
+    }
+   },
+   "required": [
+    "project_id",
+    "what"
+   ],
+   "type": "object"
+  },
+  "write": false
+ }
+]

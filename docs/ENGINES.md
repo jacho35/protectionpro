@@ -78,6 +78,10 @@ Endpoint table and engine internals, moved out of CLAUDE.md. Read the relevant s
 - `POST /api/reports/deliverables` — merge the client's part PDFs into one pack (cover, contents, bookmarks, page numbers)
 - `POST /api/reports/arcflash-labels` — generate arc flash warning labels
 
+### Headless app runner (MCP)
+- `POST /api/automation/run` — `{project_id, action | script, args, save, label, timeout_s}`: opens the saved project in the real frontend in headless Chromium (`backend/automation.py`), runs an `Automation` action (`frontend/js/automation.js`: `actions` lists them) or the caller's JS (body of an async function, `args` in scope), saves if asked (revision snapshot first; 409 → nothing saved), and returns `{result: {value, messages}, saved, errors}`. The page's token follows the caller (an AI app's scope + `mcp:app`; see `routes/automation.py`); every request off the app's origin is aborted. 501 when the server has no browser (`PP_AUTOMATION=0`, image built with `WITH_BROWSER=0`), 422 for an action / script / save failure.
+- MCP: `POST /mcp` (`backend/mcp_server.py`) — every tool; the OpenAPI document it reads is `GET /api/openapi.json`.
+
 
 ## Analysis Engine Details
 

@@ -1,10 +1,14 @@
-"""Built-in MCP endpoint (POST /mcp) — the same tools as clients/mcp, served by the app.
+"""Built-in MCP endpoint (POST /mcp) — the one implementation of ProtectionPro's MCP tools.
 
 Stateless MCP "streamable HTTP": each POST carries one JSON-RPC message (or a batch) and
 is answered with application/json. Signing in is OAuth (routes/oauth.py); the access
-token (amr "mcp") names the account and the scope. Tools call the app's own REST routes
-in-process with that same token, so every project permission check and every MCP
-restriction in auth.py applies exactly as it does over the network.
+token (amr "mcp") names the account and the scope. The local stdio server (clients/mcp)
+is a relay to this endpoint with the person's own token (scope read + write). Tools call
+the app's own REST routes in-process with that same token, so every project permission
+check applies exactly as over the network; api_request also applies auth.py's MCP route
+rules itself, whatever the token. Workspaces that only exist as browser JavaScript are
+reached through the headless app runner (app_run / app_eval / app_export →
+routes/automation.py).
 """
 
 import copy
@@ -15,7 +19,7 @@ import re
 import typing
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 import jwt
@@ -73,14 +77,20 @@ def tool(write: bool = False):
 class Api:
     """The caller's view of the app: REST routes called in-process with their own token."""
 
-    def __init__(self, app, token: str):
+    def __init__(self, app, token: str, scope: str = "mcp:read"):
         self._http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
-                                       base_url="http://mcp.internal", timeout=300.0)
+                                       base_url="http://mcp.internal", timeout=900.0)
         self._token = token
+        self.scope = scope
+
+    @property
+    def can_write(self) -> bool:
+        return "mcp:write" in self.scope.split()
 
     async def req(self, method: str, path: str, json: Any = None) -> Any:
         r = await self._http.request(method, path, json=json,
-                                     headers={"Authorization": f"Bearer {self._token}"})
+                                     headers={"Authorization": f"Bearer {self._token}",
+                                              "X-MCP-Scope": self.scope})
         if r.status_code >= 400:
             try:
                 detail = r.json().get("detail", r.text)
@@ -200,16 +210,26 @@ async def list_revisions(api: Api, project_id: int) -> str:
 
 
 @tool()
-async def run_analysis(api: Api, project_id: int, kind: str, params: Optional[dict] = None) -> str:
-    """Run a study on the saved project and return the results (large results are
-    truncated). `kind` is the endpoint name under /api/analysis, e.g. 'fault',
-    'loadflow', 'arcflash', 'cable-sizing', 'duty-check', 'contingency',
-    'voltage-stability', 'motor-starting'. `params` are that study's options
-    (e.g. {"faultType": "3phase"}). Nothing is saved to the project."""
-    if not re.fullmatch(r"[a-z0-9_-]+", kind):
+async def run_analysis(api: Api, project_id: Optional[int] = None, kind: str = "",
+                       params: Optional[dict] = None, body: Optional[dict] = None) -> str:
+    """Run a study and return the results (large results are truncated). `kind` is
+    the endpoint name under /api/analysis, e.g. 'fault', 'loadflow', 'arcflash',
+    'cable-sizing', 'duty-check', 'contingency', 'voltage-stability',
+    'motor-starting', 'street-lighting/split' (list_api_routes('/api/analysis')
+    lists all ~70). Single-line studies take the project: give project_id and
+    `params` (that study's options, e.g. {"faultType": "3phase"}, merged into the
+    project). Studies with their own request form (admd, retic-*, lighting, solar,
+    earth-grid …) take `body` instead (describe_api_route shows its schema; the
+    app's own way to build and run them is app_run). Nothing is saved."""
+    if not re.fullmatch(r"[a-z0-9_-]+(/[a-z0-9_-]+)?", kind or ""):
         raise ToolError("Invalid study name")
-    p = await api.project(project_id)
-    payload = {**p, **{k: v for k, v in (params or {}).items() if v is not None}}
+    if body is not None:
+        payload = body
+    elif project_id is not None:
+        p = await api.project(project_id)
+        payload = {**p, **{k: v for k, v in (params or {}).items() if v is not None}}
+    else:
+        raise ToolError("Give project_id (single-line studies) or body (form studies)")
     return _out(await api.req("POST", f"/api/analysis/{kind.replace('_', '-')}", payload))
 
 
@@ -371,6 +391,385 @@ async def create_revision(api: Api, project_id: int, label: str = "") -> str:
     return "Revision saved."
 
 
+# ── whole-project data (every workspace) ──
+#
+# A project is one JSON document (AppState.toJSON in frontend/js/state.js): the single
+# line (components, wires, pages …), Demand (reticulation), plans (planMarkup), lighting,
+# earth grids, TCC views, raceways, drawing sets, rates, saved study results … These tools
+# read and write any part of it by path, so every workspace's data is reachable.
+
+_SEG = re.compile(r"""\[(?:(\d+)|([A-Za-z0-9_]+)=([^\]]*)|"([^"]*)"|'([^']*)')\]|([^.\[\]]+)""")
+
+
+def _parse_path(path: str) -> list:
+    """'reticulation.kiosks[2].name', 'components[id=bus_3].props', '/a/b/0' → parts.
+    A part is a str key, an int index, or ('sel', key, value) for [key=value]."""
+    path = (path or "").strip()
+    if path in ("", "/", "."):
+        return []
+    if path.startswith("/"):
+        return [int(t) if t.isdigit() else t.replace("~1", "/").replace("~0", "~")
+                for t in path[1:].split("/")]
+    parts, pos = [], 0
+    for m in _SEG.finditer(path):
+        gap = path[pos:m.start()]
+        if gap not in ("", "."):
+            raise ToolError(f"Can't read path '{path}' near '{gap}'")
+        pos = m.end()
+        idx, sk, sv, dq, sq, name = m.groups()
+        if idx is not None:
+            parts.append(int(idx))
+        elif sk is not None:
+            parts.append(("sel", sk, sv.strip().strip("'\""))) 
+        else:
+            parts.append(dq if dq is not None else sq if sq is not None else name)
+    if path[pos:] not in ("", "."):
+        raise ToolError(f"Can't read path '{path}' near '{path[pos:]}'")
+    return parts
+
+
+def _step(node: Any, part, path: str):
+    if isinstance(part, tuple):
+        _, k, v = part
+        if not isinstance(node, list):
+            raise ToolError(f"[{k}={v}] needs a list at '{path}'")
+        for i, el in enumerate(node):
+            if isinstance(el, dict) and str(el.get(k)) == v:
+                return i
+        raise ToolError(f"No item with {k}={v} at '{path}'")
+    if isinstance(node, list):
+        if isinstance(part, str) and part.lstrip("-").isdigit():
+            part = int(part)
+        if not isinstance(part, int):
+            raise ToolError(f"'{path}' is a list: use an index or [key=value]")
+        if not -len(node) <= part < len(node):
+            raise ToolError(f"Index {part} out of range at '{path}' (length {len(node)})")
+        return part
+    if isinstance(node, dict):
+        if part not in node:
+            keys = sorted(node)[:40]
+            raise ToolError(f"No key '{part}' at '{path}'. Keys: {keys}")
+        return part
+    raise ToolError(f"'{path}' is a {type(node).__name__}, not a list or object")
+
+
+def _resolve(doc: Any, parts: list, upto: int | None = None):
+    node, trail = doc, ""
+    for part in parts[:upto]:
+        key = _step(node, part, trail or "(root)")
+        node = node[key]
+        trail += f"[{key}]" if isinstance(key, int) else (f".{key}" if trail else str(key))
+    return node
+
+
+def _shape(v: Any, depth: int = 1) -> Any:
+    """A short description of a value: type, size and (for objects) its keys."""
+    if isinstance(v, dict):
+        if depth <= 0:
+            return f"object ({len(v)} keys)"
+        return {k: _shape(x, depth - 1) for k, x in list(v.items())[:60]} | (
+            {"…": f"{len(v) - 60} more keys"} if len(v) > 60 else {})
+    if isinstance(v, list):
+        first = v[0] if v else None
+        hint = ""
+        if isinstance(first, dict):
+            hint = f" of objects, e.g. keys {list(first)[:12]}"
+        return f"list ({len(v)} items){hint}"
+    if isinstance(v, str) and len(v) > 80:
+        return f"string ({len(v)} chars)"
+    return v
+
+
+@tool()
+async def project_sections(api: Api, project_id: int) -> str:
+    """Every top-level section of a project's data with its size, so you know where
+    things live: components / wires / pages (single line), reticulation (Demand),
+    planMarkup (site plans, lighting, solar, WiFi/CCTV), earthGrids, tccViews,
+    raceways, drawingSets, rateLibrary, *Results (saved study results) … Read one
+    with get_project_data."""
+    p = await api.project(project_id)
+    out = {}
+    for k, v in p.items():
+        size = len(json.dumps(v, default=str))
+        out[k] = {"shape": _shape(v, 0), "json_chars": size} if isinstance(v, (dict, list)) else v
+    return _out(out)
+
+
+@tool()
+async def get_project_data(api: Api, project_id: int, path: str = "", shape_only: bool = False,
+                           offset: int = 0, limit: int = 100) -> str:
+    """Read any part of a project's data. `path` is dotted with [index] or
+    [key=value] picks, e.g. 'reticulation', 'reticulation.kiosks[0]',
+    'components[id=bus_3].props', 'planMarkup.plans[0].routes' (a JSON pointer
+    '/reticulation/kiosks/0' also works). A list returns items offset..offset+limit.
+    shape_only=True returns the keys / sizes one level down instead of the values
+    (use it first on big sections)."""
+    p = await api.project(project_id)
+    v = _resolve(p, _parse_path(path))
+    if shape_only:
+        return _out(_shape(v, 2))
+    if isinstance(v, list) and (offset or len(v) > limit):
+        return _out({"total": len(v), "offset": offset, "items": v[offset:offset + limit]})
+    return _out(v)
+
+
+@tool()
+async def find_in_project(api: Api, project_id: int, text: str, path: str = "",
+                          max_hits: int = 50) -> str:
+    """Find where a name, id or value occurs in a project's data (case-insensitive,
+    keys and values). Returns the paths, for get_project_data / set_project_data."""
+    p = await api.project(project_id)
+    root = _resolve(p, _parse_path(path))
+    needle, hits = text.lower(), []
+
+    def walk(v, at):
+        if len(hits) >= max_hits:
+            return
+        if isinstance(v, dict):
+            for k, x in v.items():
+                sub = f"{at}.{k}" if at else str(k)
+                if needle in str(k).lower():
+                    hits.append({"path": sub, "key_match": True})
+                walk(x, sub)
+        elif isinstance(v, list):
+            for i, x in enumerate(v):
+                walk(x, f"{at}[{i}]")
+        elif needle in str(v).lower():
+            hits.append({"path": at, "value": v if len(str(v)) < 200 else str(v)[:200] + "…"})
+    walk(root, path.strip("/.") if path else "")
+    return _out(hits)
+
+
+@tool(write=True)
+async def set_project_data(api: Api, project_id: int, path: str, value: Any,
+                           mode: str = "replace") -> str:
+    """Write any part of a project's data (a revision snapshot is saved first).
+    `path` as in get_project_data. mode: 'replace' sets the value at path (the
+    parent must exist; a new key on an object is allowed); 'merge' shallow-merges an
+    object into the object at path; 'append' adds value to the list at path;
+    'insert' puts value before the list index the path ends in. Prefer the specific
+    tools (update_component_props, add_wire …) and app_run actions where they exist:
+    they check what this tool can't. Saved study results don't update on their own —
+    rerun the study (app_run) after changing inputs."""
+    parts = _parse_path(path)
+    if not parts:
+        raise ToolError("Give a path below the project root")
+    if mode not in ("replace", "merge", "append", "insert"):
+        raise ToolError("mode is replace, merge, append or insert")
+
+    def edit(p):
+        if mode == "merge":
+            target = _resolve(p, parts)
+            if not isinstance(target, dict) or not isinstance(value, dict):
+                raise ToolError("merge needs an object at path and an object value")
+            before = {k: target.get(k) for k in value}
+            target.update(value)
+            return {"path": path, "merged": list(value), "before": before}
+        if mode == "append":
+            target = _resolve(p, parts)
+            if not isinstance(target, list):
+                raise ToolError("append needs a list at path")
+            target.append(value)
+            return {"path": path, "appended_at": len(target) - 1}
+        parent = _resolve(p, parts, -1)
+        last = parts[-1]
+        if mode == "insert":
+            if not isinstance(parent, list) or not isinstance(last, int):
+                raise ToolError("insert needs a path ending in a list index")
+            parent.insert(last, value)
+            return {"path": path, "inserted": True}
+        if isinstance(parent, dict) and isinstance(last, str):
+            before = parent.get(last)
+            parent[last] = value
+        else:
+            key = _step(parent, last, path)
+            before = parent[key]
+            parent[key] = value
+        return {"path": path, "before": _shape(before, 1)}
+    return _out(await _mutate(api, project_id, f"Before MCP edit of {path}", edit))
+
+
+@tool(write=True)
+async def delete_project_data(api: Api, project_id: int, path: str) -> str:
+    """Remove the key or list item at `path` (a revision snapshot is saved first).
+    For single-line components use delete_component (it also removes their wires)."""
+    parts = _parse_path(path)
+    if not parts:
+        raise ToolError("Give a path below the project root")
+    if parts[0] in ("components", "wires") and len(parts) == 2:
+        raise ToolError("Use delete_component / delete_wire for the single line")
+
+    def edit(p):
+        parent = _resolve(p, parts, -1)
+        key = _step(parent, parts[-1], path)
+        gone = parent.pop(key)
+        return {"deleted": path, "was": _shape(gone, 1)}
+    return _out(await _mutate(api, project_id, f"Before MCP delete of {path}", edit))
+
+
+# ── every REST route ──
+
+_API_ROUTES_CACHE: dict = {}
+
+
+async def _openapi(api: Api) -> dict:
+    if "doc" not in _API_ROUTES_CACHE:
+        _API_ROUTES_CACHE["doc"] = await api.req("GET", "/api/openapi.json")
+    return _API_ROUTES_CACHE["doc"]
+
+
+def _route_ok(method: str, path: str, scope: str) -> bool:
+    from .auth import _mcp_allowed
+    return _mcp_allowed(method, path.split("?")[0], scope)
+
+
+@tool()
+async def list_api_routes(api: Api, prefix: str = "/api") -> str:
+    """The app's REST routes this connection may call with api_request (method, path,
+    summary), filtered by path prefix, e.g. '/api/analysis', '/api/reports',
+    '/api/shared-libraries'. Account, admin, sharing and deleting are never
+    available to an AI app."""
+    doc = await _openapi(api)
+    rows = []
+    for path, ops in doc.get("paths", {}).items():
+        if not path.startswith(prefix):
+            continue
+        sample = re.sub(r"\{[^}]+\}", "1", path)
+        for method, op in ops.items():
+            m = method.upper()
+            if _route_ok(m, sample, api.scope):
+                rows.append({"method": m, "path": path,
+                             "summary": (op.get("summary") or op.get("description") or "")
+                             .strip().split("\n")[0][:160]})
+    return _out(rows)
+
+
+def _deref(doc: dict, node: Any, depth: int = 0) -> Any:
+    if depth > 6:
+        return "…"
+    if isinstance(node, dict):
+        if "$ref" in node:
+            name = node["$ref"].rsplit("/", 1)[-1]
+            target = doc.get("components", {}).get("schemas", {}).get(name, {})
+            return {"schema": name, **_deref(doc, target, depth + 1)} if isinstance(target, dict) else name
+        return {k: _deref(doc, v, depth + 1) for k, v in node.items() if k != "title"}
+    if isinstance(node, list):
+        return [_deref(doc, v, depth + 1) for v in node]
+    return node
+
+
+@tool()
+async def describe_api_route(api: Api, path: str, method: str = "POST") -> str:
+    """The request body schema, parameters and description of one REST route (e.g.
+    '/api/analysis/admd'), with every referenced model expanded."""
+    doc = await _openapi(api)
+    op = (doc.get("paths", {}).get(path) or {}).get(method.lower())
+    if op is None:
+        raise ToolError(f"No {method.upper()} {path}. See list_api_routes.")
+    return _out({"description": op.get("description") or op.get("summary"),
+                 "parameters": _deref(doc, op.get("parameters", [])),
+                 "body": _deref(doc, ((op.get("requestBody") or {}).get("content") or {})
+                                .get("application/json", {}).get("schema"))})
+
+
+@tool()
+async def api_request(api: Api, method: str, path: str, body: Any = None) -> str:
+    """Call any app REST route this connection may use (see list_api_routes): e.g.
+    GET /api/user-libraries, POST /api/reports/pdf, POST /api/plan/dxf-export,
+    PUT /api/shared-libraries/3/entries/cables/<id>. Writes need write access.
+    Account, admin, sharing and deleting are refused."""
+    method = method.upper()
+    if not path.startswith("/api/"):
+        raise ToolError("path starts with /api/")
+    if not _route_ok(method, path, api.scope):
+        raise ToolError(f"{method} {path} is not available to an AI app "
+                        "(account, admin, sharing and deleting never are; writes need write access)")
+    return _out(await api.req(method, path, body))
+
+
+# ── the app itself, headless (backend/automation.py, frontend/js/automation.js) ──
+
+async def _app(api: Api, *, save: bool, timeout_s: float, **kw) -> dict:
+    """POST /api/automation/run → {value, messages (the app's toasts / dialogs),
+    saved, page_errors} (empty parts left out)."""
+    if save and not api.can_write:
+        raise ToolError("Saving needs write access")
+    r = await api.req("POST", "/api/automation/run", {**kw, "save": save, "timeout_s": timeout_s})
+    res = r.get("result") or {}
+    out = {"value": res.get("value"), "messages": res.get("messages"),
+           "saved": r.get("saved"), "page_errors": r.get("errors")}
+    return {k: v for k, v in out.items() if v not in (None, [], {})} | {"value": out["value"]}
+
+
+@tool()
+async def app_actions(api: Api) -> str:
+    """The named actions app_run can do, per workspace (Demand, BOQ, schedules,
+    lighting, plans, solar, single-line studies, issues, exports …), each with
+    its arguments. Read this before app_run."""
+    return _out((await _app(api, save=False, timeout_s=120, action="actions"))["value"])
+
+
+@tool()
+async def app_run(api: Api, project_id: int, action: str, args: Optional[dict] = None,
+                  save: bool = False, timeout_s: float = 180) -> str:
+    """Open the project in the real app (headless) and run one of its named actions
+    (app_actions lists them), e.g. 'demand.compute' (Demand's ADMD, earth-fault and
+    motor-start checks), 'boq.table', 'issues', 'study.run' {'study': 'fault'}.
+    The app's own code runs, exactly as when the buttons are pressed. save=True saves
+    the project afterwards (revision snapshot first) — needed to keep what the action
+    computed or changed; save=False just returns the result."""
+    r = await _app(api, save=save, timeout_s=timeout_s, project_id=project_id,
+                   action=action, args=args or {}, label=f"Before MCP app_run {action}")
+    return _out(r)
+
+
+@tool()
+async def app_eval(api: Api, project_id: Optional[int], script: str,
+                   args: Optional[dict] = None, save: bool = False,
+                   timeout_s: float = 180) -> str:
+    """Run JavaScript inside the real app (headless) with the project open, for
+    anything app_run has no action for. `script` is the body of an async function
+    with `args` in scope; return a JSON-serialisable value. Every app module is a
+    global by its bare name (AppState, Retic, Canvas, Issues …; app_run 'modules'
+    lists them and their functions). save=True saves the project afterwards
+    (revision snapshot first). Example: "return AppState.toJSON().reticulation.settings"."""
+    r = await _app(api, save=save, timeout_s=timeout_s, project_id=project_id,
+                   script=script, args=args or {}, label="Before MCP app_eval")
+    return _out(r)
+
+
+MAX_FILE_BYTES = 12 * 1024 * 1024
+
+
+@tool()
+async def app_export(api: Api, project_id: int, what: str, timeout_s: float = 240) -> list:
+    """Produce a file the app would download and return it: 'boq.xlsx', 'boq.csv',
+    'boq.pdf', 'results.csv', 'sld.svg', 'sld.png', 'sld.pdf', 'sld.dxf',
+    'project.json', 'demand-report.pdf', 'plan.pdf', 'plan.png' (app_actions lists
+    the current set). Made by the app itself, headless. The local ProtectionPro MCP
+    server saves it to disk and returns the path."""
+    r = await _app(api, save=False, timeout_s=timeout_s, project_id=project_id,
+                   action="export", args={"what": what})
+    files = r.get("value") or []
+    content = []
+    for f in files:
+        if f.get("size", 0) > MAX_FILE_BYTES:
+            content.append({"type": "text", "text": f"{f['name']}: {f['size']} bytes — too big to return"})
+            continue
+        content.append({"type": "text", "text": f"{f['name']} ({f.get('mime')}, {f.get('size')} bytes)"})
+        content.append({"type": "resource", "resource": {
+            "uri": f"protectionpro://project/{project_id}/export/{quote(f['name'])}",
+            "mimeType": f.get("mime") or "application/octet-stream", "blob": f["base64"]}})
+    return content or [{"type": "text", "text": "No file was produced."}]
+
+
+def tool_manifest() -> list[dict]:
+    """Every tool with its schema and whether it writes — clients/mcp/build_tools.py
+    writes this to clients/mcp/protectionpro_mcp/tools.json for the local relay."""
+    return [{"name": n, "description": t["description"], "inputSchema": t["schema"],
+             "write": t["write"]} for n, t in TOOLS.items()]
+
+
 # ── transport ──
 
 def _origin_ok(request: Request) -> bool:
@@ -397,15 +796,23 @@ def _principal(request: Request, db):
     token = auth[7:].strip()
     try:
         payload = decode_token(token)
-        if payload.get("amr") != "mcp":
-            return None
-        uid, gid = int(payload["sub"]), int(payload["gid"])
+        uid = int(payload["sub"])
+        gid = int(payload["gid"]) if payload.get("amr") == "mcp" else None
     except (jwt.PyJWTError, KeyError, ValueError, TypeError):
         return None
+    if payload.get("amr") == "automation":
+        return None                      # a headless page's token is not an MCP client
     user = db.query(User).filter(User.id == uid).first()
+    if user is None or not user.is_active or int(payload.get("tv", 0) or 0) != (user.token_version or 0):
+        return None
+    if gid is None:
+        # The local relay (clients/mcp) signs in as the person (link sign-in or
+        # password); it may do what they may, within the same MCP rules. A read-only
+        # relay says so (X-MCP-Scope: mcp:read).
+        ro = request.headers.get("x-mcp-scope", "").split() == ["mcp:read"]
+        return token, "mcp:read" if ro else "mcp:read mcp:write"
     grant = db.query(OAuthGrant).filter(OAuthGrant.id == gid).first()
-    if (user is None or not user.is_active or grant is None or grant.revoked
-            or int(payload.get("tv", 0) or 0) != (user.token_version or 0)):
+    if grant is None or grant.revoked:
         return None
     return token, str(payload.get("scope", ""))
 
@@ -437,7 +844,8 @@ async def _handle(msg: Any, request: Request, token: str, scope: str):
     tools = _visible(scope)
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": rid, "result": {"tools": [
-            {"name": n, "description": t["description"], "inputSchema": t["schema"]}
+            {"name": n, "description": t["description"], "inputSchema": t["schema"],
+             "annotations": {"readOnlyHint": not t["write"]}}
             for n, t in tools.items()]}}
     if method == "tools/call":
         t = tools.get(params.get("name"))
@@ -448,18 +856,18 @@ async def _handle(msg: Any, request: Request, token: str, scope: str):
         except ValidationError as e:
             return {"jsonrpc": "2.0", "id": rid, "result": {
                 "isError": True, "content": [{"type": "text", "text": f"Invalid arguments: {e}"}]}}
-        api = Api(request.app, token)
+        api = Api(request.app, token, scope)
         try:
-            text = await t["fn"](api, **{k: getattr(args, k) for k in type(args).model_fields})
+            out = await t["fn"](api, **{k: getattr(args, k) for k in type(args).model_fields})
             is_err = False
         except ToolError as e:
-            text, is_err = str(e), True
+            out, is_err = str(e), True
         except Exception as e:                       # a tool bug must not become a 500 for the client
-            text, is_err = f"{type(e).__name__}: {e}", True
+            out, is_err = f"{type(e).__name__}: {e}", True
         finally:
             await api.aclose()
-        return {"jsonrpc": "2.0", "id": rid, "result": {
-            "isError": is_err, "content": [{"type": "text", "text": text}]}}
+        content = out if isinstance(out, list) else [{"type": "text", "text": out}]
+        return {"jsonrpc": "2.0", "id": rid, "result": {"isError": is_err, "content": content}}
     return _err(rid, -32601, f"Method not found: {method}")
 
 

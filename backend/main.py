@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from pathlib import Path
 
 from .models.database import init_db, get_db, User
-from .routes import projects, analysis, reports, plan_images, plan_dxf, drawing_dxf, auth, user_libraries, shared_libraries, email_settings, admin, notifications, library_submissions, collab, oauth
+from .routes import projects, analysis, reports, plan_images, plan_dxf, drawing_dxf, auth, user_libraries, shared_libraries, email_settings, admin, notifications, library_submissions, collab, oauth, automation
 from . import mcp_server
 from .auth import get_current_user
 
@@ -15,6 +15,9 @@ app = FastAPI(
     title="ProtectionPro",
     description="Single Line Diagram Builder with IEC 60909 Fault Analysis and Load Flow",
     version="1.0.0",
+    # Under /api so it is reachable through the nginx /api/ proxy (the MCP servers'
+    # list_api_routes / describe_api_route read it).
+    openapi_url="/api/openapi.json",
 )
 
 # CORS for frontend dev
@@ -83,6 +86,7 @@ app.include_router(email_settings.router, prefix="/api", dependencies=_auth_gate
 app.include_router(admin.router, prefix="/api", dependencies=_auth_gate)
 app.include_router(notifications.router, prefix="/api", dependencies=_auth_gate)
 app.include_router(library_submissions.router, prefix="/api", dependencies=_auth_gate)
+app.include_router(automation.router, prefix="/api")
 
 # Serve frontend static files
 frontend_path = Path(__file__).parent.parent / "frontend"

@@ -189,7 +189,7 @@ def test_tools_follow_scope(client):
     _, full = connect(client)
     names = {t["name"] for t in rpc(client, full["access_token"], "tools/list").json()["result"]["tools"]}
     assert {"list_projects", "add_component", "rename_project"} <= names
-    assert not any("delete_project" in n for n in names)
+    assert "delete_project" not in names          # no tool deletes a project
     _, ro = connect(client, approved="mcp:read")
     assert ro["scope"] == "mcp:read"
     names = {t["name"] for t in rpc(client, ro["access_token"], "tools/list").json()["result"]["tools"]}
@@ -226,16 +226,22 @@ def test_mcp_token_cannot_reach_other_api(client):
     h = {"Authorization": f"Bearer {tok['access_token']}"}
     assert client.get("/api/projects", headers=h).status_code == 200
     assert client.get("/api/auth/users", headers=h).status_code == 403
-    assert client.get("/api/user-libraries", headers=h).status_code == 403
+    assert client.get("/api/settings/email", headers=h).status_code == 403
+    assert client.get("/api/admin/projects", headers=h).status_code == 403
+    assert client.get("/api/user-libraries", headers=h).status_code == 200    # app functions are open
     pid = client.post("/api/projects", headers=h, json={"projectName": "x", "components": [], "wires": []}).json()["id"]
     assert client.delete(f"/api/projects/{pid}", headers=h).status_code == 403
+    assert client.get(f"/api/projects/{pid}/shares", headers=h).status_code == 403
+    assert client.post(f"/api/projects/{pid}/shares", headers=h, json={"email": "b@example.com", "level": "edit"}).status_code == 403
     _, ro = connect(client, approved="mcp:read")
     hr = {"Authorization": f"Bearer {ro['access_token']}"}
     assert client.put(f"/api/projects/{pid}", headers=hr, json={"projectName": "y"}).status_code == 403
+    assert client.put("/api/user-libraries", headers=hr, json={"data": {}}).status_code == 403
 
 
-def test_mcp_rejects_normal_session_token_and_foreign_origin(client):
-    assert rpc(client, client.user_headers["Authorization"][7:], "ping").status_code == 401
+def test_mcp_takes_session_token_for_relay_and_rejects_foreign_origin(client):
+    # The local relay (clients/mcp) signs in as the person and forwards to /mcp.
+    assert rpc(client, client.user_headers["Authorization"][7:], "ping").status_code == 200
     _, tok = connect(client)
     r = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
                     headers={"Authorization": f"Bearer {tok['access_token']}", "Origin": "https://evil.example"})
