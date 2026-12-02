@@ -1796,9 +1796,9 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
       n++; w += r.walls.length; op += r.openings;
     }
     this.reset();
-    if (!n) { UI.toast('That outline is too small for its outside walls.', 'warn', 4000); PlanEngine.requestDraw({ fg: true }); return; }
+    if (!n) { UI.toast('The outside walls do not fit inside that outline (it is narrower than the wall somewhere). Use Corners or Rectangle for this one.', 'warn', 6000); PlanEngine.requestDraw({ fg: true }); return; }
     PlanMarkup.snapshot(); PlanMarkup.markDirty();
-    UI.toast(`Envelope${n > 1 ? `s of ${n} buildings` : ''} built: ${w} outside wall${w === 1 ? '' : 's'}${op ? `, ${op} door${op === 1 ? '' : 's'} / window${op === 1 ? '' : 's'}` : ''}${bad ? ` (${bad} too small, left out)` : ''}. Now draw the inside walls.`, 'success', 5000);
+    UI.toast(`Envelope${n > 1 ? `s of ${n} buildings` : ''} built: ${w} outside wall${w === 1 ? '' : 's'}${op ? `, ${op} door${op === 1 ? '' : 's'} / window${op === 1 ? '' : 's'}` : ''}${bad ? ` (${bad} left out: the walls did not fit inside)` : ''}. Now draw the inside walls.`, 'success', 5000);
     PlanWalls.afterEnvelope();
     PlanEngine.requestDraw({ fg: true });
   },

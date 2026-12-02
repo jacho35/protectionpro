@@ -147,6 +147,24 @@ ok('Envelope › Pick: two buildings apart are two outlines, the larger first', 
   const env = D.envelopesOf(D.fromLines(rect(0, 0, 10, 8).concat(rect(20, 0, 26, 5)), { tExt: 0.23 }).walls, 5.5);
   assert.strictEqual(env.length, 2); near(env[0].area, 80, 1e-6); near(env[1].area, 30, 1e-6);
 });
+ok('Envelope › Pick: a real drawing\'s mess (doubled walls, a 50 mm pilaster, a site wall running off) still gives the one outline, and it builds', () => {
+  const w = (x1, y1, x2, y2, t) => ({ a: { x: x1, y: y1 }, b: { x: x2, y: y2 }, t: t || 0.23, kind: 'external' });
+  const walls = [
+    w(0, 0.115, 12, 0.115), w(11.885, 0, 11.885, 8), w(12, 7.885, 0, 7.885), w(0.115, 8, 0.115, 0),   // outside face 12 × 8
+    w(12, 7.885, 0, 7.885), w(0, 7.8865, 12, 7.8865, 0.225),                                       // the north wall twice, and again 1.5 mm off
+    w(11.93, 3, 11.93, 3.4, 0.24),                                                                 // a pilaster 50 mm proud
+    w(12, 6, 20, 6),                                                                               // a site wall running off the corner
+    w(5, 0.23, 5, 7.77, 0.11),                                                                     // an inside wall
+  ];
+  const env = D.envelopesOf(walls, 5.5);
+  assert.strictEqual(env.length, 1, env.map(e => e.area.toFixed(2)).join(','));
+  const e = env[0], xs = e.outer.map(p => p.x), ys = e.outer.map(p => p.y);
+  assert.strictEqual(e.outer.length, 4, JSON.stringify(e.outer));
+  near(Math.min(...xs), 0, 1e-6); near(Math.max(...xs), 12, 1e-6); near(Math.min(...ys), 0, 1e-6); near(Math.max(...ys), 8, 1e-6);
+  assert(e.t.every(t => t === 0.23), e.t.join(','));
+  const r = W.envelopeFromOutline(e.outer.map(p => ({ x: p.x * 100, y: p.y * 100 })), { t: e.t });
+  assert(r && r.walls.length === 4, 'builds');
+});
 ok('Envelope: walls only, inwards from the outside face; the inside walls drawn later split it into rooms', () => {
   const r = W.envelopeFromOutline([{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 800 }, { x: 0, y: 800 }], {});
   assert.strictEqual(r.walls.length, 4); assert.strictEqual(r.room, null);
