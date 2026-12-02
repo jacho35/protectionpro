@@ -6,6 +6,14 @@ WORKDIR /app
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Headless Chromium for the MCP tools' app runner (backend/automation.py). Shared path so
+# the unprivileged app user can launch it. Build with --build-arg WITH_BROWSER=0 to leave
+# it out (the app_run / app_eval / app_export tools then report it's not installed).
+ARG WITH_BROWSER=1
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN if [ "$WITH_BROWSER" = "1" ]; then python -m playwright install --with-deps --only-shell chromium; \
+    fi
+
 # Copy backend code
 COPY backend/ ./backend/
 

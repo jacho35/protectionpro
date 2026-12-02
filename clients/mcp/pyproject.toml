@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "protectionpro-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "MCP server exposing ProtectionPro projects and studies to AI agents"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,4 +17,4 @@ protectionpro-mcp = "protectionpro_mcp:main"
 packages = ["protectionpro_mcp"]
 
 [tool.setuptools.package-data]
-protectionpro_mcp = ["component_catalog.json"]
+protectionpro_mcp = ["tools.json"]
