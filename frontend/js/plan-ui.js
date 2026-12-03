@@ -384,12 +384,24 @@ const PlanUI = {
         <small>The part of the plan the PNG and PDF show.</small>
         <div class="plan-btn-row"><button type="button" class="plan-btn" data-act="crop">${crop ? 'Redraw' : 'Draw'} print area…</button>${crop ? '<button type="button" class="plan-btn" data-act="crop-clear">Clear</button>' : ''}</div>
       </div>
+      ${this._solarOut(act, exp)}
       <div class="plan-sec-head"><span>Export</span></div>
       ${exp('pdf', 'PDF', 'Drawing sheet', 'A3 sheet of the annotated plan')}
       ${exp('png', 'PNG', 'Image', 'The annotated plan as an image')}
       ${exp('dxf', 'DXF', 'AutoCAD drawing', 'Markup on named layers and blocks')}
       ${exp('csv', 'CSV', 'Schedules', 'Every device, route and room, per type')}
     </div>` });
+  },
+
+  // Output › Solar PV report: open the report view, or export its PDF (only on a plan with solar roofs or a solar design).
+  _solarOut(act, exp) {
+    if (typeof Solar === 'undefined' || typeof PlanSolar === 'undefined') return '';
+    const has = Solar._res, roofs = PlanSolar.roofs().length;
+    if (!has && !roofs) return '';
+    const why = Solar.staleReasons();
+    return `<div class="plan-sec-head"><span>Solar PV report</span></div>
+      ${act('solarreport', 'Open the report', !has ? 'Not calculated yet' : why && why.length ? 'Out of date: ' + escHtml(why.slice(0, 2).join(', ')) : 'Up to date')}
+      ${has ? exp('solarpdf', 'PDF', 'Solar PV report', 'Yield, strings, protection and shading, as calculated') : ''}`;
   },
 
   // The Lighting tab's panel: zones to draw, fittings to place, and every

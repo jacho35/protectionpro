@@ -30,6 +30,7 @@ const SolarBar = {
     col: '<path d="M4 3 V21 H9 V3 Z M15 3 V21 H20 V3 Z M12 7 V17 M12 7 l-1.5 2 M12 7 l1.5 2"/>',
     remove: '<path d="M5 7 H19 M9 7 V4.5 H15 V7 M7 7 L8 20 H16 L17 7 M10.5 11 V16 M13.5 11 V16"/>',
     fit: '<path d="M4 9 V4 H9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15"/>',
+    settings: '<path d="M4 7 H20 M4 12 H20 M4 17 H20 M9 5 V9 M15 10 V14 M8 15 V19"/>',
     caret: '<path d="M6 9 L12 15 L18 9"/>',
   },
   _hints: {
@@ -57,7 +58,7 @@ const SolarBar = {
   },
   is3d() { return typeof RoofEditor !== 'undefined' && !!RoofEditor.on; },
   // 2d (the plan alone) | split (the plan beside the 3D view) | 3d (the 3D view alone).
-  layout() { return !this.is3d() ? '2d' : (document.getElementById('plan-main') || {}).classList && document.getElementById('plan-main').classList.contains('re-only3d') ? '3d' : 'split'; },
+  layout() { if (typeof SolarReport !== 'undefined' && SolarReport.on) return 'report'; return !this.is3d() ? '2d' : (document.getElementById('plan-main') || {}).classList && document.getElementById('plan-main').classList.contains('re-only3d') ? '3d' : 'split'; },
   _aisle(k) { return k === 'row' || k === 'col' || k === 'remove'; },
 
   // The roofs aisle width etc. act on (kept for the inspector and the plan's array tool).
@@ -115,6 +116,7 @@ const SolarBar = {
     const el = this.el(); if (!el) return;
     const show = this.shown();
     el.hidden = !show;
+    if (!show && typeof SolarReport !== 'undefined' && SolarReport.on) SolarReport.close();      // leaving Solar mode leaves the report
     const he = this.hintEl(); if (he) he.hidden = !show;
     if (!show) return;
     const act = document.activeElement && el.contains(document.activeElement) ? document.activeElement : null;
@@ -140,7 +142,7 @@ const SolarBar = {
       ['roofs', 'Roofs', roofs.length > 0],
       ['slope', 'Slope & planes', inUse.length > 0 && inUse.every(r => r.slopeOk)],
       ['panels', 'Panels', roofs.some(r => r.array && r.use !== false)],
-      ['design', 'Design & report', typeof Solar !== 'undefined' && !!Solar._res],
+      ['design', 'Report', typeof Solar !== 'undefined' && !!Solar._res && !(Solar.staleReasons() || []).length],
     ];
   },
   _steps() {
@@ -158,7 +160,7 @@ const SolarBar = {
       else this.pick('draw');
     }
     else if (k === 'panels') this.pick('place');
-    else if (k === 'design') { if (typeof Solar !== 'undefined') Solar.open(); }
+    else if (k === 'design') { if (typeof SolarReport !== 'undefined') SolarReport.open(); }
     this.render();
   },
   // A roof was just made: say what was assumed, with two quick fixes, in the hint strip.
@@ -179,7 +181,8 @@ const SolarBar = {
     const aisleLbl = key === 'col' ? 'Column aisle' : key === 'remove' ? 'Remove aisle' : key === 'row' ? 'Row aisle' : 'Aisles';
     const menu = this._menu ? `<div class="sb-menu" role="menu" aria-label="Maintenance aisles">${['row', 'col', 'remove'].map(k => `<button type="button" role="menuitem" class="sb-mi${key === k ? ' on' : ''}" data-sb="${k}">${this._svg(k)}<span>${{ row: 'Row aisle', col: 'Column aisle', remove: 'Remove aisle' }[k]}</span></button>`).join('')}</div>` : '';
     const aisles = `<div class="sb-pop"><button type="button" class="sb-btn${aisleOn ? ' on' : ''}" data-sb="aisles" aria-haspopup="menu" aria-expanded="${!!this._menu}" title="Open an aisle between rows or columns of panels, or remove one">${this._svg(aisleOn ? key : 'aisles')}<span>${aisleLbl}</span>${this._svg('caret', 'caret')}</button>${menu}</div>`;
-    const seg = (k, label) => `<button type="button" data-sb="${k}" class="${lay === ({ v2: '2d', vs: 'split', v3: '3d' })[k] ? 'on' : ''}" aria-pressed="${lay === ({ v2: '2d', vs: 'split', v3: '3d' })[k]}">${label}</button>`;
+    const seg = (k, label) => `<button type="button" data-sb="${k}" class="${lay === ({ v2: '2d', vs: 'split', v3: '3d', vr: 'report' })[k] ? 'on' : ''}" aria-pressed="${lay === ({ v2: '2d', vs: 'split', v3: '3d', vr: 'report' })[k]}">${label}</button>`;
+    const why = typeof Solar !== 'undefined' ? Solar.staleReasons() : null;
     const roofs = PlanSolar.roofs().filter(r => r.points && r.points.length >= 3), inN = roofs.filter(r => r.use !== false).length;
     const tot = typeof PlanSolarArray !== 'undefined' ? PlanSolarArray.totals() : { n: 0, kwp: 0 };
     return `<div class="sb-bar" role="toolbar" aria-label="Solar tools for the plan and the 3D view">
@@ -188,7 +191,7 @@ const SolarBar = {
       ${grp('Panels', tb('place', 'Place array', 'Click a roof: the panels are laid out on it') + aisles)}
       <div class="sb-sep"></div>
       <div class="sb-grp" role="group" aria-label="View"><span class="sb-glab">View</span><div class="sb-row sb-center">
-        <div class="sb-seg" role="group" aria-label="2D, split or 3D">${seg('v2', '2D')}${seg('vs', 'Split')}${seg('v3', '3D')}</div>
+        <div class="sb-seg" role="group" aria-label="2D, split, 3D or the report">${seg('v2', '2D')}${seg('vs', 'Split')}${seg('v3', '3D')}${seg('vr', 'Report' + (why && why.length ? '<span class="sb-dot" aria-hidden="true" title="Out of date"></span><span class="sb-sr"> (out of date)</span>' : ''))}</div>
         <button type="button" class="sb-ibtn" data-sb="fit" aria-label="Zoom to fit" title="Zoom to fit">${this._svg('fit')}</button>
       </div></div>
       <div class="sb-fill"></div>
@@ -196,7 +199,8 @@ const SolarBar = {
         <span><strong>${tot.n.toLocaleString()}</strong> panels</span><span class="sb-bar-sep" aria-hidden="true">|</span>
         <span><strong>${(+tot.kwp || 0).toFixed(1)}</strong> kWp</span><span class="sb-bar-sep" aria-hidden="true">|</span>
         <span>${inN} of ${roofs.length} roofs in</span>
-        <button type="button" class="sb-go" data-sb="design" title="Solar PV Design: module, inverter, strings, protection, results and the PDF report">Design &amp; report</button>
+        <button type="button" class="sb-btn" data-sb="design" title="Design settings: location, module, inverter, size target, strings, protection, studies and the library">${this._svg('settings')}<span>Design settings</span></button>
+        <button type="button" class="sb-go" data-sb="report" title="The solar design report: yield, strings, protection, shading, and the PDF">Report</button>
       </div></div>
     </div>`;
   },
@@ -277,12 +281,13 @@ const SolarBar = {
     const body = `<div class="pf-btnrow" style="margin-bottom:8px"><button type="button" class="pf-btn pf-sm" data-sr="all">Include all</button><button type="button" class="pf-btn pf-sm" data-sr="arrays">With arrays only</button></div>`
       + (roofs.length ? roofs.map(row).join('') : '<div class="pf-empty">No roofs yet. Use <b>Detect roof</b> or <b>Draw</b> in the toolbar.</div>');
     el.innerHTML = PlanUI._frame('Roofs', { count: roofs.length, right: '<span class="pf-aux">In calc</span>', tight: true, body,
-      footer: `<div class="pf-aux">${tot.n.toLocaleString()} panels · ${inN} of ${roofs.length} roofs in</div><button type="button" class="pf-btn pf-amber" data-sb-design="1">Design &amp; report</button>` });
+      footer: `<div class="pf-aux">${tot.n.toLocaleString()} panels · ${inN} of ${roofs.length} roofs in</div><div class="pf-btnrow"><button type="button" class="pf-btn" data-sb-design="1">Design settings</button><button type="button" class="pf-btn pf-amber" data-sb-report="1">Report</button></div>` });
     const bd = el.querySelector('.pf-body'); if (bd) bd.scrollTop = top;
     if (!el._srBound) {
       el._srBound = true;
       el.addEventListener('click', (e) => {
         if (e.target.closest('[data-sb-design]')) { if (typeof Solar !== 'undefined') Solar.open(); return; }
+        if (e.target.closest('[data-sb-report]')) { if (typeof SolarReport !== 'undefined') SolarReport.open(); return; }
         const sw = e.target.closest('[data-sr-use]'), pk = e.target.closest('[data-sr-pick]'), bt = e.target.closest('[data-sr]');
         const all = PlanSolar.roofs().filter(r => r.points && r.points.length >= 3);
         if (sw) { const r = all.find(x => x.id === sw.dataset.srUse); if (r) PlanSolar.setUse([r.id], r.use === false); return; }
@@ -299,6 +304,8 @@ const SolarBar = {
     if (k === 'v2') return this.view('2d');
     if (k === 'vs') return this.view('split');
     if (k === 'v3') return this.view('3d');
+    if (k === 'vr') return this.view('report');
+    if (k === 'report') return this.view('report');
     if (k === 'fit') { if (typeof PlanEngine !== 'undefined') PlanEngine.zoomFit(); return; }
     if (k === 'aisles') { this._menu = !this._menu; this._alignOpen = false; this.render(); return; }
     if (k === 'align') { this._alignOpen = !this._alignOpen; this._menu = false; this.render(); return; }
@@ -337,6 +344,8 @@ const SolarBar = {
   // 2D = the plan alone, Split = the Roof editor (the plan beside a live 3D view), 3D = that with the plan hidden. The armed tool carries over.
   async view(v) {
     const k = this.key(), main = document.getElementById('plan-main');
+    if (v === 'report') { if (typeof SolarReport !== 'undefined') await SolarReport.open(); this.render(); return; }
+    if (typeof SolarReport !== 'undefined' && SolarReport.on) SolarReport.close();
     if (v === '2d') { if (this.is3d()) RoofEditor.close(); }
     else {
       if (!this.is3d()) await RoofEditor.open();

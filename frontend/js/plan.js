@@ -253,6 +253,8 @@ const PlanMarkup = {
       AppState.planMarkup.cropBox = null; this._snapshot(); this.markDirty();
       PlanEngine.requestDraw({ fg: true }); if (typeof PlanUI !== 'undefined') PlanUI.renderPalette();
     }
+    else if (action === 'solarreport' && typeof SolarReport !== 'undefined') SolarReport.open();
+    else if (action === 'solarpdf' && typeof SolarReport !== 'undefined') { SolarReport.open().then(() => SolarReport._run('pdf')); }
     else if (action === 'calibrate') PlanTools.set('calibrate');
     else if (action === 'csv' && typeof PlanCSV !== 'undefined') PlanCSV.exportAll();
     else if (action === 'dxf' && typeof PlanDXF !== 'undefined') PlanDXF.export();

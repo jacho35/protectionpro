@@ -90,3 +90,4 @@ body.dark-mode .plan-solar-bar { --sb-on-bg: #4a3318; --sb-on-bd: #e0954a; --sb-
 .sb-nbtn { flex: none; height: 24px; padding: 0 9px; border: 1px solid var(--border-color); border-radius: 5px; background: var(--bg-primary); color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
 .sb-nbtn:hover { background: var(--bg-tertiary); }
 .sb-nx { flex: none; width: 24px; height: 24px; border: 0; border-radius: 5px; background: none; color: var(--text-secondary); font-size: 16px; cursor: pointer; }
+.sb-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #d9822b; margin-left: 4px; vertical-align: middle; }
