@@ -42,8 +42,12 @@ const PlanSolar = {
   setNorthAngle(a) {
     const st = this._store(); if (!st) return;
     st.northAngle = Number.isFinite(+a) ? ((Math.round(+a * 10) / 10 % 360) + 360) % 360 : 0;
+    st.northOk = true;
     this._changed();
   },
+  // Whether north has been looked at (turned, typed, or confirmed as plan-up): step 1 of the Solar steps.
+  northSet() { const st = this._store(); return !!st && (!!st.northOk || this.northAngle() !== 0); },
+  confirmNorth() { const st = this._store(); if (!st) return; st.northOk = true; this._changed(); },
   // The north arrow's centre on screen (see drawNorth) and whether a plan point is on it.
   _northCentre() { return { x: PlanEngine.cssW - 44, y: 52 }; },
   northHit(pt) {
@@ -56,6 +60,7 @@ const PlanSolar = {
     const st = this._store(); if (!st) return;
     const s = PlanEngine.worldToScreen(pt.x, pt.y), c = this._northCentre();
     st.northAngle = (Math.round(Math.atan2(s.x - c.x, -(s.y - c.y)) * 180 / Math.PI) + 360) % 360;
+    st.northOk = true;
     PlanEngine.requestDraw({ fg: true });
   },
   // Whether the plan shows each roof's down-slope arrow with its true azimuth (default yes; kept with the project).
@@ -71,9 +76,74 @@ const PlanSolar = {
     const pts = points.map(p => ({ x: p.x, y: p.y }));
     const roof = { id: AppState.planGenId('pmrf'), name: PlanMarkup.nextCounter('_roof', 'Roof '), points: pts,
       shape: 'gable', pitch: 25, tilt: 15, azimuth: 0, setback: 0.5, eave: 3, apex: 1.8, overhang: 0, lean: null, objects: [], use: true, source: source || 'drawn' };
+    if (pts.length >= 3) this.setRidge(roof, this.longSide(roof));          // the ridge along the building, the panels on the side nearest north
     st.roofs.push(roof);
     return roof;
   },
+
+  // ── The ridge, and the planes that carry panels: the slope belongs to the building, the panels are set apart from it ──
+  // A roof's `azimuth` stays the true bearing its front plane faces (the engine's and every layout's input). The ridge runs square to
+  // it; for a gable the front plane is the one nearest north and the back plane faces the other way. Which of the two carry panels is
+  // `roof.planeUse` (front on, back off by default; see `gableUse`), so turning the ridge never decides the panels by itself.
+  _n180(a) { return ((a % 180) + 180) % 180; },
+  // The plan bearing (0 ≤ b < 180, clockwise from plan up) the ridge runs along: square to the facing direction.
+  ridgeBearing(roof) { return this._n180(this.planAz(roof) + 90); },
+  // The plan bearing of the roof's long side: the longer side of the smallest rectangle round its corners (0 ≤ b < 180).
+  longSide(roof) {
+    const P = (roof.points || []).map(p => [p.x, p.y]); if (P.length < 2) return 90;
+    let best = null;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i], b = P[(i + 1) % P.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 1e-9) continue;
+      const ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l;
+      let s0 = Infinity, s1 = -Infinity, t0 = Infinity, t1 = -Infinity;
+      for (const q of P) { const s = q[0] * ux + q[1] * uy, t = -q[0] * uy + q[1] * ux; s0 = Math.min(s0, s); s1 = Math.max(s1, s); t0 = Math.min(t0, t); t1 = Math.max(t1, t); }
+      const area = (s1 - s0) * (t1 - t0);
+      if (!best || area < best.area - 1e-9) best = { area, ux, uy, ls: s1 - s0, lt: t1 - t0 };
+    }
+    if (!best) return 90;
+    const [dx, dy] = best.ls >= best.lt ? [best.ux, best.uy] : [-best.uy, best.ux];
+    return this._n180(Math.round(Math.atan2(dx, -dy) * 1800 / Math.PI) / 10);          // plan y runs down
+  },
+  // The bearing of a roof edge on the plan (0 ≤ b < 180).
+  edgeBearing(roof, i) {
+    const pts = roof.points, a = pts[i], b = pts[(i + 1) % pts.length];
+    return this._n180(Math.atan2(b.x - a.x, -(b.y - a.y)) * 180 / Math.PI);
+  },
+  _cap(s) { return s[0].toUpperCase() + s.slice(1); },
+  _longCompass(az) { return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round((((+az || 0) % 360) + 360) % 360 / 45) % 8]; },
+  // The names RoofPlanes gives a gable's planes (front first): the compass point each faces, true.
+  gableNames(roof) { const a = +roof.azimuth || 0; return [this._cap(this._longCompass(a)) + ' plane', this._cap(this._longCompass(a + 180)) + ' plane']; },
+  // Which of a gable's two planes carry panels: [front, back]. Front on and back off unless `planeUse` says otherwise.
+  gableUse(roof) {
+    const pu = roof.planeUse || {}, [F, B] = this.gableNames(roof);
+    return [pu[F] != null ? !!pu[F] : true, pu[B] != null ? !!pu[B] : false];
+  },
+  setGableUse(roof, front, back) { const [F, B] = this.gableNames(roof); roof.planeUse = { [F]: !!front, [B]: !!back }; },
+  // Run the ridge along a plan bearing. The roof faces whichever side of it is nearer true north (a tie keeps the current side); a
+  // gable then carries panels on that front plane, and on the back one too when that does not face away from the sun (an east /
+  // west pair). Flat and mono roofs turn the same way (the racks / the slope face the side nearer north).
+  setRidge(roof, bearing) {
+    const north = this.northAngle(), cur = +roof.azimuth || 0;
+    const cands = [bearing + 90, bearing - 90].map(p => (((p - north) % 360) + 360) % 360);
+    const score = (a) => Math.cos(a * Math.PI / 180), d = score(cands[0]) - score(cands[1]);
+    const near = (a) => Math.abs(((a - cur + 540) % 360) - 180);
+    const pick = Math.abs(d) > 1e-6 ? (d > 0 ? cands[0] : cands[1]) : (near(cands[0]) >= near(cands[1]) ? cands[0] : cands[1]);
+    roof.azimuth = Math.round(pick * 10) / 10 % 360;
+    if (roof.shape === 'gable') this.setGableUse(roof, true, score(roof.azimuth + 180) > -0.17);
+    return roof.azimuth;
+  },
+  // Turn the ridge a quarter turn; and turn a mono / flat roof to face the other way.
+  turnRidge(roof) { return this.setRidge(roof, this.ridgeBearing(roof) + 90); },
+  flipFacing(roof) {
+    const use = roof.shape === 'gable' ? this.gableUse(roof) : null;
+    roof.azimuth = ((+roof.azimuth || 0) + 180) % 360;
+    if (use) this.setGableUse(roof, use[1], use[0]);                     // the same planes keep their panels
+    return roof.azimuth;
+  },
+  // Panels portrait (the long side down the slope, the default) or landscape: `roof.modOrient`.
+  orient(roof) { return roof.modOrient === 'landscape' ? 'landscape' : 'portrait'; },
+  // The module's length down the slope / across a rack row on this roof.
+  modLen(roof, p) { return this.orient(roof) === 'landscape' ? p.wid : p.len; },
   // The roofs picked with the Select tool (click a roof, Shift-click adds, drag a box): moved as they are, never reshaped.
   sel: new Set(),
   isSelected(id) { return this.sel.has(id); },
@@ -172,7 +242,9 @@ const PlanSolar = {
   // The planes of a roof in metres (plan frame, see roof-planes.js), their use flags and the roof outline in metres.
   // null until the plan is calibrated.
   // Does the roof's area come from its planes (hip, mono, pyramid, cross-gable, or a gable with a lean-to)?
-  usesPlanes(roof) { return ['hip', 'mono', 'pyramid', 'wings'].includes(roof.shape) || (roof.shape !== 'flat' && ((!!roof.lean && +roof.lean.depth > 0) || +roof.overhang > 0)); },
+  // A gable whose panels are not just on its front plane (the back plane too, or only the back) is laid out plane by plane as well.
+  usesPlanes(roof) { return ['hip', 'mono', 'pyramid', 'wings'].includes(roof.shape) || (roof.shape !== 'flat' && ((!!roof.lean && +roof.lean.depth > 0) || +roof.overhang > 0))
+    || (roof.shape === 'gable' && (() => { const u = this.gableUse(roof); return !u[0] || u[1]; })()); },
   planesOf(roof) {
     const f = PlanEngine.factor();
     if (!f || !roof.points || roof.points.length < 3) return null;
@@ -305,7 +377,11 @@ const PlanSolar = {
 
   // Space between neighbouring panels on a roof, mm (`roof.panelGap`, 0 = touching). The layouts take it as `mod.gap` in metres.
   gapMm(roof) { return Math.max(0, Math.min(200, +roof.panelGap || 0)); },
-  modFor(roof, p) { return Object.assign({}, p, { gap: this.gapMm(roof) / 1000, cuts: this.cuts(roof) }); },
+  modFor(roof, p) {
+    const o = Object.assign({}, p, { gap: this.gapMm(roof) / 1000, cuts: this.cuts(roof) });
+    if (this.orient(roof) === 'landscape' && p && p.len && p.wid) { o.len = p.wid; o.wid = p.len; }     // landscape: the short side down the slope
+    return o;
+  },
   // Maintenance aisles: `roof.aisles` = [{axis: 'row' | 'col', after}] (`after` panels before it, counted from the eave / the low side), each
   // `roof.aisleWidth` m (default 0.8) of clear space. Gable and flat roofs only.
   aisleWidth(roof) { return Math.max(0.3, Math.min(3, +roof.aisleWidth || 0.8)); },
@@ -342,7 +418,7 @@ const PlanSolar = {
     return out;
   },
   _arrays(r, gcr, packing, out) {
-    const pn = typeof Solar !== 'undefined' ? Solar.panel(Solar.cfg()) : null, share = this.gapShare(r, pn, false);
+    const pn = typeof Solar !== 'undefined' ? this.modFor(r, Solar.panel(Solar.cfg())) : null, share = this.gapShare(r, pn, false);
     packing = packing * share;
     if (this.usesPlanes(r)) {                                             // one array per plane in use, each at its own pitch and azimuth
       for (const q of this._planeAreas(r)) out.push({ name: r.name + ' · ' + q.plane.name, area_m2: q.area, packing, tilt_deg: q.plane.pitch, azimuth_deg: q.plane.trueAz });
@@ -487,6 +563,11 @@ const PlanSolar = {
     const pts = r.points, n = pts.length;
     const c = pts.reduce((a, p) => ({ x: a.x + p.x / n, y: a.y + p.y / n }), { x: 0, y: 0 });
     const ss = pts.map(p => (p.x - c.x) * d.x + (p.y - c.y) * d.y), q = (Math.max(...ss) - Math.min(...ss)) / 4;
+    if (r.shape === 'gable') {                                                // the ridge across the middle (exact once the plan has a scale)
+      const vs = pts.map(p => -(p.x - c.x) * d.y + (p.y - c.y) * d.x);
+      ctx.save(); ctx.strokeStyle = '#7a3a05'; ctx.lineWidth = 3 * u; ctx.beginPath();
+      ctx.moveTo(c.x - d.y * Math.min(...vs), c.y + d.x * Math.min(...vs)); ctx.lineTo(c.x - d.y * Math.max(...vs), c.y + d.x * Math.max(...vs)); ctx.stroke(); ctx.restore();
+    }
     const list = r.shape === 'gable'
       ? [{ at: { x: c.x + d.x * q, y: c.y + d.y * q }, dir: d, az: +r.azimuth || 0 }, { at: { x: c.x - d.x * q, y: c.y - d.y * q }, dir: { x: -d.x, y: -d.y }, az: ((+r.azimuth || 0) + 180) % 360 }]
       : [{ at: c, dir: d, az: +r.azimuth || 0 }];
@@ -512,6 +593,8 @@ const PlanSolar = {
     const f = g.f, L = 24 * u;
     ctx.save();
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    const rl = this.ridgeLineM(r, g);                                          // a gable's ridge, drawn so a wrong one shows on the plan
+    if (rl) { const a = this.toWorld(rl[0], f), b = this.toWorld(rl[1], f); ctx.strokeStyle = '#7a3a05'; ctx.lineWidth = 3 * u; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
     const arrowed = new Set();
     g.planes.forEach((pl, i) => {
       ctx.beginPath();
@@ -528,8 +611,93 @@ const PlanSolar = {
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(x1 + d.x * 2 * u, y1 + d.y * 2 * u); ctx.lineTo(x1 - d.x * h + nx * h * 0.6, y1 - d.y * h + ny * h * 0.6); ctx.lineTo(x1 - d.x * h - nx * h * 0.6, y1 - d.y * h - ny * h * 0.6); ctx.closePath(); ctx.fill();
       ctx.font = `600 ${11 * u}px sans-serif`; ctx.textAlign = 'center';
-      ctx.fillText(Math.round(pl.trueAz) + '° ' + this.compass(pl.trueAz), c.x + nx * 14 * u, c.y + ny * 14 * u + 4 * u);
+      const txt = Math.round(pl.trueAz) + '° ' + this.compass(pl.trueAz) + (g.use[i] ? '' : ' · off'), tx = c.x + nx * 14 * u, ty = c.y + ny * 14 * u + 4 * u;
+      ctx.fillText(txt, tx, ty);
+      const tw = ctx.measureText(txt).width / 2 + 3 * u;                           // a click on the arrow or its words puts panels on / off that plane
+      (this._planeHits = this._planeHits || []).push({ id: r.id, name: pl.name, x0: Math.min(c.x - 14 * u, tx - tw), x1: Math.max(c.x + 14 * u, tx + tw), y0: Math.min(c.y - 14 * u, ty - 12 * u), y1: Math.max(c.y + 14 * u, ty + 4 * u) });
     });
+    ctx.restore();
+  },
+  // The ridge of a gable in metres (plan frame): the edge its two planes share, as [[x, y], [x, y]], or null.
+  ridgeLineM(r, g) {
+    if (r.shape !== 'gable' || !g || !g.planes[0] || typeof Roof3D === 'undefined') return null;
+    const fr = g.planes[0], { u, w } = Roof3D.axes(fr.az), ss = fr.poly.map(p => p[0] * u[0] + p[1] * u[1]), smin = Math.min(...ss);
+    const on = fr.poly.filter((p, k) => ss[k] - smin < 1e-6); if (on.length < 2) return null;
+    const vs = on.map(p => p[0] * w[0] + p[1] * w[1]);
+    return [on[vs.indexOf(Math.min(...vs))], on[vs.indexOf(Math.max(...vs))]];
+  },
+  // The plane label under a point (world px) from the last draw: {roof, name} or null.
+  _planeHits: [],
+  planeAt(pt) {
+    if (!this.slopeShown()) return null;
+    const h = this._planeHits.find(b => pt.x >= b.x0 && pt.x <= b.x1 && pt.y >= b.y0 && pt.y <= b.y1); if (!h) return null;
+    const roof = this.roofs().find(r => r.id === h.id); return roof ? { roof, name: h.name } : null;
+  },
+  // Panels on / off one plane of a roof (a gable's front or back, or any plane of a hip, mono…).
+  togglePlane(roof, name) {
+    if (roof.shape === 'gable') {
+      const [F, B] = this.gableNames(roof), u = this.gableUse(roof);
+      if (name === F) this.setGableUse(roof, !u[0], u[1]); else if (name === B) this.setGableUse(roof, u[0], !u[1]); else return false;
+    } else {
+      const g = this.planesOf(roof); if (!g) return false;
+      const i = g.planes.findIndex(p => p.name === name); if (i < 0) return false;
+      roof.planeUse = Object.assign({}, roof.planeUse || {}, { [name]: !g.use[i] });
+    }
+    this.afterSlopeEdit(roof);
+    return true;
+  },
+  // After the ridge, the facing or the planes in use changed: undo step, redraw, the 3D view, the panels and the single line follow.
+  afterSlopeEdit(roof) {
+    if (roof) roof.slopeOk = true;                                             // the user has set this roof's slope: step 3 of the Solar steps
+    this._changed();
+    if (typeof PlanSolarArray !== 'undefined' && roof && roof.array) PlanSolarArray._queue();
+    if (typeof RoofEditor !== 'undefined') RoofEditor._refresh();
+  },
+
+  // ── The ridge handle: a picked gable, mono or flat roof has a round handle off the end of its ridge; drag it to turn the ridge (it
+  // snaps to the roof's own edges, else to 15° steps). Hip, pyramid and cross-gable roofs take their ridges from the outline. ──
+  _turnable(r) { return r && ['gable', 'mono', 'flat'].includes(r.shape) && r.points && r.points.length >= 3; },
+  _ridgeHandle(r, u) {
+    const n = r.points.length, c = r.points.reduce((a, p) => ({ x: a.x + p.x / n, y: a.y + p.y / n }), { x: 0, y: 0 });
+    const b = this.ridgeBearing(r) * Math.PI / 180, d = { x: Math.sin(b), y: -Math.cos(b) };
+    const ext = Math.max(...r.points.map(p => (p.x - c.x) * d.x + (p.y - c.y) * d.y));
+    return { c, d, x: c.x + d.x * (ext + 26 * u), y: c.y + d.y * (ext + 26 * u), ext };
+  },
+  _handleRoof() {
+    if (this.sel.size !== 1 || typeof PlanTools === 'undefined' || !PlanTools.active || PlanTools.active.id !== 'select') return null;
+    const r = this.roofs().find(x => this.sel.has(x.id)); return this._turnable(r) ? r : null;
+  },
+  ridgeHit(pt, zoom) {
+    const r = this._handleRoof(); if (!r) return null;
+    const h = this._ridgeHandle(r, 1 / zoom);
+    return Math.hypot(pt.x - h.x, pt.y - h.y) <= 10 / zoom ? r : null;
+  },
+  // The plan bearing (0..180) of the line from the roof's middle to a point, snapped to the roof's edges (within 5°) or 15° steps.
+  snapRidge(r, pt) {
+    const n = r.points.length, c = r.points.reduce((a, p) => ({ x: a.x + p.x / n, y: a.y + p.y / n }), { x: 0, y: 0 });
+    const b = this._n180(Math.atan2(pt.x - c.x, -(pt.y - c.y)) * 180 / Math.PI), diff = (a) => { const x = Math.abs(a - b) % 180; return Math.min(x, 180 - x); };
+    let best = null;
+    for (let i = 0; i < n; i++) { const e = this.edgeBearing(r, i); if (diff(e) <= 5 && (best == null || diff(e) < diff(best))) best = e; }
+    return best != null ? Math.round(best * 10) / 10 : this._n180(Math.round(b / 15) * 15);
+  },
+  dragRidge(r, pt) {
+    const b = this.snapRidge(r, pt);
+    if (Math.abs(this.ridgeBearing(r) - b) < 0.05) return;
+    this.setRidge(r, b);
+    if (typeof PlanMarkup !== 'undefined') PlanMarkup.markDirty();
+    if (typeof RoofEditor !== 'undefined' && RoofEditor.on && typeof Roof3D !== 'undefined') Roof3D._live(); else if (typeof PlanEngine !== 'undefined') PlanEngine.requestDraw({ fg: true });
+    if (typeof SolarBar !== 'undefined') SolarBar.render();
+  },
+  _drawRidgeHandle(ctx, u) {
+    const r = this._handleRoof(); if (!r) return;
+    const h = this._ridgeHandle(r, u);
+    ctx.save();
+    ctx.strokeStyle = '#7a3a05'; ctx.lineWidth = 1.4 * u; ctx.setLineDash([4 * u, 3 * u]);
+    ctx.beginPath(); ctx.moveTo(h.c.x - h.d.x * h.ext, h.c.y - h.d.y * h.ext); ctx.lineTo(h.x, h.y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(h.x, h.y, 8 * u, 0, 6.2832); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2 * u; ctx.stroke();
+    ctx.beginPath(); ctx.arc(h.x, h.y, 4 * u, -2.6, 1.6); ctx.stroke();
+    ctx.fillStyle = '#7a3a05'; ctx.font = `600 ${11 * u}px sans-serif`; ctx.textAlign = 'left';
+    ctx.fillText(r.shape === 'gable' ? 'Ridge' : r.shape === 'mono' ? 'High edge' : 'Rows', h.x + 12 * u, h.y + 4 * u);
     ctx.restore();
   },
 
@@ -587,6 +755,7 @@ const PlanSolar = {
     const roofs = this.roofs();
     if (!roofs.length) return;
     const u = 1 / zoom, labels = [];
+    this._planeHits = [];
     for (const r of roofs) {
       if (!r.points || r.points.length < 3) continue;
       ctx.save();
@@ -627,6 +796,7 @@ const PlanSolar = {
       }
     }
     ctx.restore();
+    this._drawRidgeHandle(ctx, u);
     this._drawChips(ctx, zoom);
   },
 };

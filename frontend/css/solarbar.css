@@ -55,7 +55,6 @@ body.dark-mode .plan-solar-bar { --sb-on-bg: #4a3318; --sb-on-bd: #e0954a; --sb-
 .sb-al:hover { background: var(--bg-tertiary); }
 .sb-al.on { border-color: var(--sb-on-bd); background: var(--sb-on-bg); }
 .sb-al.on span { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 5px; background: #d9822b; }
-.sb-aledge { width: 100%; margin-top: 8px; height: 30px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-primary); color: var(--text-primary); cursor: pointer; font: inherit; font-size: 12px; }
 .sb-more { height: 32px; padding: 0 12px; border: 1px solid var(--border-color); background: var(--bg-primary); color: var(--text-primary); border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; }
 .sb-bar button:focus-visible, .sb-sel button:focus-visible, .sb-sel input:focus-visible, .sb-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -71,3 +70,23 @@ body.dark-mode .plan-solar-bar { --sb-on-bg: #4a3318; --sb-on-bd: #e0954a; --sb-
 .plan-solar-on .plan-status { flex-wrap: nowrap; height: 37px; box-sizing: border-box; overflow: visible; }
 .plan-solar-on .plan-info { flex: 1 1 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 @media (max-width: 900px) { .sb-grp { padding: 0 8px; } .sb-fill { display: none; } }
+.sb-seg-s { height: 26px; }
+.sb-seg-s button { padding: 0 9px; font-size: 12px; }
+
+/* The steps (solar-bar.js _steps): North → Roofs → Slope & planes → Panels → Design & report */
+.sb-steps { display: flex; align-items: center; gap: 10px; padding: 6px 16px; border-bottom: 1px solid var(--border-color); background: var(--bg-secondary); font-size: 13px; }
+.sb-steps ol { display: flex; align-items: center; gap: 0; margin: 0; padding: 0; list-style: none; flex-wrap: wrap; row-gap: 4px; }
+.sb-stepsep { width: 16px; height: 1px; background: var(--border-color); margin: 0 4px; }
+.sb-step { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 6px; border-radius: 15px; border: 1px solid var(--border-color); background: var(--bg-primary); color: var(--text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
+.sb-step:hover { background: var(--bg-tertiary); }
+.sb-step.done { background: var(--sb-in-bg); border-color: var(--sb-in-bd); color: var(--sb-in-fg); font-weight: 600; }
+.sb-step.next { background: var(--sb-on-bg); border-color: var(--sb-on-bd); color: var(--sb-on-fg); font-weight: 600; }
+.sb-stepn { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid currentColor; font-size: 11px; }
+.sb-steps-done { color: var(--sb-in-fg); }
+.sb-steplink { border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; padding: 0; }
+.sb-step:focus-visible, .sb-steplink:focus-visible, .sb-nbtn:focus-visible, .sb-nx:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* The "roof added" message in the hint strip */
+.sb-nbtn { flex: none; height: 24px; padding: 0 9px; border: 1px solid var(--border-color); border-radius: 5px; background: var(--bg-primary); color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
+.sb-nbtn:hover { background: var(--bg-tertiary); }
+.sb-nx { flex: none; width: 24px; height: 24px; border: 0; border-radius: 5px; background: none; color: var(--text-secondary); font-size: 16px; cursor: pointer; }

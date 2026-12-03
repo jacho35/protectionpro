@@ -191,4 +191,50 @@ ok('roof names on the plan do not pile up: a picked roof keeps its spot, the oth
   assert.strictEqual(bl.y, 100, 'the picked roof is written first, at the middle of its roof');   // centre of a 200 x 200 roof
   S.clearSelection(); S.setSlopeShown(true);
 });
+ok('a new roof runs its ridge along its long side and faces the side nearer north; an east / west pair carries panels on both planes', () => {
+  S._store().roofs = []; S._store().northAngle = 0;
+  const wide = S.addRoof(rect(400, 160));                       // long east-west: ridge E-W, the front plane faces north
+  assert.strictEqual(S.longSide(wide), 90); assert.strictEqual(S.ridgeBearing(wide), 90); assert.strictEqual(+wide.azimuth, 0);
+  assert.deepStrictEqual(S.gableUse(wide), [true, false]); assert.strictEqual(S.usesPlanes(wide), false);   // front only: the classic gable path, aisles still work
+  const tall = S.addRoof(rect(160, 400));                       // long north-south: ridge N-S, east and west planes
+  assert.strictEqual(S.longSide(tall), 0); assert.strictEqual(S.ridgeBearing(tall), 0);
+  assert([90, 270].includes(+tall.azimuth));
+  assert.deepStrictEqual(S.gableUse(tall), [true, true]); assert.strictEqual(S.usesPlanes(tall), true);
+  const turned = S.addRoof([{ x: 0, y: 0 }, { x: 300, y: 300 }, { x: 250, y: 350 }, { x: -50, y: 50 }]);   // long side at 135° on the plan
+  assert(Math.abs(S.longSide(turned) - 135) < 0.11, S.longSide(turned));
+  assert(Math.abs(+turned.azimuth - 45) < 0.11, turned.azimuth); // faces NE (nearer north than SW); the SW back plane stays off
+  assert.deepStrictEqual(S.gableUse(turned), [true, false]);
+});
+ok('the ridge turns without asking for an azimuth; facing flips keep the same planes in use; true north counts', () => {
+  S._store().roofs = []; S._store().northAngle = 0;
+  const r = S.addRoof(rect(400, 160));
+  S.turnRidge(r); assert.strictEqual(S.ridgeBearing(r), 0); assert.deepStrictEqual(S.gableUse(r), [true, true]);
+  S.turnRidge(r); assert.strictEqual(+r.azimuth, 0); assert.deepStrictEqual(S.gableUse(r), [true, false]);
+  S.setRidge(r, S.edgeBearing(r, 1));                          // along the right-hand edge (plan up-down)
+  assert.strictEqual(S.ridgeBearing(r), 0);
+  S.setGableUse(r, true, false); const front = S.gableNames(r)[0];
+  S.flipFacing(r); assert.strictEqual(S.gableNames(r)[1], front); assert.deepStrictEqual(S.gableUse(r), [false, true]);
+  S._store().northAngle = 90;                                   // true north is to the plan's right: an E-W plan ridge now runs N-S true
+  const q = S.addRoof(rect(400, 160));
+  assert.strictEqual(S.ridgeBearing(q), 90); assert([90, 270].includes(+q.azimuth)); assert.deepStrictEqual(S.gableUse(q), [true, true]);
+  S._store().northAngle = 0;
+});
+ok('the ridge handle snaps to the roof\'s edges, else to 15° steps', () => {
+  S._store().roofs = [];
+  const r = S.addRoof([{ x: 0, y: 0 }, { x: 300, y: 300 }, { x: 250, y: 350 }, { x: -50, y: 50 }]);
+  const c = { x: 100, y: 175 };
+  const at = (b, d = 200) => ({ x: c.x + Math.sin(b * Math.PI / 180) * d, y: c.y - Math.cos(b * Math.PI / 180) * d });
+  assert(Math.abs(S.snapRidge(r, at(132)) - 135) < 0.11);     // within 5° of an edge: the edge
+  assert.strictEqual(S.snapRidge(r, at(98)), 105);              // else the nearest 15°
+});
+ok('panels on / off a gable plane, and landscape swaps the module for every layout', () => {
+  S._store().roofs = [];
+  const r = S.addRoof(rect(400, 160)), [F, B] = S.gableNames(r);
+  assert(S.togglePlane(r, B)); assert.deepStrictEqual(S.gableUse(r), [true, true]); assert.strictEqual(S.usesPlanes(r), true);
+  assert(S.togglePlane(r, F)); assert.deepStrictEqual(S.gableUse(r), [false, true]); assert.strictEqual(r.slopeOk, true);
+  const p = { len: 1.7, wid: 1.1, w: 400 };
+  assert.strictEqual(S.modFor(r, p).len, 1.7); assert.strictEqual(S.modLen(r, p), 1.7);
+  r.modOrient = 'landscape';
+  assert.strictEqual(S.modFor(r, p).len, 1.1); assert.strictEqual(S.modFor(r, p).wid, 1.7); assert.strictEqual(S.modLen(r, p), 1.1);
+});
 console.log(n + ' passed');

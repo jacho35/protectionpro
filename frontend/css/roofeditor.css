@@ -80,3 +80,25 @@
 .si-count { font-weight: 400; color: var(--text-secondary, #555); }
 .si-body { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
 .si-note { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #bdbab0; border-radius: 6px; font: inherit; font-size: 12px; resize: vertical; background: var(--bg-primary, #fff); color: var(--text-primary, #1a1a2e); }
+
+/* The Roof card (RoofEditor._roofCard): shape, ridge, the planes that carry panels, portrait / landscape. */
+.rc-card { display: flex; flex-direction: column; border: 1px solid var(--border-color, #d0d0d0); border-radius: 8px; overflow: hidden; }
+.rc-sec { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-top: 1px solid var(--border-color, #e3e4e8); }
+.rc-sec:first-child { border-top: 0; }
+.rc-sec .re-lab { font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--text-secondary, #555); }
+.rc-seg .re-btn { min-height: 36px; flex: 1 1 0; }
+.rc-now { font-size: 15px; font-weight: 600; }
+.rc-now span { font-size: 12px; font-weight: 400; color: var(--text-secondary, #555); }
+.rc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.rc-grid .re-btn { min-height: 40px; }
+.rc-plane { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; border: 1px solid var(--border-color, #d0d0d0); border-radius: 8px; background: var(--bg-primary, #fff); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rc-plane.on { border-color: #2f5d9e; background: #eef3fb; }
+body.dark-mode .rc-plane.on { background: #1c2a40; border-color: #6b8fc7; }
+.rc-plane:focus-visible { outline: 2px solid #1d5fd1; outline-offset: 2px; }
+.rc-box { flex: none; width: 18px; height: 18px; border: 1.5px solid var(--border-color, #9aa0aa); border-radius: 4px; font-size: 12px; line-height: 16px; text-align: center; color: #fff; }
+.rc-plane.on .rc-box { background: #2f5d9e; border-color: #2f5d9e; }
+.rc-pt { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.rc-pt b { font-size: 13px; }
+.rc-pt span { font-size: 12px; color: var(--text-secondary, #555); }
+.rc-n { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.rc-more summary { cursor: pointer; font-size: 12px; min-height: 32px; display: flex; align-items: center; }

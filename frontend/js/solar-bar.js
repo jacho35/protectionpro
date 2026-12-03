@@ -33,7 +33,8 @@ const SolarBar = {
     caret: '<path d="M6 9 L12 15 L18 9"/>',
   },
   _hints: {
-    select: ['Select', 'Click a roof to pick it. Click a grey roof\'s chip to include it. Shift-click picks several.'],
+    select: ['Select', 'Click a roof to pick it, then drag its round handle to turn the ridge. Click a plane\'s arrow to put panels on it or take them off.'],
+    ridge: ['Ridge along an edge', 'Click an edge of the roof: its ridge runs along that edge.'],
     roof: ['Detect roof', 'Click inside a building to detect its roof. Shift-click adds, Alt-click subtracts.'],
     draw: ['Draw', 'Click the corners of the roof. Enter closes it, Backspace takes a corner back.'],
     editor: ['Roof editor', 'Click a roof to select it. The roof tools are on the left of the 3D view.'],
@@ -52,7 +53,7 @@ const SolarBar = {
     if (id === 'solaraisle') return (PlanTools.opts && PlanTools.opts.mode) || 'row';
     if (id === 'select' && this.is3d() && typeof Roof3D !== 'undefined' && Roof3D.tool === 'aisle') return Roof3D.aisleMode || 'row';
     if (id === 'roofdetect') return typeof PlanRoomDetect !== 'undefined' && PlanRoomDetect.mode === 'draw' ? 'draw' : 'roof';
-    return { roofedit: 'editor', roofkeepout: 'keepout', solararray: 'place', roofobject: 'object' }[id] || 'select';
+    return { roofridge: 'ridge', roofedit: 'editor', roofkeepout: 'keepout', solararray: 'place', roofobject: 'object' }[id] || 'select';
   },
   is3d() { return typeof RoofEditor !== 'undefined' && !!RoofEditor.on; },
   // 2d (the plan alone) | split (the plan beside the 3D view) | 3d (the 3D view alone).
@@ -83,6 +84,14 @@ const SolarBar = {
   init() {
     const el = this.el(); if (!el || el._sbBound) return;
     el._sbBound = true;
+    const he = this.hintEl();
+    if (he) he.addEventListener('click', (e) => {                              // the "roof added" message's quick fixes
+      const b = e.target.closest('[data-sh]'); if (!b || !this._notice) return;
+      const r = PlanSolar.roofs().find(x => x.id === this._notice.id); this._notice = null;
+      if (r && b.dataset.sh === 'turn') { PlanSolar.turnRidge(r); PlanSolar.afterSlopeEdit(r); }
+      if (r && b.dataset.sh === 'card') { PlanTools.set('select'); PlanSolar.selectRoofs([r.id]); RoofEditor.tab = 'detail'; RoofEditor.renderPanel(); const h = RoofEditor._host(); if (h) { h.scrollTop = 0; const f = h.querySelector('[data-re-shape]'); if (f) f.focus(); } }
+      this.render();
+    });
     el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-sb]');
       if (!b) { if (!e.target.closest('.sb-pop')) this._closePops(); return; }
@@ -110,12 +119,56 @@ const SolarBar = {
     if (!show) return;
     const act = document.activeElement && el.contains(document.activeElement) ? document.activeElement : null;
     const keep = act ? (act.dataset.sb ? ['sb', act.dataset.sb] : act.dataset.sf ? ['sf', act.dataset.sf] : null) : null;
-    el.innerHTML = this._row1() + this._row2();
+    el.innerHTML = this._steps() + this._row1() + this._row2();
     if (keep) { const n = el.querySelector(keep[0] === 'sb' ? `[data-sb="${keep[1]}"]` : `[data-sf="${keep[1]}"]`); if (n) n.focus(); }
-    if (he) { const [ht, hb] = this.hint(this.key()); he.innerHTML = `<strong>${ht}</strong><span title="${this._esc(hb)}">${hb}</span><small>Esc to stop</small>`; }
+    if (he) {
+      const nt = this._notice && Date.now() - this._notice.at < 20000 && PlanSolar.roofs().find(r => r.id === this._notice.id);
+      if (nt) he.innerHTML = `<strong>${this._esc(nt.name)} added</strong><span title="${this._esc(this._notice.text)}">${this._esc(this._notice.text)}</span>`
+        + `<button type="button" class="sb-nbtn" data-sh="turn">Turn ridge 90°</button><button type="button" class="sb-nbtn" data-sh="card">Change shape…</button><button type="button" class="sb-nx" data-sh="x" aria-label="Close this message">×</button>`;
+      else { this._notice = null; const [ht, hb] = this.hint(this.key()); he.innerHTML = `<strong>${ht}</strong><span title="${this._esc(hb)}">${hb}</span><small>Esc to stop</small>`; }
+    }
     this._renderList();
   },
   _svg(k, cls) { return `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${this._icons[k]}</svg>`; },
+
+  // ── The steps: North → Roofs → Slope & planes → Panels → Design & report. Each is ticked once done; a click goes there. Folded to one
+  // line once all five are ticked (Show steps opens it again). ──
+  stepState() {
+    const roofs = PlanSolar.roofs().filter(r => r.points && r.points.length >= 3), inUse = roofs.filter(r => r.use !== false);
+    return [
+      ['north', 'North', PlanSolar.northSet()],
+      ['roofs', 'Roofs', roofs.length > 0],
+      ['slope', 'Slope & planes', inUse.length > 0 && inUse.every(r => r.slopeOk)],
+      ['panels', 'Panels', roofs.some(r => r.array && r.use !== false)],
+      ['design', 'Design & report', typeof Solar !== 'undefined' && !!Solar._res],
+    ];
+  },
+  _steps() {
+    const st = this.stepState(), all = st.every(s => s[2]), next = st.findIndex(s => !s[2]);
+    if (all && !this._stepsOpen) return `<div class="sb-steps sb-steps-done"><span>✓ All five steps done</span><button type="button" class="sb-steplink" data-sb="steps">Show steps</button></div>`;
+    return `<nav class="sb-steps" aria-label="Solar design steps"><ol>${st.map((s, i) => `<li><button type="button" class="sb-step${s[2] ? ' done' : i === next ? ' next' : ''}" data-sb="step:${s[0]}"${i === next ? ' aria-current="step"' : ''}><span class="sb-stepn" aria-hidden="true">${s[2] ? '✓' : i + 1}</span>${this._esc(s[1])}${s[2] ? '<span class="sb-sr"> (done)</span>' : ''}</button></li>`).join('<li class="sb-stepsep" aria-hidden="true"></li>')}</ol>${all ? '<button type="button" class="sb-steplink" data-sb="steps">Hide</button>' : ''}</nav>`;
+  },
+  goStep(k) {
+    const ins = () => { RoofEditor.renderPanel(); const h = RoofEditor._host(); if (h) h.scrollTop = 0; };
+    if (k === 'north') { PlanTools.set('select'); RoofEditor.tab = 'site'; ins(); this._toast('Drag the north arrow at the top right of the plan to point at true north, or type the angle. If the plan is drawn north up, say so in Site.'); }
+    else if (k === 'roofs') { const pm = AppState.planMarkup, hasDrawing = (pm.plans || []).length || (pm.dxfs || []).length; this.pick(hasDrawing ? 'roof' : 'draw'); }
+    else if (k === 'slope') {
+      const r = PlanSolar.roofs().find(x => x.use !== false && !x.slopeOk && x.points && x.points.length >= 3) || PlanSolar.roofs()[0];
+      if (r) { PlanTools.set('select'); PlanSolar.selectRoofs([r.id]); RoofEditor.tab = 'detail'; ins(); this._toast('Check ' + r.name + '\'s ridge and the planes with panels on the Roof card, then click This looks right.'); }
+      else this.pick('draw');
+    }
+    else if (k === 'panels') this.pick('place');
+    else if (k === 'design') { if (typeof Solar !== 'undefined') Solar.open(); }
+    this.render();
+  },
+  // A roof was just made: say what was assumed, with two quick fixes, in the hint strip.
+  madeRoofs(roofs) {
+    const r = roofs && roofs[roofs.length - 1]; if (!r) return;
+    const ridge = RoofEditor.lineName(PlanSolar.ridgeBearing(r) - PlanSolar.northAngle()), use = PlanSolar.gableUse(r), az = +r.azimuth || 0;
+    const on = [use[0] ? PlanSolar.compass(az) : null, use[1] ? PlanSolar.compass((az + 180) % 360) : null].filter(Boolean).join(' and ');
+    this._notice = { id: r.id, at: Date.now(), text: `${roofs.length > 1 ? roofs.length + ' roofs: each a' : 'A'} gable at ${+r.pitch}°, ridge along the long side (${ridge}), panels on the ${on || 'no'} plane${use[0] && use[1] ? 's' : ''}.` };
+    this.render();
+  },
 
   // ── Row 1: the tools ──
   _row1() {
@@ -149,8 +202,9 @@ const SolarBar = {
   },
 
   // ── Row 2: the selection bar ──
-  _fields: [['pitch', 'Pitch °', 0.1, r => r.shape !== 'flat', 56], ['tilt', 'Tilt °', 1, r => r.shape === 'flat', 56], ['azimuth', 'Azimuth °', 1, r => !['wings', 'pyramid'].includes(r.shape), 60],
-    ['eave', 'Eave m', 0.05, () => true, 60], ['setback', 'Setback m', 0.05, () => true, 60], ['panelGap', 'Gap mm', 5, () => true, 52], ['maxModules', 'Max panels', 1, () => true, 64]],
+  // The facing (azimuth) and the eave are on the Roof card: the ridge is set with the Ridge buttons, never by typing a bearing here.
+  _fields: [['pitch', 'Pitch °', 0.1, r => r.shape !== 'flat', 56], ['tilt', 'Tilt °', 1, r => r.shape === 'flat', 56],
+    ['setback', 'Setback m', 0.05, () => true, 60], ['panelGap', 'Gap mm', 5, () => true, 52], ['maxModules', 'Max panels', 1, () => true, 64]],
   _row2() {
     const sc = this._scope(), roofs = sc.roofs, esc = this._esc;
     if (!roofs.length) return `<div class="sb-sel"><span class="sb-seltxt">No roofs yet. Use <b>Detect roof</b> or <b>Draw</b> to add one.</span></div>`;
@@ -171,12 +225,15 @@ const SolarBar = {
     const dot = ca ? `<circle cx="${ah === 'left' ? 4.5 : ah === 'right' ? 11.5 : 8}" cy="${av === 'top' ? 4.5 : av === 'bottom' ? 11.5 : 8}" r="2.2" fill="currentColor"/>` : '';
     const names = (v, h) => v === 'center' && h === 'center' ? 'Centre' : [v === 'top' ? 'Top (ridge)' : v === 'bottom' ? 'Bottom (eave)' : '', h === 'center' ? '' : h].filter(Boolean).join(', ');
     const grid = ['top', 'center', 'bottom'].map(v => ['left', 'center', 'right'].map(h => `<button type="button" class="sb-al${ca === v + '-' + h ? ' on' : ''}" data-sb="al:${v}-${h}" aria-pressed="${ca === v + '-' + h}" aria-label="${names(v, h)}" title="${names(v, h)}">${ca === v + '-' + h ? '<span aria-hidden="true"></span>' : ''}</button>`).join('')).join('');
-    const one = roofs.length === 1 && sc.picked;
-    const pop = this._alignOpen ? `<div class="sb-alpop" role="dialog" aria-label="Where the modules sit on the roof"><div class="sb-alcap">Ridge (top)</div><div class="sb-algrid">${grid}</div><div class="sb-alcap">Eave (bottom)</div>${one ? '<button type="button" class="sb-aledge" data-sb="aledge">Align to an edge…</button>' : ''}</div>` : '';
+    const pop = this._alignOpen ? `<div class="sb-alpop" role="dialog" aria-label="Where the modules sit on the roof"><div class="sb-alcap">Ridge (top)</div><div class="sb-algrid">${grid}</div><div class="sb-alcap">Eave (bottom)</div></div>` : '';
+    const tr = roofs.filter(r => PlanSolar._turnable(r));
+    const ridge = tr.length ? `<div class="sb-f">Ridge<div class="sb-seg sb-seg-s" role="group" aria-label="Ridge"><button type="button" data-sb="ridge:long" title="Run the ridge along the long side of ${tr.length === 1 ? 'the roof' : 'each roof'}">Along long side</button><button type="button" data-sb="ridge:turn" title="Turn the ridge a quarter turn">Turn 90°</button></div></div>` : '';
+    const os = new Set(roofs.map(r => PlanSolar.orient(r))), oc = os.size === 1 ? [...os][0] : '';
+    const orient = `<div class="sb-f">Panels<div class="sb-seg sb-seg-s" role="group" aria-label="Panel orientation">${['portrait', 'landscape'].map(x => `<button type="button" data-sb="orient:${x}" class="${oc === x ? 'on' : ''}" aria-pressed="${oc === x}">${x === 'portrait' ? 'Portrait' : 'Landscape'}</button>`).join('')}</div></div>`;
     const align = `<div class="sb-f sb-pop">Align<button type="button" class="sb-alchip" data-sb="align" aria-haspopup="dialog" aria-expanded="${!!this._alignOpen}" aria-label="Align modules: ${ca ? this.alignLabel(ca) : 'mixed'}. Opens a picker"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" rx="2" fill="none" stroke="currentColor" opacity=".5"/>${dot}</svg>${ca ? this.alignLabel(ca) : 'Mixed'}</button>${pop}</div>`;
     return `<div class="sb-sel" role="group" aria-label="Selected roofs">
       <div class="sb-selname"><b>${esc(title)}</b><span>${esc(sub)}</span></div>
-      ${pill}${shapes}${this._fields.map(fld).join('')}${align}
+      ${pill}${shapes}${ridge}${this._fields.map(fld).join('')}${orient}${align}
       <div class="sb-fill"></div>
       <button type="button" class="sb-more" data-sb="more">More in panel ›</button>
     </div>`;
@@ -207,7 +264,8 @@ const SolarBar = {
     const row = (r) => {
       const lay = r.array && typeof PlanSolarArray !== 'undefined' ? PlanSolarArray.layout(r) : null;
       const aisles = (r.aisles || []).length, parts = [RoofPlanes.LABELS[r.shape] || r.shape];
-      if (r.shape !== 'flat') parts.push(Math.round(+r.azimuth || 0) + '°');
+      if (r.shape === 'gable' && typeof RoofEditor !== 'undefined') parts.push('ridge ' + RoofEditor.lineName(PlanSolar.ridgeBearing(r) - PlanSolar.northAngle()));
+      else if (r.shape === 'mono') parts.push('faces ' + PlanSolar.compass(+r.azimuth || 0));
       parts.push(r.array ? (lay && !lay.pending ? lay.n + ' panels' : 'array') : 'no array');
       if (aisles) parts.push(aisles + (aisles === 1 ? ' aisle' : ' aisles'));
       if ((r.keepouts || []).length) parts.push('keep-out');
@@ -245,11 +303,19 @@ const SolarBar = {
     if (k === 'aisles') { this._menu = !this._menu; this._alignOpen = false; this.render(); return; }
     if (k === 'align') { this._alignOpen = !this._alignOpen; this._menu = false; this.render(); return; }
     if (k === 'design') { if (typeof Solar !== 'undefined') Solar.open(); return; }
+    if (k === 'steps') { this._stepsOpen = !this._stepsOpen; this.render(); return; }
+    if (k.startsWith('step:')) { this.goStep(k.slice(5)); return; }
     if (k === 'more') { RoofEditor.tab = 'detail'; RoofEditor.renderPanel(); const h = RoofEditor._host(); if (h) { h.scrollTop = 0; const f = h.querySelector('summary, button, input'); if (f) f.focus(); } return; }
     if (k === 'use') { const sc = this._scope(), ids = sc.roofs.map(r => r.id); PlanSolar.setUse(ids, !sc.roofs.every(r => r.use !== false)); return; }
     if (k.startsWith('shape:')) { this._apply({ shape: k.slice(6) }); return; }
     if (k.startsWith('al:')) { this._alignOpen = false; this._apply({ modAlign: k.slice(3) }); return; }
-    if (k === 'aledge') { this._alignOpen = false; RoofEditor.aligning = true; PlanTools.set('roofedit'); this.render(); if (RoofEditor.renderPanel) RoofEditor.renderPanel(); return; }
+    if (k.startsWith('ridge:')) {                                                // every roof in scope that has a ridge to turn
+      const rs = this._scope().roofs.filter(r => PlanSolar._turnable(r)); if (!rs.length) return;
+      for (const r of rs) { if (k === 'ridge:long') PlanSolar.setRidge(r, PlanSolar.longSide(r)); else PlanSolar.turnRidge(r); r.slopeOk = true; }
+      PlanSolar.afterSlopeEdit(rs.find(r => r.array) || rs[0]); if (rs.some(r => r.array) && typeof PlanSolarArray !== 'undefined') PlanSolarArray._queue();
+      this.render(); return;
+    }
+    if (k.startsWith('orient:')) { this._apply({ modOrient: k.slice(7) }); return; }
     this._menu = false;
     this.pick(k);
   },

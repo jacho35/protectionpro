@@ -1486,9 +1486,11 @@ Object.assign(PlanRoomDetect, {
       PlanWalls.regenerate(made, { fin: Math.max(0, this.opts('room').insetM || 0) });
       PlanWalls.addDoorsFromGaps(items.flatMap(it => it.doors || []));   // the door openings it closed become doors in the walls
     }
-    PlanMarkup.setSelection(ids);
+    if (target === 'roof') { PlanMarkup.clearSelection(); PlanSolar.selectRoofs(ids); }      // new roofs are the picked roofs: the Roof card shows the last one
+    else PlanMarkup.setSelection(ids);
     PlanMarkup.snapshot(); PlanMarkup.markDirty();
     PlanEngine.requestDraw({ fg: true });
+    if (target === 'roof' && made.length && typeof SolarBar !== 'undefined' && SolarBar.madeRoofs) SolarBar.madeRoofs(made);   // what was assumed, with quick fixes
     return made;
   },
 

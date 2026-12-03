@@ -18,11 +18,11 @@ const RoofEditor = {
   TOOLS: [
     ['select', 'Select', 'V', 'M5 3 L5 18 L9.5 14 L13 21 L15.5 20 L12 13 L18 13 Z',
       'Click a roof, plane, edge or object. Shift-click an edge adds a corner, Alt-click a corner removes it, double-click does either. Drag a corner to move it. Drag the body of a roof to move the whole roof; Shift-click adds more roofs, or drag a box round several, and they move together without changing shape.', 'Length'],
-    ['footprint', 'Footprint', 'D', 'M4 18 L4 7 L12 4 L20 9 L18 19 Z',
+    ['footprint', 'Draw', 'D', 'M4 18 L4 7 L12 4 L20 9 L18 19 Z',
       'Click corners on the plan or on the ground in 3D. Type a length and press Enter to place the next corner exactly. Enter closes the footprint, Backspace takes a corner back.', 'Length'],
     ['pushpull', 'Push/pull', 'P', 'M4 16 L12 20 L20 16 L12 12 Z M12 12 V3 M9 6 L12 3 L15 6',
       'Drag the blue handle up to set the eave height. Type 3.2 and Enter to set it exactly. The walls grow with it.', 'Height'],
-    ['ridge', 'Ridge', 'H', 'M3 17 L12 8 L21 17 M12 8 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0',
+    ['ridge', 'Pitch', 'H', 'M3 17 L12 8 L21 17 M12 8 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0',
       'Drag the ridge handle up to change the pitch (a pyramid: the apex height). Type a pitch and Enter to set it exactly.', 'Pitch'],
     ['planes', 'Planes', 'F', 'M4 18 L10 5 L20 9 L16 20 Z M10 5 L16 20',
       'Click a face to select it. Pick the roof type below (gable, hip, mono-pitch, pyramid, cross-gable, flat), a lean-to, and which planes carry modules.', 'Pitch'],
@@ -39,7 +39,7 @@ const RoofEditor = {
 
   // The roof's maintenance aisles, each with a Remove button (they are added with the Aisles tool).
   _aisleRows(roof) {
-    if (PlanSolar.usesPlanes(roof)) return '<div class="re-note">Maintenance aisles are for gable and flat roofs.</div>';
+    if (PlanSolar.usesPlanes(roof)) return '<div class="re-note">Maintenance aisles are for flat roofs, and for gables with panels on the front plane only.</div>';
     const list = PlanSolar.aislesOf(roof).slice().sort((a, b) => a.axis === b.axis ? a.after - b.after : (a.axis === 'row' ? -1 : 1));
     return list.map(a => `<div class="re-objh"><span>Aisle ${a.axis === 'row' ? 'between rows' : 'between columns'} ${a.after} and ${a.after + 1}</span><button type="button" class="re-btn" data-re-aisle-rm="${a.axis}:${a.after}" aria-label="Remove the aisle ${a.axis === 'row' ? 'between rows' : 'between columns'} ${a.after} and ${a.after + 1}">Remove</button></div>`).join('')
       + '<div class="re-note">Add or remove aisles with the Row aisle, Column aisle and Remove aisle tools in the Solar toolbar.</div>';
@@ -157,6 +157,7 @@ const RoofEditor = {
     const sm = t.closest('summary[data-si-card]'); if (sm) { this._cardOpen[sm.dataset.siCard] = !sm.parentElement.open; return; }     // the state before the click toggles it
     const v = t.closest('[data-re-view]'); if (v) { Roof3D.setView(v.dataset.reView); this._syncViews(); return; }
     if (t.closest('#re-close')) { this.close(); return; }
+    if (t.closest('[data-re-northok]')) { PlanSolar.confirmNorth(); this.renderPanel(); return; }
     if (t.closest('#re-use')) { if (typeof Solar !== 'undefined') Solar.open(); return; }
     if (t.closest('#re-shade')) { const b = document.getElementById('re-shade'), on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.classList.toggle('active', on); Roof3D.setShade(on); return; }
     const roof = this._selRoof();
@@ -169,7 +170,14 @@ const RoofEditor = {
       return;
     }
     const del = t.closest('[data-re-delobj]'); if (del && roof) { PlanSolar.removeObject(roof, del.dataset.reDelobj); Roof3D.sel = { roof: roof.id }; this._refresh(); return; }
-    const sh = t.closest('[data-re-shape]'); if (sh && roof) { this._edit(roof, { shape: sh.dataset.reShape }); return; }
+    const sh = t.closest('[data-re-shape]'); if (sh && roof) {
+      const to = sh.dataset.reShape; PlanSolar.update(roof.id, { shape: to });
+      if (to === 'gable') PlanSolar.setRidge(roof, PlanSolar.ridgeBearing(roof));                // a gable starts with its front plane on and a fitting back plane
+      PlanSolar.afterSlopeEdit(roof); return;
+    }
+    const rg = t.closest('[data-re-ridge]'); if (rg && roof) { this.ridgeAction(roof, rg.dataset.reRidge); return; }
+    const rp = t.closest('[data-re-plane]'); if (rp && roof) { PlanSolar.togglePlane(roof, rp.dataset.rePlane); return; }
+    const ro = t.closest('[data-re-orient]'); if (ro && roof) { PlanSolar.update(roof.id, { modOrient: ro.dataset.reOrient }); PlanSolar.afterSlopeEdit(roof); return; }
     const ln = t.closest('[data-re-lean]'); if (ln && roof) { const L = this.LEANS.find(x => x[0] === ln.dataset.reLean); this._edit(roof, { lean: L && L[2] ? Object.assign({}, L[2]) : null }); return; }
     const rs = t.closest('[data-re-roof]'); if (rs && e.shiftKey) { PlanSolar.toggleSelect(rs.dataset.reRoof); return; }
     if (rs) { Roof3D.sel = { roof: rs.dataset.reRoof }; this.renderPanel(); if (Roof3D.view) Roof3D.view.redraw(); return; }
@@ -177,7 +185,7 @@ const RoofEditor = {
     const gs = t.closest('[data-re-gshape]'); if (gs) { this._applyScope({ shape: gs.dataset.reGshape }); return; }
     const gu = t.closest('[data-re-guse]'); if (gu) { this._applyScope({ use: gu.dataset.reGuse === '1' }); return; }
     const ma = t.closest('[data-re-modalign]'); if (ma && roof) { this._edit(roof, { modAlign: ma.dataset.reModalign }); return; }
-    const al = t.closest('[data-re-align]'); if (al && roof) { this.aligning = true; PlanTools.set('roofedit'); this.renderPanel(); return; }
+    const al = t.closest('[data-re-align]'); if (al && roof) { this.ridgeAction(roof, 'edge'); return; }
     const tl = t.closest('[data-re-tool]'); if (tl) {
       const id = tl.dataset.reTool;
       if (this.on) this.setTool(id);
@@ -239,9 +247,66 @@ const RoofEditor = {
     this.renderPanel();
   },
 
+  // ── The Roof card (Detail tab, one roof picked): shape, the ridge, the planes that carry panels, portrait / landscape. The ridge and the
+  // panels are set apart: turning the ridge never asks for an azimuth, and the planes in use are their own switches. ──
+  // `long` | `across` | `turn` | `flip` | `edge` (click an edge on the plan: the ridge runs along it).
+  ridgeAction(roof, k) {
+    if (k === 'edge') { this.aligning = true; Roof3D.sel = { roof: roof.id }; PlanTools.set('roofridge'); this.renderPanel(); return; }
+    if (k === 'long') PlanSolar.setRidge(roof, PlanSolar.longSide(roof));
+    else if (k === 'across') PlanSolar.setRidge(roof, PlanSolar.longSide(roof) + 90);
+    else if (k === 'turn') PlanSolar.turnRidge(roof);
+    else if (k === 'flip') PlanSolar.flipFacing(roof);
+    else if (k !== 'ok') return;
+    PlanSolar.afterSlopeEdit(roof);
+  },
+  // 'N–S', 'NE–SW', 'E–W', 'SE–NW' for a line at a true bearing.
+  lineName(b) { return ['N–S', 'NE–SW', 'E–W', 'SE–NW'][Math.round(((((+b || 0) % 180) + 180) % 180) / 45) % 4]; },
+  _roofCard(roof, g) {
+    const esc = this._esc, shape = roof.shape, flat = shape === 'flat', turn = PlanSolar._turnable(roof);
+    const sb = (on, attr, label, extra = '') => `<button type="button" class="re-btn${on ? ' active' : ''}" ${attr} aria-pressed="${on}"${extra}>${label}</button>`;
+    const num = (k, label, v, step) => `<label class="re-row"><span>${label}</span><input type="number" step="${step}" value="${esc(Math.round(v * 1000) / 1000)}" data-re-f="${k}"></label>`;
+    const sec = (n, title, body) => `<div class="rc-sec"><div class="re-lab">${n} · ${title}</div>${body}</div>`;
+    let h = '';
+    // 1 · Shape
+    h += sec(1, 'Roof shape', `<div class="re-seg rc-seg" role="group" aria-label="Roof type">${['gable', 'hip', 'mono', 'flat'].map(x => sb(shape === x, `data-re-shape="${x}"`, RoofPlanes.LABELS[x].replace('Mono-pitch', 'Mono'))).join('')}</div>`
+      + (flat ? num('tilt', 'Rack tilt (°)', +roof.tilt || 0, 1) : num('pitch', shape === 'pyramid' ? 'Pitch (°, from the apex)' : 'Pitch (°)', +roof.pitch || 0, 0.5))
+      + num('eave', 'Eave height (m)', RoofPlanes.eave(roof), 0.05));
+    // 2 · Ridge / high edge / rows
+    const north = PlanSolar.northAngle(), rb = PlanSolar.ridgeBearing(roof), ls = PlanSolar.longSide(roof), d = Math.abs(((rb - ls) % 180 + 180) % 180);
+    const isLong = Math.min(d, 180 - d) < 1, isAcross = Math.abs(Math.min(d, 180 - d) - 90) < 1;
+    const what = shape === 'gable' ? 'Ridge runs' : shape === 'mono' ? 'High edge runs' : flat ? 'Rack rows run' : 'Ridges';
+    if (turn) {
+      h += sec(2, what, `<div class="rc-now">${this.lineName(rb - north)} <span>(${Math.round(((rb - north) % 180 + 180) % 180)}° true)</span></div>`
+        + `<div class="rc-grid">${sb(isLong, 'data-re-ridge="long"', 'Along the long side')}${sb(isAcross, 'data-re-ridge="across"', 'Across (short side)')}`
+        + `<button type="button" class="re-btn${this.aligning ? ' active' : ''}" data-re-ridge="edge" aria-pressed="${!!this.aligning}">${this.aligning ? 'Click a roof edge…' : 'Along an edge I pick…'}</button>`
+        + `<button type="button" class="re-btn" data-re-ridge="turn">Turn 90°</button>${shape !== 'gable' ? '<button type="button" class="re-btn" data-re-ridge="flip">Face the other way</button>' : ''}</div>`
+        + (roof.slopeOk ? '' : `<button type="button" class="re-btn re-primary" data-re-ridge="ok">This looks right</button>`)
+        + `<div class="re-note">${shape === 'gable' ? 'Changes the roof. The panels follow the planes ticked below.' : shape === 'mono' ? 'The roof falls away from this edge, toward the side nearer north.' : 'The racks tilt toward the side nearer north.'} You can also drag the round handle by the roof on the plan.</div>`);
+    } else h += sec(2, what, `<div class="re-note">A ${esc(RoofPlanes.LABELS[shape] || shape).toLowerCase()} roof takes its ridges from the outline: edit the corners to change it.</div>`);
+    // 3 · Panels on
+    const lay = roof.array && typeof PlanSolarArray !== 'undefined' ? PlanSolarArray.layout(roof) : null, planes = PlanSolar.usesPlanes(roof);
+    const cnt = (name, front) => !lay || lay.pending ? '' : planes ? ((lay.byPlane || {})[name] || 0) + ' panels' : front ? lay.n + ' panels' : '';
+    let rows = [];
+    if (shape === 'gable') {
+      const [F, B] = PlanSolar.gableNames(roof), use = PlanSolar.gableUse(roof), az = +roof.azimuth || 0;
+      rows = [[F, use[0], az, cnt(F, true)], [B, use[1], (az + 180) % 360, cnt(B, false)]];
+    } else if (g && !flat) rows = RoofPlanes.groups(g.planes).filter(gr => !g.planes[gr.idx[0]].flat).map(gr => { const pl = g.planes[gr.idx[0]]; return [pl.name, !!g.use[gr.idx[0]], pl.trueAz, cnt(pl.name, false)]; });
+    const yieldNote = (az) => { const c = Math.cos(az * Math.PI / 180); return c > 0.7 ? 'best yield' : c > 0.2 ? 'good yield' : c > -0.2 ? (Math.sin(az * Math.PI / 180) > 0 ? 'morning sun' : 'afternoon sun') : 'poor yield'; };
+    h += sec(3, 'Panels on', flat ? `<div class="re-note">Racks on the whole deck, facing ${Math.round(+roof.azimuth || 0)}° ${PlanSolar.compass(+roof.azimuth || 0)}.</div>`
+      : rows.length ? rows.map(([n, on, az, c]) => `<button type="button" class="rc-plane${on ? ' on' : ''}" data-re-plane="${esc(n)}" aria-pressed="${on}"><span class="rc-box" aria-hidden="true">${on ? '✓' : ''}</span><span class="rc-pt"><b>${esc(n)}</b><span>faces ${Math.round(az)}° ${PlanSolar.compass(az)} · ${yieldNote(az)}</span></span><span class="rc-n">${on ? esc(c) : 'off'}</span></button>`).join('')
+        + '<div class="re-note">Each plane in use is its own array for the yield. A click on a plane\'s label on the plan does the same.</div>'
+      : '<div class="re-note">Set the plan scale to see the planes.</div>');
+    // 4 · Panel layout
+    const o = PlanSolar.orient(roof);
+    h += sec(4, 'Panel layout', `<div class="re-seg rc-seg" role="group" aria-label="Panel orientation">${sb(o === 'portrait', 'data-re-orient="portrait"', 'Portrait')}${sb(o === 'landscape', 'data-re-orient="landscape"', 'Landscape')}</div>`
+      + `<div class="re-note">Setback, gap, alignment and the most panels are in the bar above.</div>`
+      + (turn ? `<details class="rc-more"><summary>Exact facing</summary>${num('azimuth', 'Front faces (° true)', +roof.azimuth || 0, 1)}<div class="re-note">For a roof whose real bearing you know. The ridge runs square to it.</div></details>` : ''));
+    return `<div class="rc-card" aria-label="Roof">${h}</div>`;
+  },
+
   // ── Plan side ──
   _sig() {
-    return JSON.stringify([PlanSolar.northAngle(), PlanSolar.roofs().map(r => [r.id, r.name, r.shape, r.points, r.pitch, r.tilt, r.azimuth, r.setback, r.panelGap, r.aisles, r.eave, r.apex, r.overhang, r.lean, r.planeUse, r.use, r.array, r.objects, r.modAlign, r.maxModules, r.keepouts])]);
+    return JSON.stringify([PlanSolar.northAngle(), PlanSolar.roofs().map(r => [r.id, r.name, r.shape, r.points, r.pitch, r.tilt, r.azimuth, r.setback, r.panelGap, r.aisles, r.eave, r.apex, r.overhang, r.lean, r.planeUse, r.modOrient, r.use, r.array, r.objects, r.modAlign, r.maxModules, r.keepouts])]);
   },
   // Called from every plan redraw: a roof changed on the plan (a corner dragged, undo, a new one drawn) updates the 3D view.
   syncFromPlan() {
@@ -279,9 +344,13 @@ const RoofEditor = {
   // A click on the plan with a 3D tool: pick the roof (or object) under it, or drop the chosen object on it.
   planDown(pt) {
     if (PlanSolar.chipAt(pt) && PlanSolar.clickChip(PlanSolar.chipAt(pt).id)) return;                  // the roof's status chip puts it in or out of the calculation
-    if (this.aligning) {                                                       // Align to edge: the clicked roof edge becomes the eave side
+    if (this.aligning) {                                                       // Ridge along an edge: the ridge runs parallel to the clicked roof edge
       const hit = PlanSolar.edgeAt(pt, PlanEngine.view ? PlanEngine.view.zoom : 1), roof = this._selRoof();
-      if (hit && !hit.roof.keepout && (!roof || hit.roof.id === roof.id)) { PlanSolar.alignToEdge(hit.roof, hit.i); PlanSolar._changed(); this.aligning = false; Roof3D.sel = { roof: hit.roof.id }; this.setTool('select'); this._refresh(); }
+      if (hit && !hit.roof.keepout && (!roof || hit.roof.id === roof.id)) {
+        PlanSolar.setRidge(hit.roof, PlanSolar.edgeBearing(hit.roof, hit.i)); this.aligning = false; Roof3D.sel = { roof: hit.roof.id };
+        if (this.on) this.setTool('select'); else PlanTools.set('select');
+        PlanSolar.afterSlopeEdit(hit.roof);
+      }
       return;
     }
     const f = PlanEngine.factor(); if (!f) return;
@@ -335,7 +404,7 @@ const RoofEditor = {
     const tabs = [['detail', 'Detail'], ['site', 'Site'], ['sun', 'Sun']];
     let h = `<div class="si-tabs" role="tablist" aria-label="Inspector">${tabs.map(t => `<button type="button" role="tab" class="si-tab${this.tab === t[0] ? ' on' : ''}" aria-selected="${this.tab === t[0]}" data-si-tab="${t[0]}">${t[1]}</button>`).join('')}</div><div class="si-pane">`;
     if (this.tab === 'site') {
-      h += `<div class="re-sec"><div class="re-lab">Site orientation</div>${num('north', 'True north, clockwise from plan up (°)', PlanSolar.northAngle(), 1)}<label class="re-row"><span>Slope arrows on the plan</span><input type="checkbox" data-re-f="slope"${PlanSolar.slopeShown() ? ' checked' : ''}></label><div class="re-note">Plane azimuths and the solar calculation use true north, so set this when the site plan is turned. The ground arrow marked N in 3D, and the arrow on the plan, point at true north; you can also drag the plan's arrow.</div></div>`;
+      h += `<div class="re-sec"><div class="re-lab">Site orientation</div>${num('north', 'True north, clockwise from plan up (°)', PlanSolar.northAngle(), 1)}<label class="re-row"><span>Slope arrows on the plan</span><input type="checkbox" data-re-f="slope"${PlanSolar.slopeShown() ? ' checked' : ''}></label>${PlanSolar.northSet() ? '' : '<button type="button" class="re-btn re-primary" data-re-northok="1">The plan is drawn north up</button>'}<div class="re-note">Plane azimuths and the solar calculation use true north, so set this when the site plan is turned. The ground arrow marked N in 3D, and the arrow on the plan, point at true north; you can also drag the plan's arrow.</div></div>`;
     } else if (this.tab === 'sun') {
       if (this.on) {
         const shade = Roof3D.shadePreview !== false;
@@ -344,7 +413,7 @@ const RoofEditor = {
           <button type="button" class="re-btn${shade ? ' active' : ''}" id="re-shade" aria-pressed="${shade}">Shade preview</button></div>`;
       } else h += `<div class="re-note">Open <b>Split</b> or <b>3D</b> in the toolbar to move the sun and see the shadows on the roofs.</div>`;
     } else {
-      h += `<div class="re-note si-lead">Only the things that are rarely changed live here. Everything you tune per roof is in the bar above.</div>`;
+      h += `<div class="re-note si-lead">${roof ? 'The roof\'s shape and slope, the planes that carry panels and how the panels sit. Several roofs at once: pick them and use the bar above.' : 'Pick a roof to set its shape, its ridge and where the panels go.'}</div>`;
       if (this.on) {
         const def = this._def(Roof3D.tool);
         h += `<div class="re-card"><b>${esc(def[1])}</b><div>${esc(def[4])}</div></div>`;
@@ -353,13 +422,11 @@ const RoofEditor = {
       }
       if (!roof) {
         const n = PlanSolar.sel.size;
-        h += `<div class="re-note">${sc && sc.empty ? 'No roofs yet. Use <b>Detect roof</b> or <b>Draw</b> in the toolbar, or <b>Footprint</b> in 3D.' : n > 1 ? n + ' roofs are picked: set their shared values in the bar above. Pick one roof to see its planes, objects and keep-outs.' : 'Click a roof on the plan, in 3D or in the Roofs list to see its planes, objects, keep-outs and aisles.'}</div>`;
+        h += `<div class="re-note">${sc && sc.empty ? 'No roofs yet. Use <b>Detect roof</b> or <b>Draw</b> in the toolbar, or <b>Draw</b> in 3D.' : n > 1 ? n + ' roofs are picked: set their shared values in the bar above. Pick one roof to see its planes, objects and keep-outs.' : 'Click a roof on the plan, in 3D or in the Roofs list to see its planes, objects, keep-outs and aisles.'}</div>`;
       } else {
         const g = PlanSolar.planesOf(roof), isFlat = roof.shape === 'flat', eave = RoofPlanes.eave(roof);
         const nPl = g && !isFlat ? RoofPlanes.groups(g.planes).length : null;
-        const planes = g && g.planes.length && !isFlat ? RoofPlanes.groups(g.planes).map(gr => { const pl = g.planes[gr.idx[0]], sel = this.on && Roof3D.sel && gr.idx.includes(Roof3D.sel.plane);
-          return `<label class="re-li${sel ? ' sel' : ''}"><span><input type="checkbox" data-re-f="use" data-re-i="${esc(pl.name)}" ${g.use[gr.idx[0]] ? 'checked' : ''} aria-label="Modules on ${esc(pl.name)}"> ${esc(pl.name)}</span><span>${pl.pitch.toFixed(1)}° · az ${Math.round(pl.trueAz)}°</span></label>`; }).join('') : '<div class="re-li"><span>Flat deck</span><span>racks at ' + (+roof.tilt) + '°</span></div>';
-        let pb = `<div class="re-list">${planes}</div>`;
+        let pb = '';
         pb += `<div class="re-seg" role="group" aria-label="More roof types">${['pyramid', 'wings'].map(x => btn(roof.shape === x, `data-re-shape="${x}"`, RoofPlanes.LABELS[x])).join('')}</div>`;
         if (['gable', 'hip', 'mono'].includes(roof.shape)) pb += num('overhang', 'Overhang (m)', +roof.overhang || 0, 0.05);
         if (roof.shape === 'pyramid') pb += num('apex', 'Apex height above eave (m)', +roof.apex || 1.8, 0.05);
@@ -371,13 +438,14 @@ const RoofEditor = {
         }
         if (roof.shape === 'wings') pb += '<div class="re-note">A cross-gable needs an L, T or U outline with straight, axis-aligned edges. The longest wing is the main one; the others stop at its ridge.</div>';
         h += `<div class="si-roofname">${esc(roof.name)}</div>`;
-        h += this._card('planes', 'Roof planes', nPl != null ? nPl : 1, pb);
+        h += this._roofCard(roof, g);
+        h += this._card('planes', 'More roof shapes', nPl != null ? nPl : 1, pb);
         const objs = (roof.objects || []).map(o => `<div class="re-obj${this.on && Roof3D.sel && Roof3D.sel.obj === o.id ? ' sel' : ''}"><div class="re-objh"><span>${esc((PlanSolar.OBJECT_TYPES[o.type] || { label: o.type }).label)}</span><button type="button" class="re-btn" data-re-delobj="${esc(o.id)}" aria-label="Delete ${esc(o.type)}">×</button></div>
           ${['w', 'd', 'h', 'rot'].map(k => `<label class="re-row"><span>${{ w: 'Width (m)', d: 'Depth (m)', h: 'Height (m)', rot: 'Turn (°)' }[k]}</span><input type="number" step="any" value="${esc(Math.round(+o[k] * 1000) / 1000)}" data-re-f="obj.${k}" data-re-i="${esc(o.id)}"></label>`).join('')}</div>`).join('');
         h += this._card('objects', 'Objects', (roof.objects || []).length, (objs || '<div class="re-note">None.</div>') + `<div class="re-lab" style="margin-top:4px">Add one: pick, then click a roof</div><div class="re-chips" role="group" aria-label="Object to place">${Object.entries(PlanSolar.OBJECT_TYPES).map(([k, t]) => btn(this._placing() === k, `data-re-add="${k}"`, esc(t.label))).join('')}</div><div class="re-note">The same objects show on the plan and in 3D. Drag one on the plan to move it. They feed the shading, so a vent beside the array changes the result.</div>`);
         const kos = (roof.keepouts || []).map((k, i) => `<div class="re-objh"><span>Keep-out ${i + 1}</span><button type="button" class="re-btn" data-re-delko="${esc(k.id)}" aria-label="Delete keep-out ${i + 1}">×</button></div>`).join('');
         h += this._card('keepouts', 'Keep-outs', (roof.keepouts || []).length, (kos || '<div class="re-note">None.</div>') + `<button type="button" class="re-btn" data-re-tool="keepout">Draw a keep-out</button><div class="re-note">Modules are not placed on these areas, and they come off the usable area the size calculation uses.</div>`);
-        const aisles = PlanSolar.usesPlanes(roof) ? '<div class="re-note">Maintenance aisles are for gable and flat roofs.</div>' : this._aisleRows(roof);
+        const aisles = PlanSolar.usesPlanes(roof) ? '<div class="re-note">Maintenance aisles are for flat roofs, and for gables with panels on the front plane only.</div>' : this._aisleRows(roof);
         h += this._card('aisles', 'Maintenance aisles', PlanSolar.usesPlanes(roof) ? 0 : PlanSolar.aislesOf(roof).length, num('aisleWidth', 'Width (m)', PlanSolar.aisleWidth(roof), 0.1) + aisles);
         h += this._card('note', 'Note', null, `<textarea class="si-note" data-re-f="note" rows="3" aria-label="Note on ${esc(roof.name)}" placeholder="Source, levels, assumptions…">${esc(roof.note || '')}</textarea>`);
         h += `<div class="re-sec"><button type="button" class="re-btn" data-re-delroof="${esc(roof.id)}">Delete this roof</button></div>`;
@@ -399,6 +467,20 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
     if (o) PlanSolar.selectObject({ roof, obj: o });
   },
   onKey(e) { if (e.key === 'Escape') { PlanTools.set('select'); RoofEditor.renderPanel(); return true; } return false; },
+});
+
+// Ridge along an edge: click an edge of the roof (the picked one, if one is picked) and its ridge runs parallel to it. Esc stops.
+if (typeof PlanTools !== 'undefined') PlanTools.register({
+  id: 'roofridge', cursor: 'crosshair',
+  cancel() { RoofEditor.aligning = false; PlanTools.set('select'); RoofEditor.renderPanel(); },
+  onDown(pt) {
+    const hit = PlanSolar.edgeAt(pt, PlanEngine.view ? PlanEngine.view.zoom : 1), one = PlanSolar.sel.size === 1 ? [...PlanSolar.sel][0] : null;
+    if (!hit || hit.roof.keepout || (one && hit.roof.id !== one)) return;
+    PlanSolar.setRidge(hit.roof, PlanSolar.edgeBearing(hit.roof, hit.i));
+    RoofEditor.aligning = false; PlanTools.set('select');
+    PlanSolar.afterSlopeEdit(hit.roof);
+  },
+  onKey(e) { if (e.key === 'Escape') { this.cancel(); return true; } return false; },
 });
 
 if (typeof PlanTools !== 'undefined') PlanTools.register({
