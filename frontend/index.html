@@ -15,7 +15,8 @@
   <link rel="stylesheet" href="css/rates.css?v=3.5.274">
   <link rel="stylesheet" href="css/plan.css?v=2.781">
   <link rel="stylesheet" href="css/roofeditor.css?v=2.782">
-  <link rel="stylesheet" href="css/solarbar.css?v=2.781">
+  <link rel="stylesheet" href="css/solarbar.css?v=2.783">
+  <link rel="stylesheet" href="css/solarreport.css?v=2.783">
   <link rel="stylesheet" href="css/planpanel.css?v=2.758">
   <link rel="stylesheet" href="css/drawingset.css?v=1.542b">
   <link rel="stylesheet" href="css/resultspanel.css?v=2.603">
@@ -332,6 +333,9 @@
             </button><button id="btn-solar" class="dropdown-item" title="Solar PV Design — size an array from the roof and / or the load, monthly yield, string checks against the inverter, flat-roof row spacing">
               <svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" stroke="currentColor" stroke-width="1.1"/></svg>
               Solar PV Design
+            </button><button id="btn-solar-report" class="dropdown-item" title="Solar PV report — the saved solar design results on their own page (Plan › Solar › Report), with the PDF export">
+              <svg width="14" height="14" viewBox="0 0 16 16"><rect x="3" y="1.5" width="10" height="13" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.5 11.5v-2M8 11.5v-4M10.5 11.5v-5.5" stroke="currentColor" stroke-width="1.2"/></svg>
+              Solar PV Report
             </button><button id="btn-backup-study" class="dropdown-item" title="Grid-outage backup adequacy &amp; battery autonomy (hybrid PV / BESS)">
               <svg width="14" height="14" viewBox="0 0 16 16"><rect x="3" y="5" width="10" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><line x1="6" y1="3.5" x2="6" y2="5" stroke="currentColor" stroke-width="1.3"/><line x1="10" y1="3.5" x2="10" y2="5" stroke="currentColor" stroke-width="1.3"/><path d="M8.6 6.5L6.8 9h1.6l-1 2 2.8-3H8.6z" fill="currentColor"/></svg>
               Backup Autonomy
@@ -1300,15 +1304,11 @@
   </div>
 
   <!-- Solar PV design -->
-  <div id="solar-modal" class="modal" role="dialog" aria-modal="true" aria-label="Solar PV Design" style="display:none">
-    <div class="modal-content" style="max-width:640px">
-      <div class="modal-header">
-        <h3>Solar PV Design</h3>
-        <button class="modal-close" id="btn-close-solar" aria-label="Close">&times;</button>
-      </div>
-      <div class="modal-body"><div id="solar-body"><!-- Populated by JS --></div></div>
-    </div>
-  </div>
+  <aside id="solar-modal" class="solar-drawer" aria-label="Solar design settings" hidden>
+    <div class="sdr-head"><h3>Design settings</h3><button type="button" class="sdr-x" id="btn-close-solar" aria-label="Close design settings">&times;</button></div>
+    <div class="sdr-body" id="solar-body"><!-- Populated by JS (Solar._renderModal) --></div>
+    <div class="sdr-foot" id="solar-foot"></div>
+  </aside>
 
   <!-- Battery Sizing — setup Modal -->
   <div id="bsz-config-modal" class="modal" role="dialog" aria-modal="true" aria-label="Battery Sizing Setup" style="display:none">
@@ -2984,7 +2984,7 @@
   <script src="js/lib/xlsx.full.min.js?v=3.5.274"></script>
   <script src="js/lib/pdf.min.js?v=3.5.274"></script>
   <script src="js/iec-60364-data.js?v=3.5.274"></script>
-  <script src="js/constants.js?v=2.782"></script>
+  <script src="js/constants.js?v=2.783"></script>
   <script src="js/vendor-trip-units.js?v=1.0"></script>
   <script src="js/vendor-trip-units-abb.js?v=1.0"></script>
   <script src="js/vendor-trip-units-abb-xt.js?v=3.5.536"></script>
@@ -3175,10 +3175,11 @@
   <script src="js/obtrusive.js?v=3.5.525"></script>
   <script src="js/emergcalc.js?v=3.5.525"></script>
   <script src="js/solar-import.js?v=2.753"></script>
-  <script src="js/solar.js?v=2.781"></script>
+  <script src="js/solar.js?v=2.783"></script>
   <script src="js/roof3d.js?v=2.781"></script>
   <script src="js/roof-editor.js?v=2.782"></script>
-  <script src="js/solar-bar.js?v=2.781"></script>
+  <script src="js/solar-bar.js?v=2.783"></script>
+  <script src="js/solar-report.js?v=2.783"></script>
   <script src="js/plan-solar-array.js?v=2.782"></script>
   <script src="js/lightws.js?v=2.708"></script>
   <script src="js/wifi-engine.js?v=2.771"></script>
@@ -3202,8 +3203,8 @@
   <script src="js/plan-dd-import.js?v=3.5.313"></script>
   <script src="js/plan-circuits.js?v=2.651"></script>
   <script src="js/plan-bdauto.js?v=2.661"></script>
-  <script src="js/plan-ui.js?v=2.777"></script>
-  <script src="js/plan.js?v=2.782"></script>
+  <script src="js/plan-ui.js?v=2.783"></script>
+  <script src="js/plan.js?v=2.783"></script>
   <script src="js/help.js?v=2.593"></script>
   <script src="js/help-faults.js?v=3.5.274"></script>
   <script src="js/help-flow.js?v=1.571b"></script>
@@ -3212,9 +3213,9 @@
   <script src="js/help-cables.js?v=3.5.274"></script>
   <script src="js/help-design.js?v=2.778"></script>
   <script src="js/help-workflow.js?v=2.703"></script>
-  <script src="js/help-guides.js?v=2.782"></script>
+  <script src="js/help-guides.js?v=2.783"></script>
   <script src="js/automation.js?v=2.780"></script>
-  <script src="js/app.js?v=2.768"></script>
+  <script src="js/app.js?v=2.783"></script>
   <script src="js/mobile.js?v=2.768"></script>
 </body>
 </html>

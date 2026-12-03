@@ -1223,6 +1223,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ── Solar PV design ──
   document.getElementById('btn-solar').addEventListener('click', () => Solar.open());
+  document.getElementById('btn-solar-report')?.addEventListener('click', () => { if (typeof SolarReport !== 'undefined') SolarReport.open(); });
   document.getElementById('btn-close-solar').addEventListener('click', () => Solar.close());
 
   // ── Battery Sizing & Discharge ──

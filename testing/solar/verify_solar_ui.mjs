@@ -1,4 +1,4 @@
-// Headless check of the Solar PV Design UI (PVGIS hourly sizing, PVsyst import, annual shading, report download).
+// Headless check of the Solar PV Design UI (PVGIS hourly sizing, PVsyst import, annual shading, the Report view, report download).
 // Needs a full stack on a THROWAWAY database (see testing/help-guides/lib.mjs): node testing/solar/verify_solar_ui.mjs <output dir>
 import { launch, token, openApp, BASE_URL } from '../help-guides/lib.mjs';
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -21,9 +21,12 @@ const r1 = await page.evaluate(() => ({ src: Solar._res.irradiance_source, model
 log(JSON.stringify(r1));
 check('hourly model used', /hourly/.test(r1.model || '') && /PVGIS/.test(r1.src || ''), r1.src);
 check('clipping + 25-year table', r1.clip != null && r1.life === 25);
-const txt = await page.evaluate(() => document.getElementById('solar-body').innerText);
-check('modal shows attribution', /based on PVGIS/.test(txt));
-check('modal shows clipping line', /Inverter clipping/.test(txt));
+await page.evaluate(() => SolarReport.open()); await page.waitForTimeout(400);
+const txt = await page.evaluate(() => document.getElementById('solar-report').innerText);
+check('report shows attribution', /based on PVGIS/.test(txt));
+check('report shows clipping line', /Inverter clipping/.test(txt));
+check('report is up to date', /Up to date/.test(txt));
+check('settings show no results block, only a link to the report', await page.evaluate(() => { Solar.render(); const b = document.getElementById('solar-body').innerText; return !/Specific yield/.test(b) && /See the report/.test(b); }));
 await page.screenshot({ path: SP + '/s1-size.png' });
 
 // switching to the bundled table
@@ -94,8 +97,8 @@ const sh = await page.evaluate(() => Solar._shade && { loss: Solar._shade.loss_p
 log(JSON.stringify(sh), (Date.now() - t0) + ' ms', await page.evaluate(() => document.getElementById('status-info').textContent));
 check('annual shading ran', !!sh && sh.n > 0 && sh.loss >= 0);
 check('a 4 m chimney north of the modules costs a few percent, not most of the energy', !!sh && sh.loss > 0.3 && sh.loss < 15, 'loss ' + (sh && sh.loss));
-await page.evaluate(() => Solar.render());
-check('result table rendered', await page.evaluate(() => /Annual shading from the 3D roofs/.test(document.getElementById('solar-body').innerText) && /Loss %/.test(document.getElementById('solar-body').innerText)));
+await page.evaluate(() => SolarReport.open()); await page.waitForTimeout(400);
+check('shading in the report', await page.evaluate(() => /Annual loss/.test(document.getElementById('sr-shade').innerText) && /Worst string/.test(document.getElementById('sr-shade').innerText)));
 await page.screenshot({ path: SP + '/s3-shading.png' });
 
 // ---- 4. report

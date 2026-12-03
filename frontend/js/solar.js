@@ -18,11 +18,73 @@
 const Solar = {
   _tab: 'size',
   _locs: null,
-  _res: null,
-  _str: null,
   _rows: null,
-  _prot: null,
   _busy: false,
+  // The results are kept with the project (`settings.solar.results`): the size run (`res`), the string checks (`str`), the protection
+  // (`prot`) and the annual shading (`shade`), with when the size ran (`at`), what it was run from (`sig`, see `sig()`) and the inputs
+  // the report prints (`inputs`). The Report view (solar-report.js) reads them; nothing here is recalculated on load.
+  _store() {
+    const pm = AppState.planMarkup;
+    return pm && pm.settings ? (pm.settings.solar = pm.settings.solar || {}) : (this._mem = this._mem || {});
+  },
+  _slot(k) { const r = this._store().results; return (r && r[k]) || null; },
+  _setSlot(k, v) {
+    const st = this._store();
+    if (!st.results) { if (v == null) return; st.results = {}; }
+    st.results[k] = v == null ? null : v;
+    if (typeof AppState !== 'undefined') AppState.dirty = true;
+    if (typeof PlanMarkup !== 'undefined' && PlanMarkup.markDirty) PlanMarkup.markDirty();
+  },
+  get _res() { return this._slot('res'); }, set _res(v) { this._setSlot('res', v); },
+  get _str() { return this._slot('str'); }, set _str(v) { this._setSlot('str', v); },
+  get _prot() { return this._slot('prot'); }, set _prot(v) { this._setSlot('prot', v); },
+  get _shade() { return this._slot('shade'); }, set _shade(v) { this._setSlot('shade', v); },
+  // {at, sig, inputs} of the saved size run, or null.
+  runInfo() { const r = this._store().results; return r && r.res ? { at: r.at || null, sig: r.sig || null, inputs: r.inputs || null } : null; },
+
+  // What a size run depends on, in groups the report can name when one changes: one entry per roof (a hash of everything that
+  // changes its panels or yield), the north, the design inputs, and the strings / protection inputs.
+  SIG_KEYS: {
+    module: ['module'], inverter: ['inverter'], location: ['location', 'lat', 'lon', 'irrSrc'],
+    size: ['mode', 'targetKwp', 'annualKwh', 'sharePct', 'roofShape', 'length', 'width', 'pitch', 'setback', 'area', 'packing', 'tilt', 'azimuth', 'hour'],
+    obstruction: ['obsH', 'obsD', 'obsB', 'obsW'], strings: ['perString', 'cableM', 'vdPct', 'exportKw', 'acV'],
+  },
+  ROOF_KEYS: ['points', 'shape', 'pitch', 'tilt', 'azimuth', 'setback', 'panelGap', 'use', 'array', 'planeUse', 'modOrient', 'modAlign', 'maxModules',
+    'keepouts', 'objects', 'eave', 'overhang', 'lean', 'apex', 'aisles', 'aisleWidth'],
+  _hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0; return h.toString(36); },
+  sig() {
+    const c = this.cfg(), out = { cfg: {}, roofs: {}, north: 0 };
+    for (const [g, keys] of Object.entries(this.SIG_KEYS)) out.cfg[g] = this._hash(JSON.stringify(keys.map(k => c[k])));
+    out.cfg.library = this._hash(JSON.stringify([this.panel(c), this.inverter(c)]));
+    if (c.roofShape === 'plan' && typeof PlanSolar !== 'undefined') {
+      out.north = +PlanSolar.northAngle() || 0;
+      for (const r of PlanSolar.roofs()) if (r.points && r.points.length >= 3 && !r.keepout) out.roofs[r.id] = { n: r.name, h: this._hash(JSON.stringify(this.ROOF_KEYS.map(k => r[k]))) };
+    }
+    return out;
+  },
+  // What changed between two signatures, as short phrases ([] = up to date). Pure.
+  diffSig(a, b) {
+    if (!a || !b) return [];
+    const out = [], words = { module: 'module changed', inverter: 'inverter changed', location: 'location or irradiance data changed', size: 'array size settings changed',
+      obstruction: 'obstruction changed', strings: 'string or protection settings changed', library: 'module or inverter data changed' };
+    for (const g of Object.keys(words)) if ((a.cfg || {})[g] !== (b.cfg || {})[g]) {
+      if (g === 'library' && ((a.cfg || {}).module !== (b.cfg || {}).module || (a.cfg || {}).inverter !== (b.cfg || {}).inverter)) continue;
+      out.push(words[g]);
+    }
+    if ((+a.north || 0) !== (+b.north || 0)) out.push('north changed');
+    const ra = a.roofs || {}, rb = b.roofs || {};
+    for (const id of Object.keys(rb)) if (!ra[id]) out.push(rb[id].n + ' added'); else if (ra[id].h !== rb[id].h) out.push(rb[id].n + ' changed');
+    for (const id of Object.keys(ra)) if (!rb[id]) out.push(ra[id].n + ' removed');
+    return out;
+  },
+  // Why the saved results no longer match the design ([] = up to date, null = nothing calculated).
+  staleReasons() { const ri = this.runInfo(); return ri ? this.diffSig(ri.sig, this.sig()) : null; },
+  _stamp() {
+    const st = this._store(), c = this.cfg(), co = this.coords(c);
+    if (!st.results) st.results = {};
+    st.results.at = Date.now(); st.results.sig = this.sig();
+    st.results.inputs = { location: c.location + (co ? ` (${co.lat}, ${co.lon})` : ''), module: this.panel(c).name, inverter: this.inverter(c).name, perString: c.perString };
+  },
   DEFAULTS: {
     location: 'Pretoria', lat: '', lon: '', irrSrc: 'pvgis', module: 'pv_550_mono', inverter: 'inv_10k_2mppt',
     roofShape: 'gable', length: 10, width: 9.2, pitch: 25, setback: 0.5, area: 60, packing: 0.8,
@@ -130,15 +192,42 @@ const Solar = {
   },
 
   // ── Modal ──────────────────────────────────────────────────────────
-  async open() {
+  // Design settings: a drawer on the right (`#solar-modal`, not a modal), so the plan or the Report view stays in sight beside it.
+  async open(tab) {
     try { await this._locations(); } catch (e) {
       document.getElementById('status-info').textContent = 'Solar: ' + (e.message || e);
       return;
     }
-    document.getElementById('solar-modal').style.display = '';
+    if (tab) this._tab = tab;
+    const d = document.getElementById('solar-modal'); d.hidden = false;
+    document.body.classList.add('sdr-open');                                   // the Report view makes room for it
+    if (!d._bound) {                                                           // Esc closes it, unless a dialog over it takes the key first
+      d._bound = true;
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || d.hidden) return;
+        if ([...document.querySelectorAll('.modal')].some(m => m.style.display !== 'none' && !m.hidden)) return;
+        if (!d.contains(e.target) && e.target !== document.body && !(typeof SolarReport !== 'undefined' && SolarReport.on)) return;
+        e.stopPropagation(); e.preventDefault(); this.close();
+      }, true);
+    }
     this.render();
+    const f = d.querySelector('.sdr-tabs .on, button, select, input'); if (f) f.focus();
   },
-  close() { document.getElementById('solar-modal').style.display = 'none'; },
+  close() {
+    const d = document.getElementById('solar-modal'); if (d) d.hidden = true;
+    document.body.classList.remove('sdr-open');
+    if (typeof SolarReport !== 'undefined') SolarReport.render();
+  },
+  isOpen() { const d = document.getElementById('solar-modal'); return !!d && !d.hidden; },
+  // Size again, then redo the checks that had been run on the old size (they depend on the module count).
+  async recalculate() {
+    await this._locations();
+    const had = { str: !!this._str, prot: !!this._prot, shade: !!this._shade };
+    await this.runSize();
+    if (had.str) { try { await this.runStrings(); } catch (e) { this._status('Solar: ' + (e.message || e)); } }
+    if (had.prot && this._str) { try { await this.runProtection(); } catch (e) { this._status('Solar: ' + (e.message || e)); } }
+    if (had.shade) { try { await this.runShading(); } catch (e) { this._status('Solar: ' + (e.message || e)); } }
+  },
 
   _opt(list, sel, val, label) {
     return list.map(o => `<option value="${escHtml(val(o))}"${val(o) === sel ? ' selected' : ''}>${escHtml(label(o))}</option>`).join('');
@@ -148,18 +237,29 @@ const Solar = {
   },
 
   render() {
-    const m = document.getElementById('solar-modal');
-    if (m && m.style.display !== 'none') this._renderModal();
+    if (this.isOpen()) this._renderModal();
     this._renderDock();
+    if (typeof SolarReport !== 'undefined') SolarReport.render();
+    if (typeof SolarBar !== 'undefined') SolarBar.render();
   },
   _renderModal() {
     const c = this.cfg();
-    const tabs = [['size', '1 Roof & size'], ['strings', '2 Strings'], ['rows', '3 Rows (flat roof)'], ['protect', '4 Protection'], ['grid', '5 Shading & studies'], ['library', 'Library']];
-    const bar = tabs.map(([k, l]) => `<button type="button" class="btn${this._tab === k ? ' btn-primary' : ''}" data-act="tab" data-v="${k}">${l}</button>`).join(' ');
+    const flat = c.roofShape === 'flat' || (c.roofShape === 'plan' && typeof PlanSolar !== 'undefined' && PlanSolar.roofs().some(r => r.shape === 'flat' && r.use !== false));
+    const tabs = [['size', 'Site & size'], ['strings', 'Strings'], ...(flat ? [['rows', 'Rows']] : []), ['protect', 'Protection'], ['grid', 'Studies'], ['library', 'Library']];
+    if (!tabs.some(t => t[0] === this._tab)) this._tab = 'size';
+    const bar = `<div class="sdr-tabs" role="tablist" aria-label="Design settings">${tabs.map(([k, l]) => `<button type="button" role="tab" class="sdr-tab${this._tab === k ? ' on' : ''}" aria-selected="${this._tab === k}" data-act="tab" data-v="${k}">${l}</button>`).join('')}</div>`;
     const body = { size: () => this._sizeHtml(c), strings: () => this._stringsHtml(c), rows: () => this._rowsHtml(c), protect: () => this._protectHtml(c), grid: () => this._gridHtml(c), library: () => this._libraryHtml() }[this._tab]();
     const el = document.getElementById('solar-body');
-    el.innerHTML = `<div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap">${bar}</div>${body}`;
+    el.innerHTML = `${bar}<div class="sdr-pane">${body}</div>`;
     this._bind(el);
+    const ft = document.getElementById('solar-foot');
+    if (ft) {
+      const why = this.staleReasons();
+      const msg = why == null ? 'Not calculated yet' : why.length ? why.length + ' change' + (why.length > 1 ? 's' : '') + ' not calculated' : 'The report is up to date';
+      ft.innerHTML = `<span class="sdr-state${why && why.length ? ' stale' : ''}" title="${escHtml((why || []).join(', '))}">${msg}</span>`
+        + `<button type="button" class="btn" data-act="openreport">Report</button><button type="button" class="btn btn-primary" data-act="recalc">${why == null ? 'Calculate' : 'Recalculate'}</button>`;
+      this._bind(ft);
+    }
   },
   // The field / button handlers of a rendered Solar PV Design body (the dialog's or the dock's).
   _bind(el) {
@@ -237,7 +337,14 @@ const Solar = {
          <span style="font-size:12px;color:var(--text-secondary,#555)">${escHtml(this.roofArea(c).note)}</span></div>`
       + (dock ? this._placedLine(c) : '')
       + `<div style="margin-top:6px;font-size:11px;color:var(--text-secondary,#555)">The size is the kWp you set, limited by what the roof holds. Consumption does not size the array; it only gives the share of the load the yield covers. Roofs with an array placed on the plan keep the panels as laid out there.</div>`
-      + (dock ? '' : this._sizeResult());
+      + (dock ? '' : this._resultLine());
+  },
+  // One line in the settings pointing at the report, in place of the results themselves.
+  _resultLine(what) {
+    if (!this._res) return '';
+    const r = this._res, why = this.staleReasons() || [];
+    const head = what || `${r.modules} modules · ${r.kwp} kWp · ${(r.annual_kwh / 1000).toFixed(1)} MWh a year`;
+    return `<div class="sdr-res${why.length ? ' stale' : ''}"><span>${escHtml(head)}${why.length ? ' <b>(out of date)</b>' : ''}</span><button type="button" class="btn" data-act="openreport">See the report</button></div>`;
   },
   // "Placed on the plan: N panels · X kWp" (Design parameters).
   _placedLine(c) {
@@ -289,7 +396,8 @@ const Solar = {
       <span>Modules in the array</span><span>${total || '— calculate on step 1 first'}</span>
       ${this._in(c, 'perString', 'Modules per string', 'min="1"')}`);
     return head + `<div style="margin-top:12px"><button class="btn btn-primary" type="button" data-act="strings" ${total ? '' : 'disabled'}>Place on the SLD and check strings</button></div>
-      <div style="margin-top:6px;font-size:11px;color:var(--text-secondary,#555)">The checks are the app's own IEC 62548 string checks (also in the Properties panel and the Compliance report).</div>` + this._stringsResult();
+      <div style="margin-top:6px;font-size:11px;color:var(--text-secondary,#555)">The checks are the app's own IEC 62548 string checks (also in the Properties panel and the Compliance report).</div>`
+      + (this._str ? this._resultLine(`${this._str.strings} string${this._str.strings === 1 ? '' : 's'} on ${this._str.name}: ${this._str.items.filter(i => i.status === 'fail').length} fail, ${this._str.items.filter(i => i.status === 'pass').length} pass`) : '');
   },
 
   // Spread whole strings over the inverter's MPPT inputs as evenly as possible.
@@ -330,11 +438,9 @@ const Solar = {
       <label for="sol-exportKw">Export limit at the connection point (kW, blank = none)</label>
       <input id="sol-exportKw" data-k="exportKw" type="text" inputmode="decimal" style="max-width:140px" value="${escHtml(c.exportKw)}">`);
     const r = this._prot;
-    const rows = r ? r.items.map(k => `<div style="display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--border,#e4e2dc)">
-      <span style="min-width:44px;font-size:11px;font-weight:700;color:${k.ok ? '#1e5b2b' : '#8a2b1e'}">${k.ok ? 'OK' : 'FAIL'}</span><span>${escHtml(k.label)}</span></div>`).join('') : '';
     const exp = r && r.export_note ? `<div style="margin-top:8px;font-size:12px;font-weight:600;color:${r.export_limited ? '#8a2b1e' : 'inherit'}">${escHtml(r.export_note)}</div>` : '';
     return head + `<div style="margin-top:12px"><button class="btn btn-primary" type="button" data-act="protect" ${ok ? '' : 'disabled'}>Size protection</button>
-      ${ok ? '' : '<span style="font-size:12px"> check the strings on step 2 first</span>'}</div><div style="margin-top:12px">${rows}</div>${exp}`;
+      ${ok ? '' : '<span style="font-size:12px"> check the strings first</span>'}</div>${r ? this._resultLine(`Protection: ${r.items.filter(i => !i.ok).length} fail, ${r.items.filter(i => i.ok).length} OK`) : ''}${exp}`;
   },
 
   _libraryHtml() {
@@ -423,14 +529,11 @@ const Solar = {
     const annual = `<div style="margin-top:12px;font-weight:600">Annual shading from the 3D roofs</div>
       <div style="font-size:12px;color:var(--text-secondary,#555)">Checks every module against the roof objects, the obstruction above and the racks in front of it, for the middle day of each month at every solar hour. Strings are ${+c.perString || 'one'} modules, filled in layout order.</div>
       <div style="margin-top:6px"><button class="btn" type="button" data-act="shade" ${can ? '' : 'disabled'}>Run annual shading</button>${can ? '' : '<span style="font-size:12px"> needs roofs drawn on the plan and a calculation on step 1</span>'}</div>`
-      + (sh ? `<div style="margin-top:8px;font-size:13px">Shading loss <strong>${sh.loss_pct} %</strong> of the annual yield (${Math.round(sh.unshaded_kwh).toLocaleString()} to ${Math.round(sh.shaded_kwh).toLocaleString()} kWh).</div>
-        <div style="display:flex;gap:3px;align-items:flex-end;height:60px;margin-top:6px" role="img" aria-label="Shading loss by month, %">${sh.months.map(m => `<div title="${Number(m.month)}: ${Number(m.loss_pct)} %" style="flex:1;background:#b8860b;height:${Math.max(2, Math.min(60, m.loss_pct * 6))}px"></div>`).join('')}</div>
-        <table style="margin-top:8px;font-size:12px;border-collapse:collapse"><tr><th align="left" style="padding:0 12px 0 0">Roof</th><th style="padding:0 12px">String</th><th style="padding:0 12px">Modules</th><th style="padding:0 12px">Loss %</th></tr>${sh.strings.map(r => `<tr><td style="padding:0 12px 0 0">${escHtml(r.array || '')}</td><td align="center">${r.string}</td><td align="center">${r.modules}</td><td align="center">${r.loss_pct}</td></tr>`).join('')}</table>
-        <div style="margin-top:6px;font-size:11px;color:var(--text-secondary,#555)">${escHtml(sh.note)} ${escHtml(sh.attribution || '')}</div>` : '');
+      + (sh ? this._resultLine(`Annual shading loss ${sh.loss_pct} %`) : '');
     const placed = this._pvComp();
     const run = (act, label, tip) => `<button class="btn" type="button" data-act="${act}" title="${escHtml(tip)}" ${placed ? '' : 'disabled'}>${label}</button>`;
     return head + shade + annual + `<div style="margin-top:12px"><button class="btn btn-primary" type="button" data-act="place" ${this._res ? '' : 'disabled'}>Place / update on the SLD</button>
-      ${this._res ? '<button class="btn" type="button" data-act="report" style="margin-left:6px">Solar PV report (PDF)</button>' : '<span style="font-size:12px"> calculate on step 1 first</span>'}</div>
+      ${this._res ? '' : '<span style="font-size:12px"> calculate on Site &amp; size first</span>'}</div>
       <div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap">
         ${run('study:fault', 'Fault analysis', 'The inverter adds fault current from its Fault current (p.u.) setting')}
         ${run('study:loadflow', 'Load flow', 'Voltage rise and loading with the PV running at its irradiance setting')}
@@ -449,6 +552,7 @@ const Solar = {
     if (act === 'dtab') { this._dtab = v; this.render(); return; }
     if (act === 'dock') { this._dockOpen = !this._dockOpen; this.render(); return; }
     if (act === 'more') { this.open(); return; }
+    if (act === 'openreport') { if (typeof SolarReport !== 'undefined') SolarReport.open(); return; }
     if (act === 'view3d') { this.close(); RoofEditor.open(); return; }
     if (act === 'delroof') { PlanSolar.removeRoof(v); this.render(); return; }
     if (['addpanel', 'addinv'].includes(act)) { this._addEntry(act.slice(3)); this.render(); return; }
@@ -457,6 +561,7 @@ const Solar = {
     this._busy = true;
     try {
       if (act === 'run') await this.runSize();
+      else if (act === 'recalc') { this._status('Solar: calculating…'); await this.recalculate(); this._status('Solar: calculated.'); }
       else if (act === 'strings') await this.runStrings();
       else if (act === 'rows') await this.runRows();
       else if (act === 'protect') await this.runProtection();
@@ -509,6 +614,7 @@ const Solar = {
   async runSize() {
     const legacy = this.isLegacy(this._raw());
     await this._runSize();
+    if (this._res) this._stamp();
     if (legacy && this._res) {
       this._res.model_note = 'This design was last calculated with the earlier monthly model (screening grade). This calculation uses ' + (this._res.irradiance_source || 'the new model') + ', so the yields differ from the ones you saw before. The choice is under Irradiance data on step 1.';
       this.set('irrSrc', this.cfg().irrSrc);
@@ -625,12 +731,12 @@ const Solar = {
   // The Solar PV report: the results already on screen go to the server to be typeset (nothing is recalculated there).
   async exportReport() {
     const c = this.cfg();
-    if (!this._res) throw new Error('Calculate the array on step 1 first.');
+    if (!this._res) throw new Error('Calculate the design first.');
     let images = [];
     if (c.roofShape === 'plan' && typeof Roof3D !== 'undefined') { try { images = await Roof3D.snapshot(); } catch (e) { images = []; } }      // pictures are a bonus: the report goes ahead without them
     const blob = await API.generateSolarReport({
       images,
-      inputs: { location: c.location + (this.coords(c) ? ` (${this.coords(c).lat}, ${this.coords(c).lon})` : ''), module: this.panel(c).name, inverter: this.inverter(c).name, perString: c.perString },
+      inputs: (this.runInfo() && this.runInfo().inputs) || { location: c.location + (this.coords(c) ? ` (${this.coords(c).lat}, ${this.coords(c).lon})` : ''), module: this.panel(c).name, inverter: this.inverter(c).name, perString: c.perString },
       result: this._res, strings: this._str || null, protection: this._prot || null, shading: this._shade || null });
     const url = URL.createObjectURL(blob), a = document.createElement('a');
     a.href = url; a.download = `${AppState.projectName || 'Untitled'}_solar_pv.pdf`; a.click();
