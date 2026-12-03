@@ -222,6 +222,8 @@ PlanTools.register({
     if (e.altKey && PlanTools.deleteVertexAt(pt)) return;
     // 0c2) the north arrow: press and drag to point it at true north
     if (typeof PlanSolar !== 'undefined' && PlanSolar.northHit(pt)) { this._drag = { kind: 'north', moved: false }; PlanSolar.dragNorth(pt); this._drag.moved = true; return; }
+    // 0c3) the ridge handle of the one picked solar roof: drag it to turn the ridge (snaps to the roof's edges, else 15° steps)
+    if (typeof PlanSolar !== 'undefined') { const rr = PlanSolar.ridgeHit(pt, z); if (rr) { this._drag = { kind: 'ridge', roof: rr, moved: false }; return; } }
     // 0d) Solar roofs: drag a corner, or a midpoint to add a corner there (no selection needed)
     if (typeof PlanSolar !== 'undefined') {
       const nd = PlanSolar.nodeAt(pt, z);
@@ -355,6 +357,8 @@ PlanTools.register({
       const oh = PlanSolar.objectAt(pt, PlanEngine.view ? PlanEngine.view.zoom : 1);
       if (oh) { PlanSolar.selectObject(oh); this._drag = { kind: 'objmove', o: oh.obj, last: { x: pt.x, y: pt.y }, moved: false }; return; }
     }
+    // 3a-) a plane's slope label on a solar roof: a click puts panels on that plane or takes them off
+    if (typeof PlanSolar !== 'undefined' && !e.shiftKey) { const ph = PlanSolar.planeAt(pt); if (ph && PlanSolar.togglePlane(ph.roof, ph.name)) return; }
     // 3a) the status chip of a solar roof: a click puts the roof in or out of the calculation
     if (typeof PlanSolar !== 'undefined' && PlanSolar.chipAt(pt) && PlanSolar.clickChip(PlanSolar.chipAt(pt).id)) return;
     // 3b) the body of a solar roof (nothing else under the point): pick it, Shift adds / removes; drag moves every picked roof as it is
@@ -380,6 +384,7 @@ PlanTools.register({
     if (this._drag.kind === 'wallmove') { PlanWalls.dragMove(this._drag, pt); return; }
     if (this._drag.kind === 'opmove') { PlanWalls.dragOpening(this._drag, pt); return; }
     if (this._drag.kind === 'north') { PlanSolar.dragNorth(pt); return; }
+    if (this._drag.kind === 'ridge') { PlanSolar.dragRidge(this._drag.roof, pt); this._drag.moved = true; return; }
     if (this._drag.kind === 'objmove') {                                                 // the object by the pointer's step; the 3D view follows live
       const dx = pt.x - this._drag.last.x, dy = pt.y - this._drag.last.y; if (!dx && !dy) return;
       if (!this._drag.moved && Math.hypot(pt.x - this._downWorld.x, pt.y - this._downWorld.y) < 3 / PlanEngine.view.zoom) return;
@@ -474,6 +479,7 @@ PlanTools.register({
     }
     if (this._drag && this._drag.moved && this._drag.kind === 'wallnode') { PlanWalls.endNode(this._drag); this._drag = null; this._maybeTapDrawer(pt); return; }
     if (this._drag && this._drag.moved && this._drag.kind === 'wallmove') PlanWalls.rebuild();
+    if (this._drag && this._drag.moved && this._drag.kind === 'ridge') { const r = this._drag.roof; this._drag = null; PlanSolar.afterSlopeEdit(r); return; }
     if (this._drag && this._drag.moved) { PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps(); }
     this._drag = null;
     this._maybeTapDrawer(pt);

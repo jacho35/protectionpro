@@ -159,6 +159,7 @@ const PlanMarkup = {
     });
     if (typeof PlanTools !== 'undefined' && PlanTools.active && PlanTools.active.id !== 'select') PlanTools.set('select');
     if (typeof PlanUI !== 'undefined') { PlanUI.renderPalette(); PlanUI.renderProps(); }
+    this.refreshEmptyState();                                                   // the start card speaks the mode (Solar: trace or draw a roof)
     if (typeof SolarBar !== 'undefined') SolarBar.sync();
     if (typeof PlanEngine !== 'undefined' && PlanEngine.resize) setTimeout(() => PlanEngine.resize(), 0);     // the toolbar changes the stage's height
   },
@@ -1142,20 +1143,51 @@ const PlanMarkup = {
   refreshEmptyState() {
     const box = document.getElementById('plan-empty'), info = document.getElementById('plan-info');
     if (!box) return;
-    const pm = AppState.planMarkup;
-    const empty = this.context === 'plan' && !['plans', 'dxfs', 'elements', 'routes', 'rooms', 'trenches', 'crossings', 'texts', 'measurements'].some(k => (pm[k] || []).length);
+    const pm = AppState.planMarkup, st = pm.settings || {};
+    const solar = this.mode === 'solar';
+    // Anything drawn counts: parts, routes, rooms, walls, a solar roof… A plan started without a drawing can also close the card for good
+    // (`settings.emptyDismissed`, saved with the plan, so it stays closed after a reload and for everyone on the project).
+    const drawn = ['plans', 'dxfs', 'elements', 'routes', 'rooms', 'trenches', 'crossings', 'texts', 'measurements', 'walls'].some(k => (pm[k] || []).length)
+      || ((st.solar && st.solar.roofs) || []).length > 0;
+    const empty = this.context === 'plan' && !drawn && !st.emptyDismissed;
     box.hidden = !empty;
     if (info) info.hidden = empty;
+    if (!box._wired) {
+      box._wired = true;
+      box.addEventListener('click', (e) => {
+        if (e.target.closest('[data-empty="import"]')) this.runAction('import');
+        else if (e.target.closest('[data-empty="close"]')) this.dismissEmpty();
+        else if (e.target.closest('[data-empty="draw-roof"]')) { this.dismissEmpty(); if (typeof SolarBar !== 'undefined') SolarBar.pick('draw'); }
+      });
+    }
     if (!empty) return;
-    const retic = pm.settings && pm.settings.domain === 'retic';
-    box.innerHTML = `<div class="plan-empty-title">Start this ${retic ? 'site' : 'floor'} plan</div>
+    const retic = st.domain === 'retic';
+    const close = `<button type="button" class="plan-empty-x" data-empty="close" aria-label="Close: I'll draw on the empty sheet" title="Close: I'll draw on the empty sheet">×</button>`;
+    const skip = `<button type="button" class="plan-empty-skip" data-empty="close">No drawing, I'll draw on the empty sheet</button>`;
+    if (solar) {
+      box.innerHTML = `${close}<div class="plan-empty-title">Start the solar design</div>
+        <ol>
+          <li><b>Import a drawing to trace roofs from</b><span>A PDF, image or DXF of the site. Detect roof then finds the outlines for you.</span>
+            <button type="button" class="plan-btn" data-empty="import">Import plan or DXF…</button></li>
+          <li><b>Or draw a roof straight away</b><span>Click its corners on the empty sheet. It starts as a gable with the ridge along its long side.</span>
+            <button type="button" class="plan-btn" data-empty="draw-roof">Draw a roof</button></li>
+        </ol>${skip}`;
+      return;
+    }
+    box.innerHTML = `${close}<div class="plan-empty-title">Start this ${retic ? 'site' : 'floor'} plan</div>
       <ol>
         <li><b>Import a drawing</b><span>A PDF, image or DXF to draw on. Or skip it and place parts on the empty sheet.</span>
           <button type="button" class="plan-btn" data-empty="import">Import plan or DXF…</button></li>
         <li><b>Set the scale</b><span>A DXF sets it for you. For a PDF or image, click two points a known distance apart.</span></li>
         <li><b>${retic ? 'Detect erven, then place plant' : 'Place the boards and devices'}</b><span>${retic ? 'Detect erven and Auto layout give a first design from the drawing; or pick Minisub / Kiosk in the palette.' : 'Pick a part in the palette, or place the boards listed under From the single line.'}</span></li>
-      </ol>`;
-    if (!box._wired) { box._wired = true; box.addEventListener('click', (e) => { if (e.target.closest('[data-empty="import"]')) this.runAction('import'); }); }
+      </ol>${skip}`;
+  },
+  // Close the start card for this plan (kept with the plan; Underlays still imports a drawing).
+  dismissEmpty() {
+    const pm = AppState.planMarkup; if (!pm.settings) pm.settings = {};
+    pm.settings.emptyDismissed = true;
+    this.markDirty();
+    this.updateScaleReadout();
   },
 
   // The Colour by control: site plans that have Demand results. The legend names what the colours mean.

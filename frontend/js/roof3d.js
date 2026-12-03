@@ -473,7 +473,7 @@ const Roof3D = {
         item.mods = this.layoutModules(poly, paz, +r.pitch, setback, mp, max, g, r.modAlign, ex);
       } else {
         const rs = await API.request('/analysis/solar-row-spacing', 'POST', {
-          lat: Solar._loc(c).lat, tilt_deg: +r.tilt, module_length_m: p.len, hour_angle_deg: +c.hour });
+          lat: Solar._loc(c).lat, tilt_deg: +r.tilt, module_length_m: PlanSolar.modLen(r, p), hour_angle_deg: +c.hour });
         item.rowPitch = rs.pitch_m;
         item.mods = this.layoutRacks(poly, paz, +r.tilt, setback, mp, max, rs.pitch_m, eave + this.PARAPET_M, r.modAlign, ex);
       }
@@ -545,7 +545,7 @@ const Roof3D = {
   _message() {
     const sc = this.scene; if (!sc) return;
     if (sc.error) { this._fire('onMessage', 'The 3D view could not be built: ' + sc.error); return; }
-    if (sc.empty) { this._fire('onMessage', sc.uncalibrated ? 'Calibrate the plan scale first so the roofs have a size.' : 'No roofs yet. Pick Footprint and click the corners of the building, on the plan or on the ground here.'); return; }
+    if (sc.empty) { this._fire('onMessage', sc.uncalibrated ? 'Calibrate the plan scale first so the roofs have a size.' : 'No roofs yet. Pick Draw and click the corners of the building, on the plan or on the ground here.'); return; }
     let txt = sc.total + ' modules on ' + sc.items.filter(i => !i.unused).length + ' roof' + (sc.items.filter(i => !i.unused).length === 1 ? '' : 's')
       + (Solar._res && Solar._res.arrays ? ' (the count from your last calculation).' : ' (all that fit).');
     if (sc.sun && this.shadePreview) {

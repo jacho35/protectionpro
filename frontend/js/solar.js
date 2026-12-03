@@ -526,7 +526,7 @@ const Solar = {
         let gcr = packing;
         if (r.shape === 'flat') {
           const rs = await API.request('/analysis/solar-row-spacing', 'POST', {
-            lat: this._loc(c).lat, tilt_deg: +r.tilt, module_length_m: p.len, hour_angle_deg: +c.hour });
+            lat: this._loc(c).lat, tilt_deg: +r.tilt, module_length_m: PlanSolar.modLen(r, p), hour_angle_deg: +c.hour });
           gcr = rs.ground_cover_ratio;
         }
         const first = arrays.length, nb = PlanSolar.shadeFor(r);      // this roof's own objects + the other roofs (used or not): each array sees only its own roof's

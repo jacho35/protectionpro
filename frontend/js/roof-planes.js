@@ -217,11 +217,12 @@ const RoofPlanes = {
     ];
   },
 
-  // Which planes carry modules: `roof.planeUse[name]` when set, else a plane facing within ~70° of north (a mono-pitch always).
+  // Which planes carry modules: `roof.planeUse[name]` when set, else a plane facing within ~70° of north (a mono-pitch always; a
+  // gable its front plane, the one its azimuth names, and not the back: PlanSolar.gableUse says the same).
   // A plane cut into pieces (a cross-gable) is one plane: its pieces share the name and the flag.
   used(planes, roof) {
-    const pu = roof.planeUse || {};
-    return planes.map(p => pu[p.name] != null ? !!pu[p.name] : (p.flat || p.lean) ? false : (roof.shape === 'mono' || Math.cos(p.trueAz * Math.PI / 180) > 0.34));
+    const pu = roof.planeUse || {}, front = roof.shape === 'gable' && planes[0] ? planes[0].name : null;
+    return planes.map(p => pu[p.name] != null ? !!pu[p.name] : (p.flat || p.lean) ? false : front ? p.name === front : (roof.shape === 'mono' || Math.cos(p.trueAz * Math.PI / 180) > 0.34));
   },
   // The planes by name: [{name, idx:[indices of its pieces]}], in order.
   groups(planes) {

@@ -48,6 +48,13 @@ ok('default use: planes facing within 70° of north, a mono always, a flat deck 
   assert.deepStrictEqual(RP.used(RP.planes(rect(5, 5), { shape: 'mono', pitch: 5 }, 180, 0), { shape: 'mono' }), [true]);
   assert.deepStrictEqual(RP.used(RP.planes(rect(5, 5), { shape: 'flat' }, 0, 0), { shape: 'flat' }), [false]);
 });
+ok('a gable carries panels on its front plane only unless planeUse says otherwise (whatever way it faces)', () => {
+  for (const az of [0, 90, 180, 225]) {
+    const pl = RP.planes(rect(12, 8), { shape: 'gable', pitch: 25 }, az, 0);
+    assert.deepStrictEqual(RP.used(pl, { shape: 'gable' }), [true, false]);
+    assert.deepStrictEqual(RP.used(pl, { shape: 'gable', planeUse: { [pl[1].name]: true } }), [true, true]);
+  }
+});
 ok('modules on a hip plane stay inside its outline and the setback, on the plane, capped by max', () => {
   const foot = rect(12, 8), pl = RP.planes(foot, { shape: 'hip', pitch: 25, eave: 3 }, 0, 0).find(p => Math.round(p.az) === 0);
   const mods = RP.layoutPlane(pl, foot, 0.5, { len: 1.7, wid: 1.1 }, 1e9);

@@ -39,7 +39,7 @@ const PlanSolarArray = {
   // Can aisles go on this roof? (a placed array on a gable or flat roof). Else why not, as text.
   aisleBlock(roof) {
     if (!roof.array) return 'Place an array on the roof first (Array › Place array).';
-    if (PlanSolar.usesPlanes(roof)) return 'Maintenance aisles work on gable and flat roofs.';
+    if (PlanSolar.usesPlanes(roof)) return 'Maintenance aisles work on flat roofs, and on gables with panels on the front plane only.';
     const lay = this.layout(roof);
     return lay.pending || !lay.mods.length ? 'The array has no panels yet.' : '';
   },
@@ -65,11 +65,11 @@ const PlanSolarArray = {
       if (!this._asked.locs) { this._asked.locs = true; Solar._locations().then(() => { this._layouts.clear(); this._redraw(); if (this.sel) PlanMarkup.refreshProps(); }).catch(() => { this._asked.locs = false; }); }
       return null;
     }
-    const c = Solar.cfg(), lat = Solar._loc(c).lat, key = [lat, +roof.tilt, p.len, +c.hour].join('|');
+    const c = Solar.cfg(), lat = Solar._loc(c).lat, ml = PlanSolar.modLen(roof, p), key = [lat, +roof.tilt, ml, +c.hour].join('|');
     if (this._rp[key] != null) return this._rp[key];
     if (!this._asked[key]) {
       this._asked[key] = true;
-      API.request('/analysis/solar-row-spacing', 'POST', { lat, tilt_deg: +roof.tilt, module_length_m: p.len, hour_angle_deg: +c.hour })
+      API.request('/analysis/solar-row-spacing', 'POST', { lat, tilt_deg: +roof.tilt, module_length_m: ml, hour_angle_deg: +c.hour })
         .then(r => { this._rp[key] = r.pitch_m; this._layouts.clear(); this._redraw(); if (this.sel) PlanMarkup.refreshProps(); })
         .catch(() => { delete this._asked[key]; });
     }
@@ -94,7 +94,7 @@ const PlanSolarArray = {
   _lay(roof, limit) {
     const f = PlanEngine.factor(), c = Solar.cfg(), p = Solar.panel(c);
     if (!f || !roof.points || roof.points.length < 3) return { mods: [], n: 0, kwp: 0, pending: false };
-    const key = [roof.points.map(q => q.x + ',' + q.y).join(';'), roof.shape, roof.pitch, roof.tilt, roof.azimuth, PlanSolar.northAngle(), roof.eave, JSON.stringify(roof.planeUse || null), roof.setback, roof.panelGap, JSON.stringify(roof.aisles || null), limit, roof.modAlign, roof.maxModules, JSON.stringify(roof.keepouts || []), p.id, p.len, p.wid, f, c.hour, c.location].join('|');
+    const key = [roof.points.map(q => q.x + ',' + q.y).join(';'), roof.shape, roof.pitch, roof.tilt, roof.azimuth, PlanSolar.northAngle(), roof.eave, JSON.stringify(roof.planeUse || null), roof.modOrient, roof.setback, roof.panelGap, JSON.stringify(roof.aisles || null), limit, roof.modAlign, roof.maxModules, JSON.stringify(roof.keepouts || []), p.id, p.len, p.wid, f, c.hour, c.location].join('|');
     const hit = this._layouts.get(roof.id);
     if (hit && hit.key === key) return hit.lay;
     const poly = Roof3D.toMetres(roof.points, f), az = PlanSolar.planAz(roof), setback = Math.max(0, +roof.setback || 0);
@@ -248,7 +248,7 @@ const PlanSolarArray = {
 
   // ── Properties of the tool ──
   _aisleList(r) {
-    if (PlanSolar.usesPlanes(r)) return '<div style="color:var(--text-muted)">Maintenance aisles are for gable and flat roofs.</div>';
+    if (PlanSolar.usesPlanes(r)) return '<div style="color:var(--text-muted)">Maintenance aisles are for flat roofs, and for gables with panels on the front plane only.</div>';
     const list = PlanSolar.aislesOf(r).slice().sort((a, b) => a.axis === b.axis ? a.after - b.after : (a.axis === 'row' ? -1 : 1));
     const rows = list.map(a => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${a.axis === 'row' ? 'Between rows' : 'Between columns'} ${a.after} and ${a.after + 1}</span><button type="button" class="plan-btn" data-sa-aisle-rm="${a.axis}:${a.after}" aria-label="Remove the aisle ${a.axis === 'row' ? 'between rows' : 'between columns'} ${a.after} and ${a.after + 1}">Remove</button></div>`).join('');
     return `<div class="plan-props-sec">Maintenance aisles</div>${rows || '<div style="color:var(--text-muted)">None. Click the gap between two rows or columns of panels, Alt-click an aisle to remove it.</div>'}`;
