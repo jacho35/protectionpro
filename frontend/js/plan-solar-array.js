@@ -312,7 +312,7 @@ const PlanSolarArray = {
 
 if (typeof PlanTools !== 'undefined') PlanTools.register({
   id: 'solararray', cursor: 'crosshair',
-  onActivate() { PlanSolarArray.hover = null; },
+  onActivate() { PlanSolarArray.hover = null; if (PlanSolar.sel.size === 1) PlanSolarArray.sel = [...PlanSolar.sel][0]; },   // the picked roof's array settings show straight away
   cancel() { PlanSolarArray.hover = null; PlanEngine.requestDraw({ fg: true }); },
   onMove(pt) {
     const r = PlanSolarArray.roofAt(pt), id = r ? r.id : null;

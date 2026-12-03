@@ -177,6 +177,13 @@ const RoofEditor = {
     }
     const rg = t.closest('[data-re-ridge]'); if (rg && roof) { this.ridgeAction(roof, rg.dataset.reRidge); return; }
     const rp = t.closest('[data-re-plane]'); if (rp && roof) { PlanSolar.togglePlane(roof, rp.dataset.rePlane); return; }
+    const ar = t.closest('[data-re-arr]'); if (ar && roof && typeof PlanSolarArray !== 'undefined') {    // the Roof card's Panels section
+      const k = ar.dataset.reArr;
+      if (k === 'place') PlanSolarArray.place(roof);
+      else if (k === 'remove') PlanSolarArray.remove(roof);
+      else if (k === 'design' && typeof Solar !== 'undefined') { Solar.open(); return; }
+      this.renderPanel(); if (typeof SolarBar !== 'undefined') SolarBar.render(); return;
+    }
     const ro = t.closest('[data-re-orient]'); if (ro && roof) { PlanSolar.update(roof.id, { modOrient: ro.dataset.reOrient }); PlanSolar.afterSlopeEdit(roof); return; }
     const ln = t.closest('[data-re-lean]'); if (ln && roof) { const L = this.LEANS.find(x => x[0] === ln.dataset.reLean); this._edit(roof, { lean: L && L[2] ? Object.assign({}, L[2]) : null }); return; }
     const rs = t.closest('[data-re-roof]'); if (rs && e.shiftKey) { PlanSolar.toggleSelect(rs.dataset.reRoof); return; }
@@ -216,6 +223,10 @@ const RoofEditor = {
     if (k === 'name') { this._edit(roof, { name: el.value }); return; }
     if (k === 'note') { this._edit(roof, { note: el.value }); return; }
     if (k === 'maxModules') { this._edit(roof, { maxModules: Number.isFinite(n) && n > 0 ? Math.floor(n) : null }); return; }
+    if (k === 'modAlign') { this._edit(roof, { modAlign: el.value }); return; }
+    if (k === 'arrayStyle') { PlanSolarArray.setStyle(el.value); return; }
+    if (k === 'panelGap') { if (Number.isFinite(n)) this._edit(roof, { panelGap: Math.max(0, Math.min(200, n)) }); return; }
+    if (k === 'setback') { if (Number.isFinite(n)) this._edit(roof, { setback: Math.max(0, n) }); return; }
     this._edit(roof, { [k]: n });
   },
   // All roofs: one place to set the module settings for every roof at once (a field shows blank, "mixed", when the roofs differ).
@@ -239,7 +250,10 @@ const RoofEditor = {
     const go = () => { const w = this._hourWant; return Roof3D.setHour(w).catch(() => {}).then(() => { if (this._hourWant !== w) return go(); this._hourBusy = false; }); };
     go();
   },
-  _edit(roof, patch) { PlanSolar.update(roof.id, patch); PlanSolar._changed(); this._refresh(); },
+  _edit(roof, patch) {
+    PlanSolar.update(roof.id, patch); PlanSolar._changed(); this._refresh();
+    if (roof.array && typeof PlanSolarArray !== 'undefined') PlanSolarArray._queue();       // the single line follows the layout
+  },
   // A change made from the panel or the bar: the 3D view rebuilds when it is open, else the plan and the panel redraw.
   _refresh() {
     if (this.on) { Roof3D.refresh(); return; }
@@ -296,10 +310,20 @@ const RoofEditor = {
       : rows.length ? rows.map(([n, on, az, c]) => `<button type="button" class="rc-plane${on ? ' on' : ''}" data-re-plane="${esc(n)}" aria-pressed="${on}"><span class="rc-box" aria-hidden="true">${on ? '✓' : ''}</span><span class="rc-pt"><b>${esc(n)}</b><span>faces ${Math.round(az)}° ${PlanSolar.compass(az)} · ${yieldNote(az)}</span></span><span class="rc-n">${on ? esc(c) : 'off'}</span></button>`).join('')
         + '<div class="re-note">Each plane in use is its own array for the yield. A click on a plane\'s label on the plan does the same.</div>'
       : '<div class="re-note">Set the plan scale to see the planes.</div>');
-    // 4 · Panel layout
-    const o = PlanSolar.orient(roof);
-    h += sec(4, 'Panel layout', `<div class="re-seg rc-seg" role="group" aria-label="Panel orientation">${sb(o === 'portrait', 'data-re-orient="portrait"', 'Portrait')}${sb(o === 'landscape', 'data-re-orient="landscape"', 'Landscape')}</div>`
-      + `<div class="re-note">Setback, gap, alignment and the most panels are in the bar above.</div>`
+    // 4 · Panels: the array on this roof (placed or not, count and power) and every setting of its layout.
+    const o = PlanSolar.orient(roof), sa = typeof PlanSolarArray !== 'undefined', mx = PlanSolar.maxModules(roof);
+    const pv = typeof Solar !== 'undefined' ? Solar.panel(Solar.cfg()) : null, al = roof.modAlign || 'bottom-right';
+    const alOpts = ['top', 'center', 'bottom'].flatMap(v => ['left', 'center', 'right'].map(x => v + '-' + x));
+    const status = roof.array
+      ? `<div class="rc-arr"><b>${lay && !lay.pending ? lay.n + ' panels · ' + lay.kwp.toFixed(1) + ' kWp' : lay && lay.pending ? 'Laying out…' : 'Panels placed'}</b>${pv ? `<span>${esc(pv.name || pv.id)}${/\d\s*W\b/.test(pv.name || '') ? '' : ' (' + esc(pv.w) + ' W)'}</span>` : ''}</div>`
+        + `<div class="rc-grid"><button type="button" class="re-btn" data-re-arr="design">Panel type, size, inverter…</button><button type="button" class="re-btn" data-re-arr="remove">Remove the panels</button></div>`
+      : `<div class="rc-arr"><b>No panels on this roof yet</b></div><button type="button" class="re-btn re-primary" data-re-arr="place">Place panels on this roof</button>`;
+    h += sec(4, 'Panels', status
+      + `<div class="re-seg rc-seg" role="group" aria-label="Panel orientation">${sb(o === 'portrait', 'data-re-orient="portrait"', 'Portrait')}${sb(o === 'landscape', 'data-re-orient="landscape"', 'Landscape')}</div>`
+      + num('setback', 'Edge setback (m)', +roof.setback || 0, 0.05) + num('panelGap', 'Gap between panels (mm)', PlanSolar.gapMm(roof), 5)
+      + `<label class="re-row"><span>Most panels on this roof</span><input type="number" step="1" min="0" value="${mx === Infinity ? '' : mx}" placeholder="no limit" data-re-f="maxModules"></label>`
+      + `<label class="re-row"><span>Panels sit at</span><select data-re-f="modAlign">${alOpts.map(v => `<option value="${v}"${al === v ? ' selected' : ''}>${esc((typeof SolarBar !== 'undefined' ? SolarBar.alignLabel(v) : v).replace(/^./, c => c.toUpperCase()))}</option>`).join('')}</select></label>`
+      + (sa ? `<label class="re-row"><span>Show on the plan as</span><select data-re-f="arrayStyle"><option value="modules"${PlanSolarArray.style() === 'modules' ? ' selected' : ''}>Each panel</option><option value="block"${PlanSolarArray.style() === 'block' ? ' selected' : ''}>One block with a count</option></select></label>` : '')
       + (turn ? `<details class="rc-more"><summary>Exact facing</summary>${num('azimuth', 'Front faces (° true)', +roof.azimuth || 0, 1)}<div class="re-note">For a roof whose real bearing you know. The ridge runs square to it.</div></details>` : ''));
     return `<div class="rc-card" aria-label="Roof">${h}</div>`;
   },
