@@ -1016,6 +1016,7 @@ const PlanMarkup = {
     if (typeof PlanUI !== 'undefined' && PlanUI.renderPaletteFooter) PlanUI.renderPaletteFooter();              // the footer says what a click does
     this.onDraftChanged();
     if (typeof SolarBar !== 'undefined') SolarBar.render();
+    if (this.mode === 'solar' && this.context === 'plan' && this.refreshProps) this.refreshProps();      // Place array has its own panel; the others show the roof inspector
     // Mobile: after arming a placement tool from the palette drawer, close it
     // so the canvas is tappable.
     if (PLACERS && this._isMobile()) this._closeDrawers();
