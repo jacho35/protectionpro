@@ -118,13 +118,28 @@ const SolarReport = {
       <div class="sr-row">${this._btn('recalc', 'Calculate', true)}${this._btn('settings', 'Design settings')}</div></section>`;
   },
   _tile(l, v, s) { return `<div class="sr-tile"><div class="sr-tl">${l}</div><div class="sr-tv">${v}</div>${s ? `<div class="sr-ts">${s}</div>` : ''}</div>`; },
+  DAYS: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
+  // Average AC energy per day: the year / 365 (the engine's typical year), and the best and worst month per day (that month's kWh / its days).
+  daily(r) {
+    const yr = +r.annual_kwh;
+    if (!(yr > 0)) return null;
+    const m = (r.months || []).map(x => +(x && x.kwh) || 0), out = { avg: yr / 365 };
+    if (m.length === 12) {
+      const d = m.map((k, i) => k / this.DAYS[i]);
+      const hi = d.indexOf(Math.max(...d)), lo = d.indexOf(Math.min(...d));
+      out.best = { month: hi, kwh: d[hi] }; out.worst = { month: lo, kwh: d[lo] };
+    }
+    return out;
+  },
   _summary(r, c) {
+    const day = this.daily(r), mo = i => this.MONTHS[i].slice(0, 3);
     const lim = { roof: 'what the roof holds', load: 'the load target', target: 'the kWp target' }[r.limited_by];
     const laid = r.arrays && r.arrays.length && r.arrays.every(a => a.laid_out);
     return `<section id="sr-sum" class="sr-tiles" aria-label="Summary">
       ${this._tile('Array', this._n(r.kwp, 1) + ' kWp', r.mode === 'kwp' && r.target_kwp ? 'target ' + this._n(r.target_kwp, 1) + ' kWp' : 'fill the roof')}
       ${this._tile('Panels', this._n(r.modules), laid ? 'as laid out' : r.modules_roof != null ? 'the roof holds ' + this._n(r.modules_roof) : '')}
       ${this._tile('Annual yield', this._n(r.annual_kwh / 1000, 1) + ' MWh', 'year 1')}
+      ${day ? this._tile('Average per day', this._n(day.avg) + ' kWh', day.best ? `best ${mo(day.best.month)} ${this._n(day.best.kwh)} kWh<br>worst ${mo(day.worst.month)} ${this._n(day.worst.kwh)} kWh` : 'over the year') : ''}
       ${this._tile('Specific yield', this._n(r.specific_yield_kwh_kwp), 'kWh/kWp')}
       ${this._tile('Performance ratio', this._v(r.performance_ratio), r.dc_ac_ratio ? 'DC/AC ' + this._v(r.dc_ac_ratio) : '')}
       ${this._tile('Load covered', r.load_share_pct != null ? this._v(r.load_share_pct) + ' %' : '–', +c.annualKwh ? 'of ' + this._n(c.annualKwh / 1000, 1) + ' MWh' : 'no consumption given')}

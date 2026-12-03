@@ -53,4 +53,17 @@ ok('clearing a check stays saved as cleared', () => {
   Solar._str = null;
   assert.strictEqual(Solar._str, null);
 });
+ok('the report gives the average, best and worst kWh per day', () => {
+  global.escHtml = s => String(s);
+  const SR = require('../../frontend/js/solar-report.js');
+  const months = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].map((d, i) => ({ kwh: d * (i === 0 ? 50 : i === 5 ? 20 : 30) }));
+  const r = { annual_kwh: months.reduce((a, m) => a + m.kwh, 0), months };
+  const d = SR.daily(r);
+  assert(Math.abs(d.avg - r.annual_kwh / 365) < 1e-9);
+  assert.deepStrictEqual([d.best.month, d.worst.month], [0, 5]);
+  assert(Math.abs(d.best.kwh - 50) < 1e-9 && Math.abs(d.worst.kwh - 20) < 1e-9);
+  assert.strictEqual(SR.daily({ annual_kwh: 3650 }).avg, 10);
+  assert.strictEqual(SR.daily({ annual_kwh: 3650 }).best, undefined);
+  assert.strictEqual(SR.daily({}), null);
+});
 console.log(n + ' passed');

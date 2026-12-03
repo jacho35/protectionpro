@@ -25,6 +25,7 @@ await page.evaluate(() => SolarReport.open()); await page.waitForTimeout(400);
 const txt = await page.evaluate(() => document.getElementById('solar-report').innerText);
 check('report shows attribution', /based on PVGIS/.test(txt));
 check('report shows clipping line', /Inverter clipping/.test(txt));
+check('report shows kWh per day', /Average per day/.test(txt) && /best \w{3} [\d,. ]+ kWh\s+worst/.test(txt));
 check('report is up to date', /Up to date/.test(txt));
 check('settings show no results block, only a link to the report', await page.evaluate(() => { Solar.render(); const b = document.getElementById('solar-body').innerText; return !/Specific yield/.test(b) && /See the report/.test(b); }));
 await page.screenshot({ path: SP + '/s1-size.png' });
