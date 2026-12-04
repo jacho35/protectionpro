@@ -19,6 +19,11 @@ const SolarReport = {
     el.id = 'solar-report'; el.className = 'sr'; el.hidden = true; el.setAttribute('aria-label', 'Solar PV report');
     main.appendChild(el);
     el.addEventListener('click', (e) => this._click(e));
+    el.addEventListener('keydown', (e) => {                                    // Esc in the report goes back to the plan (the drawer takes its own Esc first)
+      if (e.key !== 'Escape' || e.defaultPrevented || [...document.querySelectorAll('.modal')].some(m => m.style.display !== 'none' && !m.hidden)) return;
+      if (typeof Solar !== 'undefined' && Solar.isOpen && Solar.isOpen()) return;
+      e.preventDefault(); this.close();
+    });
     return el;
   },
 
@@ -90,7 +95,7 @@ const SolarReport = {
     else chip = `<span class="sr-chip sr-chip-ok">✓ Up to date${ri && ri.at ? ' · calculated ' + escHtml(this.when(ri.at)) : ''}</span>`;
     const sub = res ? [inp.location, res.irradiance_source, inp.module ? res.modules + ' × ' + inp.module : '', inp.inverter].filter(Boolean).map(escHtml).join(' · ') : '';
     let h = `<header class="sr-head"><div class="sr-titles"><div class="sr-kicker">Solar PV design report</div><h1>${escHtml(name)}</h1>${sub ? `<div class="sr-sub">${sub}</div>` : ''}</div>
-      <div class="sr-acts">${chip}<div class="sr-row">${this._busy ? '<span class="sr-working" role="status">Working…</span>' : ''}${res ? this._btn('recalc', 'Recalculate', !!(why && why.length)) + this._btn('pdf', 'Export PDF', !(why && why.length)) : ''}</div></div></header>`;
+      <div class="sr-acts"><div class="sr-row">${chip}<button type="button" class="sr-btn sr-back" data-sr-act="close" title="Back to the plan (Esc)">Back to the plan</button></div><div class="sr-row">${this._busy ? '<span class="sr-working" role="status">Working…</span>' : ''}${res ? this._btn('recalc', 'Recalculate', !!(why && why.length)) + this._btn('pdf', 'Export PDF', !(why && why.length)) : ''}</div></div></header>`;
     if (this._err) h += `<div class="sr-err" role="alert">${escHtml(this._err)}</div>`;
     if (!res) return h + this._empty(c);
     if (why && why.length) {
@@ -224,6 +229,7 @@ const SolarReport = {
     if (rf) { const id = rf.dataset.srRoof; SolarBar.view('2d'); PlanSolar.selectRoofs([id]); return; }
     const a = e.target.closest('[data-sr-act]'); if (!a || this._busy) return;
     const k = a.dataset.srAct;
+    if (k === 'close') { this.close(); return; }
     if (k === 'settings') { Solar.open(a.dataset.srTab || undefined); return; }
     this._run(k);
   },

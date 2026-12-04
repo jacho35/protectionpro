@@ -14,6 +14,7 @@ body.dark-mode .sr { --sr-ok: #8fd9a8; --sr-bad: #ff9c8a; --sr-warn: #ffc98a; }
 .sr-titles { flex: 1 1 360px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .sr-kicker { font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--sr-warn); font-weight: 600; }
 .sr-head h1 { margin: 0; font-size: 28px; font-weight: 700; outline: none; }
+.sr-head h1:focus, .sr-head h1:focus-visible { outline: none; box-shadow: none; }   /* focus moves here on open for screen readers; it is not a control */
 .sr-sub { font-size: 14px; color: var(--text-secondary, #555); }
 .sr-acts { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .sr-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

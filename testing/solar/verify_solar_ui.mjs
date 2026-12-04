@@ -27,6 +27,23 @@ check('report shows attribution', /based on PVGIS/.test(txt));
 check('report shows clipping line', /Inverter clipping/.test(txt));
 check('report shows kWh per day', /Average per day/.test(txt) && /best \w{3} [\d,. ]+ kWh\s+worst/.test(txt));
 check('report is up to date', /Up to date/.test(txt));
+// Leaving the report: Back, Esc, another plan mode, another workspace, a workspace that borrows the plan stage
+const left = await page.evaluate(async () => {
+  const wait = (ms = 150) => new Promise(r => setTimeout(r, ms));
+  const off = () => !SolarReport.on && !document.getElementById('plan-main').classList.contains('sr-on') && document.getElementById('solar-report').hidden;
+  const out = {};
+  document.querySelector('#solar-report [data-sr-act="close"]').click(); await wait(); out.back = off();
+  await SolarReport.open(); await Solar.open();
+  const esc = () => document.querySelector('#solar-report h1').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  esc(); await wait(); out.escDrawerFirst = !Solar.isOpen() && SolarReport.on;          // the first Esc closes the settings drawer only
+  esc(); await wait(); out.esc = off();
+  await SolarReport.open(); PlanMarkup.setMode('draw'); await wait(); out.mode = off();
+  await SolarReport.open(); switchWorkspace('sld'); await wait(); switchWorkspace('plan'); await wait(); out.sld = off();
+  for (const ws of ['lighting', 'wifi', 'cctv']) { switchWorkspace('plan'); await SolarReport.open(); switchWorkspace(ws); await wait(); out[ws] = off(); }
+  switchWorkspace('plan'); await SolarReport.open(); await Solar.open(); await wait();      // back as the steps below expect: report and drawer open
+  return out;
+});
+check('the report closes on Back, Esc, another mode or workspace', Object.values(left).every(Boolean), JSON.stringify(left));
 check('settings show no results block, only a link to the report', await page.evaluate(() => { Solar.render(); const b = document.getElementById('solar-body').innerText; return !/Specific yield/.test(b) && /See the report/.test(b); }));
 await page.screenshot({ path: SP + '/s1-size.png' });
 
