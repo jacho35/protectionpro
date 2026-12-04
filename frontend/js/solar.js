@@ -47,10 +47,11 @@ const Solar = {
   SIG_KEYS: {
     module: ['module'], inverter: ['inverter'], location: ['location', 'lat', 'lon', 'irrSrc'],
     size: ['mode', 'targetKwp', 'annualKwh', 'sharePct', 'roofShape', 'length', 'width', 'pitch', 'setback', 'area', 'packing', 'tilt', 'azimuth', 'hour'],
-    obstruction: ['obsH', 'obsD', 'obsB', 'obsW'], strings: ['perString', 'cableM', 'vdPct', 'exportKw', 'acV'],
+    obstruction: ['obsH', 'obsD', 'obsB', 'obsW'], strings: ['perString', 'numInv', 'cableM', 'vdPct', 'exportKw', 'acV'],
   },
   ROOF_KEYS: ['points', 'shape', 'pitch', 'tilt', 'azimuth', 'setback', 'panelGap', 'use', 'array', 'planeUse', 'modOrient', 'modAlign', 'maxModules',
-    'keepouts', 'objects', 'eave', 'overhang', 'lean', 'apex', 'aisles', 'aisleWidth'],
+    'keepouts', 'objects', 'eave', 'overhang', 'lean', 'apex', 'aisles', 'aisleWidth',
+    'mount', 'tableUp', 'tableAcross', 'tableGap', 'pitchMode', 'gcr', 'pitchM', 'clearance', 'grade', 'aspect', 'trackAxis', 'trackLimit', 'backtrack', 'bifacial', 'albedo', 'maxTableSlope', 'stations'],
   _hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0; return h.toString(36); },
   sig() {
     const c = this.cfg(), out = { cfg: {}, roofs: {}, north: 0 };
@@ -89,8 +90,8 @@ const Solar = {
     location: 'Pretoria', lat: '', lon: '', irrSrc: 'pvgis', module: 'pv_550_mono', inverter: 'inv_10k_2mppt',
     roofShape: 'gable', length: 10, width: 9.2, pitch: 25, setback: 0.5, area: 60, packing: 0.8,
     tilt: 15, azimuth: 0, mode: 'kwp', targetKwp: 10, annualKwh: '', sharePct: 70,
-    perString: 8, hour: 0, cableM: 30, vdPct: 1, acV: 400, exportKw: '', busId: '', pvId: '',
-    hybrid: false, battKwh: 20, battKw: 10, battDod: 90,
+    perString: 8, numInv: 1, hour: 0, cableM: 30, vdPct: 1, acV: 400, exportKw: '', busId: '', pvId: '',
+    txId: '', hybrid: false, battKwh: 20, battKw: 10, battDod: 90,
     obsH: 0, obsD: 6, obsB: 0, obsW: 8,
   },
 
@@ -394,18 +395,34 @@ const Solar = {
       <span>Module</span><span>${escHtml(p.name)}</span>
       <span>Inverter</span><span>${escHtml(inv.name)}</span>
       <span>Modules in the array</span><span>${total || '— calculate on step 1 first'}</span>
-      ${this._in(c, 'perString', 'Modules per string', 'min="1"')}`);
+      ${this._in(c, 'perString', 'Modules per string', 'min="1"')}
+      ${this._in(c, 'numInv', 'Number of inverters', 'min="1" step="1"')}`);
     return head + `<div style="margin-top:12px"><button class="btn btn-primary" type="button" data-act="strings" ${total ? '' : 'disabled'}>Place on the SLD and check strings</button></div>
       <div style="margin-top:6px;font-size:11px;color:var(--text-secondary,#555)">The checks are the app's own IEC 62548 string checks (also in the Properties panel and the Compliance report).</div>`
       + (this._str ? this._resultLine(`${this._str.strings} string${this._str.strings === 1 ? '' : 's'} on ${this._str.name}: ${this._str.items.filter(i => i.status === 'fail').length} fail, ${this._str.items.filter(i => i.status === 'pass').length} pass`) : '');
   },
 
-  // Spread whole strings over the inverter's MPPT inputs as evenly as possible.
-  stringSplit(total, perString, mppts) {
-    const strings = Math.floor(total / Math.max(1, perString));
+  // Spread whole strings over the inverters, then over each inverter's MPPT inputs, as evenly as possible. `nInv` identical inverters
+  // (default 1): `perInv` = the strings on the fullest inverter (the single line's `pv_strings`, × num_inverters), `perMppt` = its split.
+  stringSplit(total, perString, mppts, nInv) {
+    const strings = Math.floor(total / Math.max(1, perString)), n = Math.max(1, Math.round(+nInv || 1)), perInv = Math.ceil(strings / n);
     const out = [];
-    for (let i = 0; i < Math.min(mppts, strings); i++) out.push(Math.floor(strings / mppts) + (i < strings % mppts ? 1 : 0));
-    return { strings, perMppt: out.length ? out : [0], left: total - strings * perString };
+    for (let i = 0; i < Math.min(mppts, perInv); i++) out.push(Math.floor(perInv / mppts) + (i < perInv % mppts ? 1 : 0));
+    return { strings, perInv, nInv: n, uneven: strings % n !== 0, perMppt: out.length ? out : [0], left: total - strings * perString };
+  },
+  nInv(c) { return Math.max(1, Math.round(+c.numInv || 1)); },
+  // The longest DC string run measured on the ground arrays' layouts (to their inverter stations), in m, or null when there is none.
+  measuredCableM(c) {
+    if (c.roofShape !== 'plan' || typeof PlanSolarGround === 'undefined' || typeof PlanSolarArray === 'undefined') return null;
+    const f = PlanEngine.factor(); if (!f) return null;
+    let m = null;
+    for (const r of PlanSolar.roofs()) {
+      if (!PlanSolar.isGround(r) || !r.array || r.use === false) continue;
+      const lay = PlanSolarArray.layout(r); if (lay.pending || !lay.mods.length) continue;
+      const cb = PlanSolarGround.cables(r, lay.mods, +c.perString, f);
+      if (cb.dc.length) m = Math.max(m || 0, cb.longest);
+    }
+    return m == null ? null : Math.ceil(m);
   },
 
   _stringsResult() {
@@ -415,7 +432,7 @@ const Solar = {
     const rows = r.items.map(k => { const m = mark[k.status] || mark.info; return `<div style="display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--border,#e4e2dc)">
       <span style="min-width:44px;font-size:11px;font-weight:700;color:${m[1]}">${m[0]}</span><span style="flex:1">${escHtml(k.message)}</span></div>`; }).join('');
     return `<div style="margin-top:12px">${rows}</div>
-      <div style="margin-top:8px;font-size:12px">${r.strings} string${r.strings === 1 ? '' : 's'} × ${escHtml(this.cfg().perString)} modules placed on the SLD as <strong>${escHtml(r.name)}</strong>${r.left ? '; <strong>' + r.left + ' module' + (r.left === 1 ? '' : 's') + ' left over</strong> — change modules per string' : ''}.</div>`;
+      <div style="margin-top:8px;font-size:12px">${r.strings} string${r.strings === 1 ? '' : 's'} × ${escHtml(this.cfg().perString)} modules placed on the SLD as <strong>${escHtml(r.name)}</strong>${r.nInv > 1 ? ` (${r.nInv} inverters × ${r.perInv} strings${r.uneven ? '; the strings do not divide evenly, so the single line counts the fullest inverter for each' : ''})` : ''}${r.left ? '; <strong>' + r.left + ' module' + (r.left === 1 ? '' : 's') + ' left over</strong> — change modules per string' : ''}.</div>`;
   },
 
   _rowsHtml(c) {
@@ -434,6 +451,7 @@ const Solar = {
     const ok = !!this._str;
     const head = this._grid(`
       ${this._in(c, 'cableM', 'String cable length, one way (m)')}
+      ${this.measuredCableM(c) != null ? `<span></span><span style="font-size:12px">Measured on the ground array: the longest string run is <strong>${this.measuredCableM(c)} m</strong> to its inverter station, and that length is used.</span>` : ''}
       ${this._in(c, 'vdPct', 'DC voltage-drop limit (%)')}
       <label for="sol-exportKw">Export limit at the connection point (kW, blank = none)</label>
       <input id="sol-exportKw" data-k="exportKw" type="text" inputmode="decimal" style="max-width:140px" value="${escHtml(c.exportKw)}">`);
@@ -592,9 +610,9 @@ const Solar = {
   async runProtection() {
     const c = this.cfg();
     const p = this.panel(c), inv = this.inverter(c);
-    const sp = this.stringSplit(this._res.modules, +c.perString, inv.mppt_count);
+    const sp = this.stringSplit(this._res.modules, +c.perString, inv.mppt_count, this.nInv(c));
     const body = { module: this.moduleBody(p), inverter: this.inverterBody(inv), modules_per_string: +c.perString,
-      strings_per_mppt: sp.perMppt, string_cable_m: +c.cableM, vd_limit_pct: +c.vdPct,
+      strings_per_mppt: sp.perMppt, string_cable_m: this.measuredCableM(c) || +c.cableM, vd_limit_pct: +c.vdPct, num_inverters: sp.nInv,
       t_min_c: this._loc(c).tmin_c };
     if (String(c.exportKw).trim() !== '') body.export_limit_kw = parseFloat(c.exportKw);
     this._prot = await API.request('/analysis/solar-protection', 'POST', body);
@@ -651,7 +669,7 @@ const Solar = {
       }
       if (!arrays.length) throw new Error('The roofs have no usable area. Calibrate the plan scale and check the setback.');
       this._res = await API.request('/analysis/solar-size', 'POST', {
-        ...this._site(c), irradiance_source: c.irrSrc, module: this.moduleBody(p), inverter: this.inverterBody(inv), mode: c.mode, arrays,
+        ...this._site(c), irradiance_source: c.irrSrc, module: this.moduleBody(p), inverter: this.inverterBody(inv), num_inverters: this.nInv(c), mode: c.mode, arrays,
         annual_kwh: +c.annualKwh || null, share_pct: +c.sharePct, target_kwp: +c.targetKwp || null,
         obstructions: +c.obsH > 0 ? [{ height_m: +c.obsH, distance_m: +c.obsD, bearing_deg: +c.obsB, width_m: +c.obsW }] : [] });   // the typed one applies to every roof; objects and neighbours ride on each roof's arrays
       this._str = null; this._prot = null; this._shade = null;
@@ -676,11 +694,11 @@ const Solar = {
   // Place / update the PV array on the SLD, then read the app's own string checks for it.
   async runStrings() {
     const c = this.cfg(), inv = this.inverter(c);
-    const sp = this.stringSplit(this._res.modules, +c.perString, inv.mppt_count);
+    const sp = this.stringSplit(this._res.modules, +c.perString, inv.mppt_count, this.nInv(c));
     if (!sp.strings) throw new Error('Fewer modules than one string. Lower the modules per string.');
     const comp = this.placePv(true);
     const items = Compliance._checkPVStrings().items.filter(i => i.component === (comp.props.name || comp.id));
-    this._str = { items, strings: sp.strings, left: sp.left, name: comp.props.name || comp.id };
+    this._str = { items, strings: sp.strings, left: sp.left, name: comp.props.name || comp.id, nInv: sp.nInv, perInv: sp.perInv, uneven: sp.uneven };
   },
 
   _pvComp() { const id = this.cfg().pvId; return id ? AppState.components.get(id) || null : null; },
@@ -689,7 +707,7 @@ const Solar = {
   // Solar PV component in array mode, so the fault, load flow, hosting capacity and compliance engines see it.
   placePv(quiet) {
     const c = this.cfg(), p = this.panel(c), inv = this.inverter(c);
-    const sp = this.stringSplit(this._res.modules, +c.perString, inv.mppt_count);
+    const sp = this.stringSplit(this._res.modules, +c.perString, inv.mppt_count, this.nInv(c));
     let pv = this._pvComp(), cb = null;
     const bus = c.busId ? AppState.components.get(c.busId) : null;
     if (!pv) {
@@ -706,25 +724,51 @@ const Solar = {
         .map(w => AppState.components.get(w.toComponent)).find(x => x && x.type === 'cb') || null;
     }
     Object.assign(pv.props, {
-      rated_kw: inv.ac_kw, num_inverters: 1, voltage_kv: +(+c.acV / 1000).toFixed(4), inverter_eff: +(inv.eff_pct / 100).toFixed(4),
+      rated_kw: inv.ac_kw, num_inverters: sp.nInv, voltage_kv: +(+c.acV / 1000).toFixed(4), inverter_eff: +(inv.eff_pct / 100).toFixed(4),
       fault_contribution_pu: inv.fault_x,
       pv_array_mode: 'array', pv_panel_type: p.id, pv_panel_w: p.w, pv_voc: p.voc, pv_vmp: p.vmp, pv_isc: p.isc,
       pv_imp: p.imp, pv_beta_voc: p.beta_voc, pv_gamma_vmp: p.gamma_vmp,
-      pv_panels_per_string: +c.perString, pv_strings: sp.strings,
+      pv_panels_per_string: +c.perString, pv_strings: sp.perInv,
       mppt_min_v: inv.mppt_min_v, mppt_max_v: inv.mppt_max_v, dc_max_v: inv.dc_max_v,
       mppt_count: inv.mppt_count, mppt_max_a: inv.mppt_max_a, site_temp_min_c: this._loc(c).tmin_c,
       inverter_type: c.hybrid ? 'hybrid' : 'grid_tied',
     });
     // the hybrid battery uses the Solar PV component's own battery fields (the existing storage studies read them)
     if (c.hybrid) Object.assign(pv.props, { battery_kwh: +c.battKwh, battery_dod_pct: +c.battDod, battery_max_charge_kw: +c.battKw, battery_max_discharge_kw: +c.battKw });
-    // connect the breaker to the chosen bus once (a wire already there is left alone)
-    if (bus && cb && ![...AppState.wires.values()].some(w => (w.fromComponent === cb.id || w.toComponent === cb.id) && (w.fromComponent === bus.id || w.toComponent === bus.id))) {
-      AppState.addWire(cb.id, 'bottom', bus.id, 'at_0');
+    // a ground array with an MV station: a step-up transformer (LV on its primary) between the PV breaker and the bus, made once
+    const tx = this._stepUp(c, inv, sp, cb, bus);
+    const to = tx || cb, toPort = tx ? 'secondary' : 'bottom';
+    // connect the breaker (or the step-up transformer) to the chosen bus once (a wire already there is left alone)
+    if (bus && to && ![...AppState.wires.values()].some(w => (w.fromComponent === to.id || w.toComponent === to.id) && (w.fromComponent === bus.id || w.toComponent === bus.id))) {
+      AppState.addWire(to.id, toPort, bus.id, 'at_0');
     }
     AppState.dirty = true;
     if (typeof Canvas !== 'undefined') Canvas.render();
     if (!quiet) this._status('Solar: ' + (pv.props.name) + ' placed / updated (' + sp.strings + ' × ' + c.perString + ' modules).');
     return pv;
+  },
+
+  // Does a ground array in use have an MV station? Then the single line carries the step-up transformer.
+  hasMvStation() {
+    return typeof PlanSolar !== 'undefined' && PlanSolar.roofs().some(r => PlanSolar.isGround(r) && r.use !== false && r.array && (r.stations || []).some(t => t.kind === 'mv'));
+  },
+  // The step-up transformer this tool owns (`cfg.txId`): made when an MV station is placed, sized to the inverters' AC (rounded up to a
+  // standard rating), HV at the bus voltage (11 kV without a bus), LV at the inverter AC voltage. Returns it, or null.
+  _stepUp(c, inv, sp, cb, bus) {
+    let tx = c.txId ? AppState.components.get(c.txId) || null : null;
+    if (!this.hasMvStation() || !cb) return tx;
+    const kva = inv.ac_kw * sp.nInv / 0.95, std = [100, 200, 315, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000];
+    const mva = (std.find(x => x >= kva) || Math.ceil(kva / 500) * 500) / 1000;
+    if (!tx) {
+      tx = AppState.addComponent('transformer', cb.x, cb.y + 120);
+      tx.props.name = 'PV step-up';
+      this.set('txId', tx.id);
+      if (bus) for (const w of [...AppState.wires.values()]) if ((w.fromComponent === cb.id && w.toComponent === bus.id) || (w.toComponent === cb.id && w.fromComponent === bus.id)) AppState.removeWire(w.id);   // the breaker now feeds the transformer
+      AppState.addWire(cb.id, 'bottom', tx.id, 'primary');
+    }
+    Object.assign(tx.props, { rated_mva: mva, voltage_lv_kv: +(+c.acV / 1000).toFixed(4), voltage_hv_kv: bus && +bus.props.voltage_kv > 1 ? +bus.props.voltage_kv : (+tx.props.voltage_hv_kv > 1 ? +tx.props.voltage_hv_kv : 11),
+      winding_config: 'step_up', vector_group: 'Dyn11', z_percent: mva >= 1 ? 6 : 4.5 });
+    return tx;
   },
 
   // Run one of the app's own studies on the placed array, by pressing its normal menu button.
@@ -755,7 +799,9 @@ const Solar = {
     const flags = Roof3D.annualFlags(sc, grid.samples);
     const arrays = res.arrays.map(a => {
       const f = flags.find(x => x.arr === a.name);
-      return f ? { name: a.name, tilt_deg: a.tilt_deg, azimuth_deg: a.azimuth_deg, modules: f.shade.length, per_string: +c.perString || f.shade.length, shade: f.shade } : null;
+      const gr = PlanSolar.roofs().find(x => x.name === a.name && PlanSolar.isGround(x)), pp = this.panel(c);
+      const mt = gr ? PlanSolar._groundArray(gr, 1, PlanSolar.modFor(gr, pp)).mount : null;          // a ground array's mount (tracker, bifacial) again
+      return f ? Object.assign({ name: a.name, tilt_deg: a.tilt_deg, azimuth_deg: a.azimuth_deg, modules: f.shade.length, per_string: +c.perString || f.shade.length, shade: f.shade }, mt ? { mount: mt } : {}) : null;
     }).filter(Boolean);
     if (!arrays.length) throw new Error('No modules are laid out on the roofs yet.');
     const p = this.panel(c), inv = this.inverter(c);

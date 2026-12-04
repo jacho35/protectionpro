@@ -9,6 +9,11 @@ needed to move the module from screening grade towards results that can be compa
 A roof-mounted commercial and industrial design tool that is integrated with the electrical studies (fault, load flow,
 hosting capacity, arc flash, TCC, BESS). Not a PVsyst replacement and not a utility-scale ground-mount tool.
 
+Update 2026-12: ground-mounted arrays up to about 2 MWp are now in scope: fixed-tilt tables and single-axis trackers
+(backtracking), bifacial rear gain from a 2D view-factor model, rows on sloping or surveyed ground, and the electrical
+layout of the array (strings, stations, measured DC / AC runs, BOQ). Utility-scale work (several MW, multiple MV
+stations, detailed rear-side ray tracing, tracker stow and wind) stays out of scope.
+
 What already sets the module apart and is not in scope to change:
 
 - The array is a real `solar_pv` component, so every network study runs on it.

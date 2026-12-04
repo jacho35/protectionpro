@@ -341,6 +341,7 @@ const Roof3D = {
   // A surface is what modules sit on: a gable's front plane, each plane of a hip / mono in use, or a flat roof's deck.
   _surfaces(it) {
     const t = (d) => Math.tan(+d * Math.PI / 180);
+    if (it.ground) return [{ zAt: it.zAt || (() => 0), Q: [0, 0, 0], n: [0, 0, 1], clip: it.poly, racks: !it.track }];   // a ground array: the rows shade each other (a tracker's backtracking keeps them clear)
     if (it.pls && it.pls.length && !it.pls[0].flat) {
       const ps = it.roof.shape === 'gable' ? [it.pls[0]] : it.pls.filter((p, i) => !it.use || it.use[i]);
       return ps.map(pl => { const tt = t(pl.pitch), { u } = this.axes(pl.az), c = pl.poly[0];
@@ -438,6 +439,7 @@ const Roof3D = {
   },
   // Height of the roof surface at a point (the plane that contains it; the eave when none does).
   deckZ(it, x, y) {
+    if (it.zAt) return it.zAt(x, y);
     for (const pl of (it.pls || [])) if (this._inside([x, y], pl.poly) || this._edgeDist([x, y], pl.poly) < 1e-6) return pl.zAt(x, y);
     return it.eave != null ? it.eave : this.EAVE_M;
   },
@@ -458,8 +460,17 @@ const Roof3D = {
       const item = { roof: r, poly, base, mods: [], planes: null, pls, use, eave, junctions: m.junctions, unused: r.use === false };   // a roof not in the calculation is still drawn, just without modules
       const ex = PlanSolar.keepoutsM(r), cap = PlanSolar.maxModules(r), max = Math.min(cap, chosen[r.name] != null ? chosen[r.name] : 1e9);   // the roof's own maximum panels caps every layout
       const setback = Math.max(0, +r.setback || 0), mp = PlanSolar.modFor(r, p);
+      if (r.shape === 'ground') { const ctr = PlanSolarGround.centre(poly); item.ground = true; item.zAt = (x, y) => PlanSolarGround.zAt(r, x, y, ctr); }   // drawn as ground, used or not
       if (item.unused) {
         if (r.shape === 'gable') item.planes = this.gablePlanes(poly, paz, +r.pitch, eave);
+      } else if (r.shape === 'ground') {                                  // a ground array: whole tables in rows on the ground (PlanSolarGround)
+        const G = PlanSolarGround, shadeFree = !G.tracker(r) && G.v(r, 'pitchMode') === 'shadefree';
+        const sunEl = shadeFree ? await this._designSun(c) : null, pt = G.pitch(r, mp, sunEl);
+        item.track = G.tracker(r);
+        if (pt.pitch) {
+          const lay = G.layout(r, poly, mp, pt.pitch, max, ex, shadeFree ? sunEl : null);
+          item.mods = lay.mods; item.rowPitch = pt.pitch; item.gcr = pt.gcr; item.tables = lay.tables;
+        } else item.groundError = pt.error || '';
       } else if (PlanSolar.usesPlanes(r)) {
         let left = cap;                                                     // what the roof's maximum still allows over all its planes
         for (const gr of RoofPlanes.groups(pls)) {                          // a plane's pieces share the count the calculation chose for it
@@ -478,6 +489,7 @@ const Roof3D = {
         item.mods = this.layoutRacks(poly, paz, +r.tilt, setback, mp, max, rs.pitch_m, eave + this.PARAPET_M, r.modAlign, ex);
       }
       item.mods.forEach(m => { if (!m.arr) m.arr = r.name; });                // which engine array a module belongs to (annual shading)
+      if (item.track) item.flatMods = item.mods;                             // a tracker's modules flat; `_trackSun` turns them to the sun
       for (const o of (r.objects || [])) {                                  // vents, chimneys...: boxes standing on the roof
         const cx = o.x * f, cy = -o.y * f, z0 = this.deckZ(item, cx, cy);
         objs.push({ id: o.id, roofId: r.id, type: o.type, c: [cx, cy], w: +o.w, d: +o.d, rot: +o.rot || 0, z0, hh: +o.h, h: z0 + +o.h, foot: this.rectFoot(cx, cy, +o.w, +o.d, -(+o.rot || 0)) });
@@ -493,6 +505,22 @@ const Roof3D = {
       obs.foot = this.obstructionFoot(obs);
     }
     return { items: out, obs, objs, north, total: out.reduce((n, i) => n + i.mods.length, 0) };
+  },
+
+  // The sun's elevation at the design hour (the engine's), for a shade-free ground array's row pitch.
+  async _designSun(c) {
+    const rs = await API.request('/analysis/solar-row-spacing', 'POST', { lat: Solar._loc(c).lat, tilt_deg: 20, module_length_m: 2, hour_angle_deg: +c.hour });
+    return rs.sun_elevation_deg;
+  },
+  // Turn every tracker to the scene's sun, as the engine does (backtracking, the limit; flat while the sun is down).
+  _trackSun(sc) {
+    const s = sc && sc.sun;
+    for (const it of (sc ? sc.items : [])) {
+      if (!it.track || !it.flatMods) continue;
+      const r = it.roof, G = PlanSolarGround;
+      const th = s ? G.trackerAngle(s.azimuth_deg, s.elevation_deg, G.num(r, 'trackAxis'), G.num(r, 'trackLimit'), G.v(r, 'backtrack') !== false, it.gcr || G.num(r, 'gcr')) : 0;
+      it.trackDeg = th; it.mods = G.rotate(it.flatMods, G.axes(r).u, th);
+    }
   },
 
   // ── The editor core ────────────────────────────────────────────────
@@ -523,6 +551,7 @@ const Roof3D = {
         this._again = false;
         const old = this.scene, sc = await this.build();
         sc.sun = (old && old.sun) || this.sunNow;
+        this._trackSun(sc);
         sc.shadowPolys = this.shadePreview && sc.sun && sc.sun.elevation_deg > 0.5 ? this.shadows(sc, this.sunVec(sc.sun.azimuth_deg + sc.north, sc.sun.elevation_deg)) : [];
         this.scene = sc;
         this._applySun(sc);
@@ -685,6 +714,7 @@ const Roof3D = {
     const sc = this.scene; if (!sc || sc.empty) return;          // the scene as it is NOW, not the one the request started with
     sc.sun = sun;
     this._applySun(sc);
+    this._trackSun(sc);
     sc.shadowPolys = this.shadePreview && sun.elevation_deg > 0.5 ? this.shadows(sc, this.sunVec(sun.azimuth_deg + (sc.north || 0), sun.elevation_deg)) : [];
     this._message();
     if (this.view && !noRedraw) this.view.redraw();
@@ -937,6 +967,7 @@ const Roof3D = {
       out.push({ pts, n, ax, u, w, d: n[0] * pts[0][0] + n[1] * pts[0][1] + n[2] * pts[0][2] });
     };
     for (const it of sc.items) {
+      if (it.ground) continue;                                                 // a ground array has no walls or roof
       const P = it.poly, e = it.eave, flat = it.roof.shape === 'flat';
       for (let i = 0; i < P.length; i++) {
         const a = P[i], b = P[(i + 1) % P.length], top = [];
@@ -968,7 +999,7 @@ const Roof3D = {
   _drawGaps(v, it) {
     const r = it.roof, mode = this.aisleMode || 'row';
     if (it.unused || PlanSolar.usesPlanes(r) || !it.mods.length) return;
-    const az = PlanSolar.planAz(r), bd = this.boundaries(it.mods, az), flat = r.shape === 'flat';
+    const az = it.ground ? PlanSolarGround.az(r) : PlanSolar.planAz(r), bd = this.boundaries(it.flatMods || it.mods, az), flat = r.shape === 'flat';
     const lift = flat ? this.PARAPET_M + 0.14 : 0.1, z = (x, y) => this.deckZ(it, x, y) + lift;
     const strip = (list, axis) => {
       const ax = axis === 'col' ? bd.w : bd.u, al = axis === 'col' ? bd.u : bd.w, ext = axis === 'col' ? bd.s : bd.v;
@@ -1002,7 +1033,8 @@ const Roof3D = {
     }
     for (const it of sc.items) {
       const r = it.roof, P = it.poly, e = it.eave, flat = r.shape === 'flat';
-      for (let i = 0; i < P.length; i++) {                                    // walls, their tops following the roof
+      if (it.ground) this._drawGround(v, it);
+      for (let i = 0; i < P.length && !it.ground; i++) {                      // walls, their tops following the roof
         const a = P[i], b = P[(i + 1) % P.length];
         const top = [];
         if (flat) { const wt = e + this.PARAPET_M + this.PARAPET_H; top.push([b[0], b[1], wt], [a[0], a[1], wt]); }
@@ -1025,7 +1057,7 @@ const Roof3D = {
           v.face({ pts: [lo0, hi0, Z(hi0), Z(lo0)], fill: metal, layer: 1.2, lit: true });
           v.face({ pts: [lo1, hi1, Z(hi1), Z(lo1)], fill: metal, layer: 1.2, lit: true });
         }
-      } else {
+      } else if (!it.ground) {
         it.pls.forEach((pl, i) => {
           const on = this.sel && this.sel.roof === r.id && this.sel.plane === i, hov = this.hover === 'p:' + r.id + ':' + i;
           const top = pl.poly.map(q => [q[0], q[1], pl.zAt(q[0], q[1])]);
@@ -1048,8 +1080,8 @@ const Roof3D = {
       if (it.mods.length || picked) v.label({ at: [c[0], c[1], this._ridgeZ(it) + 1.2], text: it.mods.length ? `${r.name} · ${it.mods.length} modules` : r.name, color: '#1f2937', size: 12, bold: true, prio: picked ? 10 : 5 });   // a roof without modules is named only when picked
       const hs = Math.max(0.12, v.radius * 0.025);                              // handles for the Push / pull and Ridge tools
       const handle = (at, id, color) => V3D.box(v, [at[0], at[1]], hs * 2, hs * 2, at[2] - hs, hs * 2, 0, { color: this.hover === id ? '#60a5fa' : color, stroke: '#ffffff', lw: this.hover === id ? 2.5 : 1.5, pick: id, layer: 3 });
-      if (this.tool === 'pushpull') { const q = P[0]; handle([q[0], q[1], e], 'h:eave:' + r.id, '#1d4ed8'); v.line({ pts: [[q[0], q[1], 0], [q[0], q[1], e]], stroke: '#1d4ed8', lw: 1.5, dash: [4, 3], layer: 3 }); v.label({ at: [q[0], q[1], e + hs * 3], text: 'eave ' + e.toFixed(2) + ' m', color: '#1d4ed8', size: 12, bold: true, prio: 9 }); }
-      if (this.tool === 'ridge' && !flat) { const q = this._ridgePoint(it); if (q) { handle(q, 'h:ridge:' + r.id, '#1d4ed8'); v.label({ at: [q[0], q[1], q[2] + hs * 3], text: (r.shape === 'pyramid' ? 'apex ' + (+r.apex || 1.8).toFixed(2) + ' m' : (+r.pitch).toFixed(1) + '°') + ' · ridge ' + q[2].toFixed(2) + ' m', color: '#1d4ed8', size: 12, bold: true }); } }
+      if (this.tool === 'pushpull' && !it.ground) { const q = P[0]; handle([q[0], q[1], e], 'h:eave:' + r.id, '#1d4ed8'); v.line({ pts: [[q[0], q[1], 0], [q[0], q[1], e]], stroke: '#1d4ed8', lw: 1.5, dash: [4, 3], layer: 3 }); v.label({ at: [q[0], q[1], e + hs * 3], text: 'eave ' + e.toFixed(2) + ' m', color: '#1d4ed8', size: 12, bold: true, prio: 9 }); }
+      if (this.tool === 'ridge' && !flat && !it.ground) { const q = this._ridgePoint(it); if (q) { handle(q, 'h:ridge:' + r.id, '#1d4ed8'); v.label({ at: [q[0], q[1], q[2] + hs * 3], text: (r.shape === 'pyramid' ? 'apex ' + (+r.apex || 1.8).toFixed(2) + ' m' : (+r.pitch).toFixed(1) + '°') + ' · ridge ' + q[2].toFixed(2) + ' m', color: '#1d4ed8', size: 12, bold: true }); } }
     }
     if (!gl) for (const sp of (sc.shadowPolys || [])) if (!this.hidden(mid(sp.pts), vw, occ)) v.face({ pts: sp.pts, fill: 'rgba(30,41,59,0.38)', stroke: null, lw: 0, layer: sp.kind === 'ground' ? 0.5 : 1.5 });
     for (const o of (sc.objs || [])) {                                         // objects standing on the roofs
@@ -1079,6 +1111,35 @@ const Roof3D = {
     v.line({ pts: [tail, tip], stroke: '#111827', lw: 3 });
     v.line({ pts: [[tip[0] - dx * L * 0.25 + dy * L * 0.12, tip[1] - dy * L * 0.25 - dx * L * 0.12, 0.05], tip, [tip[0] - dx * L * 0.25 - dy * L * 0.12, tip[1] - dy * L * 0.25 + dx * L * 0.12, 0.05]], stroke: '#111827', lw: 3 });
     v.label({ at: [tip[0] + dx * L * 0.3, tip[1] + dy * L * 0.3, 0.05], text: 'N', color: '#111827', size: 13, bold: true, prio: 20 });
+  },
+
+  // A ground array: the ground inside the fence (following the survey), the fence, and the racks: legs behind each fixed table, or a
+  // tracker's torque tube and posts at hub height. Frames are left out on very large arrays (the modules are still drawn).
+  _drawGround(v, it) {
+    const r = it.roof, P = it.poly, z = it.zAt || (() => 0), on = this.sel && this.sel.roof === r.id, metal = '#8b949e';
+    v.face({ pts: P.map(q => [q[0], q[1], z(q[0], q[1]) + 0.01]), fill: '#c7d6a8', stroke: on ? '#1d4ed8' : '#3f6212', lw: on ? 2.5 : 1.2, layer: 0.6, pick: 'p:' + r.id + ':0', lit: true, noShadow: true });
+    const loop = P.concat([P[0]]);
+    v.line({ pts: loop.map(q => [q[0], q[1], z(q[0], q[1]) + 1.8]), stroke: '#4b5563', lw: 1.2, layer: 1.4 });           // the fence
+    v.line({ pts: loop.map(q => [q[0], q[1], z(q[0], q[1]) + 0.05]), stroke: '#4b5563', lw: 1, dash: [3, 3], layer: 1.4 });
+    const mods = it.mods; if (!mods.length || mods.length > 6000) return;
+    if (!it.track) {
+      for (const m of mods) {
+        if (m.tu == null) continue;
+        const top = mods.length > 3000 ? m.tu === (PlanSolarGround.dims(r, { len: 1, wid: 1, gap: 0 }).up - 1) : true;     // the back of the table only, on big arrays
+        if (!top) continue;
+        const hi0 = m[3], hi1 = m[2], G0 = (p) => [p[0], p[1], z(p[0], p[1])];
+        v.face({ pts: [hi0, hi1, G0(hi1), G0(hi0)], fill: metal, layer: 1.2, lit: true });
+      }
+    } else {
+      const by = new Map();
+      for (const m of it.flatMods || mods) { if (!m.piv) continue; const t = by.get(m.ti) || { a: null, b: null, z: m.piv.z, s: m.piv.s, n: 0 }; const c = [(m[0][0] + m[2][0]) / 2, (m[0][1] + m[2][1]) / 2]; if (!t.a) t.a = c; t.b = c; by.set(m.ti, t); }
+      const { u } = PlanSolarGround.axes(r);
+      for (const t of by.values()) {
+        const ax = (c) => { const d = c[0] * u[0] + c[1] * u[1] - t.s; return [c[0] - u[0] * d, c[1] - u[1] * d]; }, a = ax(t.a), b = ax(t.b);
+        v.line({ pts: [[a[0], a[1], t.z - 0.08], [b[0], b[1], t.z - 0.08]], stroke: '#6b7280', lw: 2.2, layer: 1.9 });
+        for (const q of [a, b, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]]) v.line({ pts: [[q[0], q[1], z(q[0], q[1])], [q[0], q[1], t.z - 0.08]], stroke: '#6b7280', lw: 2, layer: 1.2 });
+      }
+    }
   },
 
   // The Transform tool's gizmo on the selected roof or object: arrows (X red, Y green, Z blue), a turn ring or scale handles.

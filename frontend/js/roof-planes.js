@@ -11,6 +11,7 @@
  *          a longer one in a ridge. Exact for convex footprints; an L / T / U should be split into wings first.
  *   pyramid one triangle per edge to an apex `roof.apex` m above the eave (a convex footprint)
  *   flat   one level deck (racks are laid by Roof3D.layoutRacks)
+ *   ground a ground-mounted array (PlanSolarGround): one plane on the ground, eave 0, no walls
  *   wings  a cross-gable L / T / U (axis-aligned outline): one gable per wing, the cross wings stopping at the main
  *          wing's ridge, the planes cut where they cross (the valleys)
  * `roof.lean` = {side: 'front'|'back'|'end'|'end2', kind: 'under'|'catslide', depth, pitch, high} adds a lean-to on a
@@ -19,11 +20,11 @@
  * `eave` is `roof.eave` (default 3 m): the height of the lowest edge. Uses Roof3D's clip / axes / usable tests.
  */
 const RoofPlanes = {
-  SHAPES: ['gable', 'hip', 'mono', 'pyramid', 'wings', 'flat'],
-  LABELS: { gable: 'Gable', hip: 'Hip', mono: 'Mono-pitch', pyramid: 'Pyramid', wings: 'Cross-gable (L / T / U)', flat: 'Flat' },
+  SHAPES: ['gable', 'hip', 'mono', 'pyramid', 'wings', 'flat', 'ground'],
+  LABELS: { gable: 'Gable', hip: 'Hip', mono: 'Mono-pitch', pyramid: 'Pyramid', wings: 'Cross-gable (L / T / U)', flat: 'Flat', ground: 'Ground array' },
   DEFAULT_EAVE: 3,
 
-  eave(roof) { const e = +roof.eave; return e > 0 ? e : this.DEFAULT_EAVE; },
+  eave(roof) { if (roof.shape === 'ground') return 0; const e = +roof.eave; return e > 0 ? e : this.DEFAULT_EAVE; },
   _norm(a) { return ((a % 360) + 360) % 360; },
   compass(az) { return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(this._norm(az) / 45) % 8]; },
   _area(p) { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i][0] * q[1] - q[0] * p[i][1]; } return a / 2; },
@@ -79,7 +80,7 @@ const RoofPlanes = {
   _bearing(d) { return this._norm(Math.atan2(d[0], d[1]) * 180 / Math.PI); },
   // The lean-to on a rectangular footprint: {foot, strip, d, c0, depth} or null (no lean-to, or the footprint is not a rectangle).
   lean(poly, roof, paz) {
-    const L = roof.lean; if (!L || !(+L.depth > 0) || roof.shape === 'flat' || roof.shape === 'wings') return null;
+    const L = roof.lean; if (!L || !(+L.depth > 0) || roof.shape === 'flat' || roof.shape === 'wings' || roof.shape === 'ground') return null;
     const fr = this._frame(poly, paz); if (!this._isRect(poly, fr)) return null;
     const dep = +L.depth, side = L.side || 'front';
     let d, c0, strip, foot;
@@ -201,6 +202,7 @@ const RoofPlanes = {
       const smax = Math.max(...poly.map(p => sOf(p[0], p[1])));
       return [this._mk(nm(paz), paz, north, pitch, poly, (x, y) => eave + t * (smax - sOf(x, y)))];
     }
+    if (roof.shape === 'ground') return [this._mk('Ground', paz, north, 0, poly, () => 0)].map(p => Object.assign(p, { name: 'Ground', flat: true, ground: true }));
     if (roof.shape === 'flat') {
       const z = eave + (Roof3D.PARAPET_M || 0.4);
       return [this._mk('Flat deck', paz, north, 0, poly, () => z)].map(p => Object.assign(p, { name: 'Flat deck', flat: true }));

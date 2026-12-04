@@ -53,6 +53,8 @@ const SolarImport = {
       len: Math.max(width || NaN, height || NaN), wid: Math.min(width || NaN, height || NaN), noct: 44,
       sysv: isFinite(n('VMaxIEC')) && n('VMaxIEC') > 0 ? n('VMaxIEC') : (isFinite(n('VMaxUL')) ? n('VMaxUL') : 1000), derived };
     if (iam.length >= 3) e.iam = iam;
+    const bf = n('BifacialityFactor');                                                    // a bifacial module: its rear-to-front ratio (ground arrays use it)
+    if (isFinite(bf) && bf > 0 && bf <= 1) e.bif = bf;
     return e;
   },
 
@@ -89,7 +91,7 @@ const SolarImport = {
     name: ['name', 'model', 'description'], w: ['w', 'pmax', 'pmax_w', 'power_w', 'pnom'], voc: ['voc', 'voc_v'], vmp: ['vmp', 'vmp_v'],
     isc: ['isc', 'isc_a'], imp: ['imp', 'imp_a'], beta_voc: ['beta_voc', 'voc_coeff', 'k_voc', 'k_voc_pct'],
     gamma_vmp: ['gamma_vmp', 'vmp_coeff', 'k_vmp', 'k_vmp_pct'], k_pmax: ['k_pmax', 'pmax_coeff', 'power_coeff', 'k_pmax_pct'],
-    len: ['len', 'length', 'length_m'], wid: ['wid', 'width', 'width_m'], noct: ['noct', 'noct_c'], sysv: ['sysv', 'max_system_v', 'system_v'],
+    len: ['len', 'length', 'length_m'], wid: ['wid', 'width', 'width_m'], noct: ['noct', 'noct_c'], sysv: ['sysv', 'max_system_v', 'system_v'], bif: ['bif', 'bifaciality', 'bifaciality_factor'],
     ac_kw: ['ac_kw', 'pac_kw', 'rated_kw', 'power_kw'], phases: ['phases'], dc_max_v: ['dc_max_v', 'max_dc_v', 'vdc_max'],
     mppt_min_v: ['mppt_min_v', 'mppt_min'], mppt_max_v: ['mppt_max_v', 'mppt_max'], mppt_count: ['mppt_count', 'mppts', 'mppt_inputs'],
     mppt_max_a: ['mppt_max_a', 'max_a_per_mppt', 'imax_mppt'], eff_pct: ['eff_pct', 'efficiency', 'efficiency_pct'],

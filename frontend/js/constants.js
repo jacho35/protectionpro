@@ -15,7 +15,7 @@
 // App version = 1.<PR number>b — set to the number of the PR that ships the change
 // (CLAUDE.md › Development Workflow). It also stamps saved study results, so
 // every bump marks results from older builds as stale.
-const APP_VERSION = '2.785';
+const APP_VERSION = '2.786';
 
 // Way poles (DB schedule, GA, drawings): '1P' live + neutral; '2P' live + neutral, or two
 // phases (L–L) when `phase` is a pair RW / WB / BR; '3P' R W B; '4P' R W B + neutral.
@@ -1327,7 +1327,7 @@ const PV_PANELS = [
   { id: 'pv_330_poly',  name: '330 W Poly 72-cell',     w: 330, voc: 45.9, vmp: 37.8,  isc: 9.15, imp: 8.73,  beta_voc: -0.29, gamma_vmp: -0.37, k_pmax: -0.40, len: 1.96, wid: 0.99, noct: 45, sysv: 1000 },
   { id: 'pv_450_mono',  name: '450 W Mono PERC',        w: 450, voc: 41.5, vmp: 34.5,  isc: 13.9, imp: 13.05, beta_voc: -0.27, gamma_vmp: -0.35, k_pmax: -0.35, len: 1.91, wid: 1.13, noct: 44, sysv: 1500 },
   { id: 'pv_550_mono',  name: '550 W Mono PERC',        w: 550, voc: 49.9, vmp: 41.95, isc: 14.0, imp: 13.12, beta_voc: -0.26, gamma_vmp: -0.34, k_pmax: -0.35, len: 2.28, wid: 1.13, noct: 44, sysv: 1500 },
-  { id: 'pv_600_ntype', name: '600 W N-type Bifacial',  w: 600, voc: 45.6, vmp: 38.0,  isc: 16.7, imp: 15.8,  beta_voc: -0.25, gamma_vmp: -0.30, k_pmax: -0.30, len: 2.38, wid: 1.30, noct: 43, sysv: 1500 },
+  { id: 'pv_600_ntype', name: '600 W N-type Bifacial',  w: 600, voc: 45.6, vmp: 38.0,  isc: 16.7, imp: 15.8,  beta_voc: -0.25, gamma_vmp: -0.30, k_pmax: -0.30, len: 2.38, wid: 1.30, noct: 43, sysv: 1500, bif: 0.70 },
 ];
 
 // PV inverter library for the Solar design tool (frontend/js/solar.js). DC window, per-MPPT current

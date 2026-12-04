@@ -15,7 +15,7 @@
  * north arrow on the plan; `draw` puts a slope arrow (down the facing plane, labelled with its true azimuth) on each roof.
  */
 const PlanSolar = {
-  SHAPES: ['gable', 'hip', 'mono', 'pyramid', 'wings', 'flat'],
+  SHAPES: ['gable', 'hip', 'mono', 'pyramid', 'wings', 'flat', 'ground'],
   OBJECT_TYPES: {                                   // things standing on a roof: size in metres (h above the plane); they shade the modules
     vent: { label: 'Vent pipe', w: 0.11, d: 0.11, h: 0.9 },
     chimney: { label: 'Chimney', w: 0.6, d: 0.6, h: 1.2 },
@@ -80,6 +80,16 @@ const PlanSolar = {
     st.roofs.push(roof);
     return roof;
   },
+  // A ground-mounted array (PlanSolarGround): the outline is the fence line; its racks face the equator.
+  addGround(points, source) {
+    const r = this.addRoof(points, source || 'drawn');
+    r.name = PlanMarkup.nextCounter('_ground', 'Ground array ');
+    let lat = null;
+    try { if (typeof Solar !== 'undefined' && Solar._locs) lat = Solar._loc(Solar.cfg()).lat; } catch (e) { lat = null; }
+    PlanSolarGround.init(r, lat == null ? -30 : lat);
+    return r;
+  },
+  isGround(r) { return !!r && r.shape === 'ground'; },
 
   // ── The ridge, and the planes that carry panels: the slope belongs to the building, the panels are set apart from it ──
   // A roof's `azimuth` stays the true bearing its front plane faces (the engine's and every layout's input). The ridge runs square to
@@ -167,6 +177,7 @@ const PlanSolar = {
       for (const q of r.points) { q.x += dx; q.y += dy; }
       for (const o of (r.objects || [])) { o.x += dx; o.y += dy; }
       for (const k of (r.keepouts || [])) for (const q of k.points) { q.x += dx; q.y += dy; }
+      for (const t of (r.stations || [])) { t.x += dx; t.y += dy; }
     }
     if (typeof PlanEngine !== 'undefined') PlanEngine.requestDraw({ fg: true });
   },
@@ -243,7 +254,7 @@ const PlanSolar = {
   // null until the plan is calibrated.
   // Does the roof's area come from its planes (hip, mono, pyramid, cross-gable, or a gable with a lean-to)?
   // A gable whose panels are not just on its front plane (the back plane too, or only the back) is laid out plane by plane as well.
-  usesPlanes(roof) { return ['hip', 'mono', 'pyramid', 'wings'].includes(roof.shape) || (roof.shape !== 'flat' && ((!!roof.lean && +roof.lean.depth > 0) || +roof.overhang > 0))
+  usesPlanes(roof) { return ['hip', 'mono', 'pyramid', 'wings'].includes(roof.shape) || (roof.shape !== 'flat' && roof.shape !== 'ground' && ((!!roof.lean && +roof.lean.depth > 0) || +roof.overhang > 0))
     || (roof.shape === 'gable' && (() => { const u = this.gableUse(roof); return !u[0] || u[1]; })()); },
   planesOf(roof) {
     const f = PlanEngine.factor();
@@ -426,9 +437,20 @@ const PlanSolar = {
     }
     const area = this.usableAreaM2(r);
     if (!area) return;
+    if (this.isGround(r)) { out.push(this._groundArray(r, area, pn)); return; }
     out.push(r.shape === 'gable'
       ? { name: r.name, area_m2: area, packing, tilt_deg: +r.pitch, azimuth_deg: +r.azimuth }
       : { name: r.name, area_m2: area, packing: gcr * this.gapShare(r, pn, true), tilt_deg: +r.tilt, azimuth_deg: +r.azimuth });
+  },
+
+  // A ground array for the engine: its own GCR (from the row pitch it is laid at), the rack tilt (a tracker: 0, the engine turns it) and
+  // the mount (tracker, bifacial; solar_hourly.mount_of). The packing is the GCR less the gaps between tables along a row.
+  _groundArray(r, area, pn) {
+    const G = PlanSolarGround, pitch = pn && typeof PlanSolarArray !== 'undefined' ? PlanSolarArray.groundPitch(r, pn) : null;
+    const mount = pn ? G.mountFor(r, pn, pitch && pitch.pitch, typeof Solar !== 'undefined' ? Solar.panel(Solar.cfg()) : null) : { type: G.tracker(r) ? 'tracker' : 'fixed', gcr: G.num(r, 'gcr') };
+    const d = pn ? G.dims(r, pn) : null, rowShare = d ? d.across * pn.wid / (d.tlen + Math.max(0, G.num(r, 'tableGap'))) : 1;   // module width over the row, the gaps out
+    return { name: r.name, area_m2: area, packing: Math.min(0.98, mount.gcr * rowShare), tilt_deg: G.tiltOf(r),
+      azimuth_deg: G.tracker(r) ? 0 : +r.azimuth || 0, mount };
   },
 
   // ── Corner editing (the one gesture set of CLAUDE.md: drag a node, Shift-click an edge adds one,
@@ -557,7 +579,8 @@ const PlanSolar = {
 
   // An arrow down the facing plane (a gable: one on each plane) with the plane's true azimuth beside it.
   _slopeArrows(ctx, r, u) {
-    const g = r.shape === 'flat' ? null : this.planesOf(r);
+    if (this.isGround(r) && PlanSolarGround.tracker(r)) return this._trackerAxis(ctx, r, u);
+    const g = r.shape === 'flat' || this.isGround(r) ? null : this.planesOf(r);
     if (g) return this._planeArrows(ctx, r, g, u);
     const b = this.planAz(r) * Math.PI / 180, d = { x: Math.sin(b), y: -Math.cos(b) };   // plan y runs down
     const pts = r.points, n = pts.length;
@@ -585,6 +608,34 @@ const PlanSolar = {
       ctx.fillText(Math.round(a.az) + '° ' + this.compass(a.az), a.at.x + nx * 14 * u, a.at.y + ny * 14 * u + 4 * u);
     }
     ctx.restore();
+  },
+
+  // A tracker array: its axis through the middle, with the rotation limit.
+  _trackerAxis(ctx, r, u) {
+    const n = r.points.length, c = r.points.reduce((a, p) => ({ x: a.x + p.x / n, y: a.y + p.y / n }), { x: 0, y: 0 });
+    const b = (PlanSolarGround.num(r, 'trackAxis') + this.northAngle()) * Math.PI / 180, d = { x: Math.sin(b), y: -Math.cos(b) }, L = 40 * u;
+    ctx.save(); ctx.strokeStyle = '#1d4ed8'; ctx.fillStyle = '#1d4ed8'; ctx.lineWidth = 2 * u; ctx.setLineDash([8 * u, 4 * u]);
+    ctx.beginPath(); ctx.moveTo(c.x - d.x * L, c.y - d.y * L); ctx.lineTo(c.x + d.x * L, c.y + d.y * L); ctx.stroke(); ctx.setLineDash([]);
+    ctx.font = `600 ${11 * u}px sans-serif`; ctx.textAlign = 'center';
+    ctx.fillText('Tracker axis ±' + PlanSolarGround.num(r, 'trackLimit') + '°', c.x - d.y * 16 * u, c.y + d.x * 16 * u + 4 * u);
+    ctx.restore();
+  },
+  // The inverter / MV stations of a ground array: a box with its kind.
+  _drawStations(ctx, r, u) {
+    for (const t of (r.stations || [])) {
+      const s = 9 * u, mv = t.kind === 'mv';
+      ctx.save(); ctx.fillStyle = mv ? '#7c2d12' : '#1f4e79'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * u;
+      ctx.fillRect(t.x - s, t.y - s, 2 * s, 2 * s); ctx.strokeRect(t.x - s, t.y - s, 2 * s, 2 * s);
+      ctx.fillStyle = '#fff'; ctx.font = `700 ${9 * u}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(mv ? 'MV' : 'INV', t.x, t.y + 0.5 * u);
+      ctx.fillStyle = '#111827'; ctx.textBaseline = 'alphabetic'; ctx.font = `${10 * u}px sans-serif`; ctx.fillText(t.name || (mv ? 'MV station' : 'Inverter station'), t.x, t.y + s + 11 * u);
+      ctx.restore();
+    }
+  },
+  // The ground array's label: the mount and its size.
+  _groundLabel(r, a) {
+    const G = PlanSolarGround, m = G.tracker(r) ? 'tracker ±' + G.num(r, 'trackLimit') + '°' : 'fixed ' + G.num(r, 'tilt') + '°';
+    return `${r.name} · ${m}${a != null ? ' · ' + (a >= 10000 ? (a / 10000).toFixed(2) + ' ha' : a.toFixed(0) + ' m²') : ''}`;
   },
 
   // Planes from RoofPlanes: each plane's outline (ridges, hips and valleys show as the lines between them), an arrow down it
@@ -656,7 +707,7 @@ const PlanSolar = {
 
   // ── The ridge handle: a picked gable, mono or flat roof has a round handle off the end of its ridge; drag it to turn the ridge (it
   // snaps to the roof's own edges, else to 15° steps). Hip, pyramid and cross-gable roofs take their ridges from the outline. ──
-  _turnable(r) { return r && ['gable', 'mono', 'flat'].includes(r.shape) && r.points && r.points.length >= 3; },
+  _turnable(r) { return r && (['gable', 'mono', 'flat'].includes(r.shape) || (r.shape === 'ground' && !PlanSolarGround.tracker(r))) && r.points && r.points.length >= 3; },
   _ridgeHandle(r, u) {
     const n = r.points.length, c = r.points.reduce((a, p) => ({ x: a.x + p.x / n, y: a.y + p.y / n }), { x: 0, y: 0 });
     const b = this.ridgeBearing(r) * Math.PI / 180, d = { x: Math.sin(b), y: -Math.cos(b) };
@@ -697,7 +748,7 @@ const PlanSolar = {
     ctx.beginPath(); ctx.arc(h.x, h.y, 8 * u, 0, 6.2832); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2 * u; ctx.stroke();
     ctx.beginPath(); ctx.arc(h.x, h.y, 4 * u, -2.6, 1.6); ctx.stroke();
     ctx.fillStyle = '#7a3a05'; ctx.font = `600 ${11 * u}px sans-serif`; ctx.textAlign = 'left';
-    ctx.fillText(r.shape === 'gable' ? 'Ridge' : r.shape === 'mono' ? 'High edge' : 'Rows', h.x + 12 * u, h.y + 4 * u);
+    ctx.fillText(r.shape === 'gable' ? 'Ridge' : r.shape === 'mono' ? 'High edge' : r.shape === 'ground' ? 'Rows (along)' : 'Rows', h.x + 12 * u, h.y + 4 * u);
     ctx.restore();
   },
 
@@ -753,6 +804,7 @@ const PlanSolar = {
   // Canvas overlay: each roof as an amber outline with its name, shape and usable area.
   draw(ctx, zoom) {
     const roofs = this.roofs();
+    if (typeof PlanSolarGround !== 'undefined') PlanSolarGround.drawTerrain(ctx, zoom);       // the site survey's spot heights
     if (!roofs.length) return;
     const u = 1 / zoom, labels = [];
     this._planeHits = [];
@@ -762,12 +814,13 @@ const PlanSolar = {
       ctx.beginPath();
       r.points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
       ctx.closePath();
-      ctx.fillStyle = r.use === false ? 'rgba(107,114,128,0.22)' : 'rgba(217,130,43,0.16)';
+      const gr = this.isGround(r);
+      ctx.fillStyle = r.use === false ? 'rgba(107,114,128,0.22)' : gr ? 'rgba(101,163,13,0.13)' : 'rgba(217,130,43,0.16)';
       ctx.fill();
       const picked = this.sel.has(r.id);
-      ctx.strokeStyle = picked ? '#2563eb' : r.use === false ? '#6b7280' : '#c2410c';
-      ctx.lineWidth = (picked ? 3 : 1.6) * u;
-      ctx.setLineDash([7 * u, 4 * u]);
+      ctx.strokeStyle = picked ? '#2563eb' : r.use === false ? '#6b7280' : gr ? '#3f6212' : '#c2410c';
+      ctx.lineWidth = (picked ? 3 : gr ? 2 : 1.6) * u;
+      ctx.setLineDash(gr ? [2 * u, 3 * u, 10 * u, 3 * u] : [7 * u, 4 * u]);                  // a ground array's outline is its fence
       ctx.stroke();
       ctx.setLineDash([]);
       const c = r.points.reduce((a, p) => ({ x: a.x + p.x / r.points.length, y: a.y + p.y / r.points.length }), { x: 0, y: 0 });
@@ -779,8 +832,10 @@ const PlanSolar = {
       if (typeof PlanTools !== 'undefined' && PlanTools.active && PlanTools.active.id === 'select') { this._handles(ctx, r, u); for (const k of (r.keepouts || [])) this._handles(ctx, k, u); }
       if (this.slopeShown()) this._slopeArrows(ctx, r, u);
       this._drawObjects(ctx, r, u);
+      if (gr) this._drawStations(ctx, r, u);
       ctx.fillStyle = '#7c2d12'; ctx.textAlign = 'center'; ctx.font = `${12 * u}px sans-serif`;
-      labels.push({ text: `${r.name} · ${r.shape === 'flat' ? 'flat, ' + r.tilt + '° racks' : r.shape + ' ' + r.pitch + '°'}${a != null ? ' · ' + a.toFixed(0) + ' m²' : ''}`, x: c.x, y: c.y, picked });
+      if (gr) labels.push({ text: this._groundLabel(r, a), x: c.x, y: c.y, picked });
+      else labels.push({ text: `${r.name} · ${r.shape === 'flat' ? 'flat, ' + r.tilt + '° racks' : r.shape + ' ' + r.pitch + '°'}${a != null ? ' · ' + a.toFixed(0) + ' m²' : ''}`, x: c.x, y: c.y, picked });
       ctx.restore();
     }
     // Roof names: picked roofs first, each moved down a line at a time until it clears the ones already written; one that never

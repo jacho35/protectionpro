@@ -35,7 +35,7 @@ const PlanSolarArray = {
     return { n, kwp: n * p.w / 1000, roofs };
   },
   // The laid-out array's gaps (cached with the layout): see Roof3D.boundaries.
-  _bd(roof, lay) { return lay._bd || (lay._bd = Roof3D.boundaries(lay.mods, PlanSolar.planAz(roof))); },
+  _bd(roof, lay) { return lay._bd || (lay._bd = Roof3D.boundaries(lay.mods, PlanSolar.isGround(roof) ? PlanSolarGround.az(roof) : PlanSolar.planAz(roof))); },
   // Can aisles go on this roof? (a placed array on a gable or flat roof). Else why not, as text.
   aisleBlock(roof) {
     if (!roof.array) return 'Place an array on the roof first (Array › Place array).';
@@ -76,6 +76,26 @@ const PlanSolarArray = {
     return null;
   },
 
+  // The sun's elevation (°) at the design hour on the winter solstice, from the engine's row-spacing answer (cached by latitude and
+  // hour); null until it has answered. A shade-free ground array needs it for its row pitch.
+  designSun() {
+    if (!Solar._locs) { this.rowPitch({ tilt: 0 }, { len: 1, wid: 1 }); return null; }
+    const c = Solar.cfg(), lat = Solar._loc(c).lat, key = 'sun|' + lat + '|' + (+c.hour);
+    if (this._rp[key] != null) return this._rp[key];
+    if (!this._asked[key]) {
+      this._asked[key] = true;
+      API.request('/analysis/solar-row-spacing', 'POST', { lat, tilt_deg: 20, module_length_m: 2, hour_angle_deg: +c.hour })
+        .then(r => { this._rp[key] = r.sun_elevation_deg; this._layouts.clear(); this._redraw(); if (this.sel) PlanMarkup.refreshProps(); if (typeof SolarBar !== 'undefined') SolarBar.render(); })
+        .catch(() => { delete this._asked[key]; });
+    }
+    return null;
+  },
+  // A ground array's row pitch: {pitch, gcr, mode} or {pending} / {error} (PlanSolarGround.pitch).
+  groundPitch(roof, p) {
+    const mp = PlanSolar.modFor(roof, p), G = PlanSolarGround, needSun = !G.tracker(roof) && G.v(roof, 'pitchMode') === 'shadefree';
+    return G.pitch(roof, mp, needSun ? this.designSun() : null);
+  },
+
   // The panels on a roof: { mods: [four [x, y] corners, metres], n, kwp, pending }. Whole panels inside the setback.
   // The panels each placed roof may take under the design's kWp target (Solar PV Design › Target array size): roofs fill in plan order until
   // the target is reached. "Fill the roof" has no limit. {roofId: panels}
@@ -94,14 +114,25 @@ const PlanSolarArray = {
   _lay(roof, limit) {
     const f = PlanEngine.factor(), c = Solar.cfg(), p = Solar.panel(c);
     if (!f || !roof.points || roof.points.length < 3) return { mods: [], n: 0, kwp: 0, pending: false };
-    const key = [roof.points.map(q => q.x + ',' + q.y).join(';'), roof.shape, roof.pitch, roof.tilt, roof.azimuth, PlanSolar.northAngle(), roof.eave, JSON.stringify(roof.planeUse || null), roof.modOrient, roof.setback, roof.panelGap, JSON.stringify(roof.aisles || null), limit, roof.modAlign, roof.maxModules, JSON.stringify(roof.keepouts || []), p.id, p.len, p.wid, f, c.hour, c.location].join('|');
+    const gk = PlanSolar.isGround(roof) ? JSON.stringify([Object.keys(PlanSolarGround.DEFAULTS).map(k => roof[k]), roof.azimuth, PlanSolarGround.terrainPts().length, PlanSolarGround._tk, !PlanSolarGround.tracker(roof) && PlanSolarGround.v(roof, 'pitchMode') === 'shadefree' ? this.designSun() : null]) : '';
+    const key = [gk, roof.points.map(q => q.x + ',' + q.y).join(';'), roof.shape, roof.pitch, roof.tilt, roof.azimuth, PlanSolar.northAngle(), roof.eave, JSON.stringify(roof.planeUse || null), roof.modOrient, roof.setback, roof.panelGap, JSON.stringify(roof.aisles || null), limit, roof.modAlign, roof.maxModules, JSON.stringify(roof.keepouts || []), p.id, p.len, p.wid, f, c.hour, c.location].join('|');
     const hit = this._layouts.get(roof.id);
     if (hit && hit.key === key) return hit.lay;
     const poly = Roof3D.toMetres(roof.points, f), az = PlanSolar.planAz(roof), setback = Math.max(0, +roof.setback || 0);
     let mods = [], pending = false;
     const mp = PlanSolar.modFor(roof, p);                                      // the panel with this roof's gap
     const ex = PlanSolar.keepoutsM(roof), cap = Math.min(1e9, PlanSolar.maxModules(roof), limit == null ? 1e9 : limit);                 // the roof's own maximum panels
-    if (PlanSolar.usesPlanes(roof)) {                                       // a layout on every plane in use
+    let ground = null;
+    if (PlanSolar.isGround(roof)) {                                         // a ground array: whole tables in rows (PlanSolarGround.layout)
+      const pt = this.groundPitch(roof, p);
+      if (pt.pending) pending = true;
+      else if (pt.pitch) {
+        const sf = !PlanSolarGround.tracker(roof) && PlanSolarGround.v(roof, 'pitchMode') === 'shadefree';
+        ground = PlanSolarGround.layout(roof, poly, mp, pt.pitch, cap, ex, sf ? this.designSun() : null);
+        ground.pitch = pt.pitch; ground.gcr = pt.gcr;
+        mods = ground.mods;
+      } else ground = { error: pt.error, tables: [], excluded: 0, rows: 0 };
+    } else if (PlanSolar.usesPlanes(roof)) {                                       // a layout on every plane in use
       const g = PlanSolar.planesOf(roof), use = g.use;
       g.planes.forEach((pl, i) => { if (use[i] && mods.length < cap) mods.push(...RoofPlanes.layoutPlane(pl, g.poly, setback, mp, cap - mods.length, roof.modAlign, ex).map(m => { m.pl = pl.name; return m; })); });   // each panel keeps its plane, so the size run can take the count per plane
     } else if (roof.shape === 'gable') {
@@ -114,7 +145,8 @@ const PlanSolarArray = {
     }
     const byPlane = {};                                                      // placed panels per plane name (plane roofs only)
     for (const m of mods) if (m.pl != null) byPlane[m.pl] = (byPlane[m.pl] || 0) + 1;
-    const lay = { mods: mods.map(m => { const a = m.map(q => [q[0], q[1]]); a.ri = m.ri; a.ci = m.ci; a.pl = m.pl; return a; }), n: mods.length, fit: mods.length, kwp: mods.length * p.w / 1000, byPlane, pending };
+    const lay = { mods: mods.map(m => { const a = m.map(q => [q[0], q[1]]); a.ri = m.ri; a.ci = m.ci; a.pl = m.pl; if (m.ti != null) { a.ti = m.ti; a.tu = m.tu; a.ta = m.ta; } return a; }), n: mods.length, fit: mods.length, kwp: mods.length * p.w / 1000, byPlane, pending };
+    if (ground) { lay.ground = { tables: ground.tables || [], excluded: ground.excluded || 0, rows: ground.rows || 0, pitch: ground.pitch || null, gcr: ground.gcr || null, error: ground.error || '' }; }
     if (!pending) this._layouts.set(roof.id, { key, lay });
     return lay;
   },
@@ -199,7 +231,7 @@ const PlanSolarArray = {
       if (!lay.mods.length) continue;
       ctx.save();
       if (mode === 'block') {
-        const { u: au, w: aw } = Roof3D.axes(PlanSolar.planAz(r));
+        const { u: au, w: aw } = PlanSolar.isGround(r) ? PlanSolarGround.axes(r) : Roof3D.axes(PlanSolar.planAz(r));
         let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
         for (const m of lay.mods) for (const q of m) { const s = q[0] * au[0] + q[1] * au[1], v = q[0] * aw[0] + q[1] * aw[1]; a0 = Math.min(a0, s); a1 = Math.max(a1, s); b0 = Math.min(b0, v); b1 = Math.max(b1, v); }
         const at = (v, s) => [aw[0] * v + au[0] * s, aw[1] * v + au[1] * s];
@@ -279,7 +311,8 @@ const PlanSolarArray = {
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><div><small>Panels</small><br><b data-sa-n style="font-size:16px">${l.pending ? '…' : l.n}</b></div><div><small>Power</small><br><b data-sa-kwp style="font-size:16px">${l.pending ? '…' : l.kwp.toFixed(1) + ' kWp'}</b></div></div>
         <div style="color:var(--text-muted)">${esc(p.name || p.id)} (${p.w} W). ${c.mode === 'kwp' ? 'Design target ' + (+c.targetKwp || 0) + ' kWp, shared over the roofs in order. ' : 'Fill the roof. '}Change the panel, size, inverter and location in Open design.</div>
         <label style="display:flex;gap:8px;align-items:center"><span>Roof</span><select data-sa-shape>${RoofPlanes.SHAPES.map(k => `<option value="${k}"${r.shape === k ? ' selected' : ''}>${RoofPlanes.LABELS[k]}</option>`).join('')}</select></label>
-        ${r.shape !== 'flat' ? sl('pitch', 'Roof pitch', 0, 45, 1, '°') : sl('tilt', 'Rack tilt', 0, 40, 1, '°')}${sl('eave', 'Eave height', 2, 12, 0.1, ' m')}
+        ${r.shape === 'ground' ? (PlanSolarGround.tracker(r) ? '' : sl('tilt', 'Rack tilt', 0, 40, 1, '°')) : r.shape !== 'flat' ? sl('pitch', 'Roof pitch', 0, 45, 1, '°') : sl('tilt', 'Rack tilt', 0, 40, 1, '°')}${r.shape === 'ground' ? '' : sl('eave', 'Eave height', 2, 12, 0.1, ' m')}
+        ${r.shape === 'ground' ? '<div style="color:var(--text-muted)">The mount, tables, row pitch, terrain and stations are in the Ground card of the roof editor.</div>' : ''}
         ${sl('azimuth', 'Azimuth (0 = north)', 0, 359, 1, '°')}${sl('setback', 'Edge setback', 0, 2, 0.1, ' m')}${sl('panelGap', 'Gap between panels', 0, 100, 5, ' mm')}${sl('aisleWidth', 'Maintenance aisle width', 0.3, 3, 0.1, ' m')}
         ${this._aisleList(r)}
         <label style="display:flex;gap:8px;align-items:center"><span>Show as</span><select data-sa-style><option value="modules"${this.style() === 'modules' ? ' selected' : ''}>Individual panels</option><option value="block"${this.style() === 'block' ? ' selected' : ''}>One block with a count</option></select></label>
@@ -305,7 +338,10 @@ const PlanSolarArray = {
     };
     el.onchange = (e) => {
       if (e.target.matches('[data-sa-style]')) this.setStyle(e.target.value);
-      else if (e.target.matches('[data-sa-shape]') && r) { this.edit(r, { shape: e.target.value }); PlanMarkup.refreshProps(); }
+      else if (e.target.matches('[data-sa-shape]') && r) {
+        if (e.target.value === 'ground') { PlanSolarGround.init(r, Solar._locs ? Solar._loc(c).lat : -30); this.edit(r, {}); } else this.edit(r, { shape: e.target.value });
+        PlanMarkup.refreshProps();
+      }
     };
   },
 };

@@ -156,10 +156,12 @@ const SolarReport = {
     const tr = rows.map(a => {
       const rf = this.roofOf(a.name);
       const nm = rf ? `<button type="button" class="sr-link" data-sr-roof="${escHtml(rf.id)}" title="Show ${escHtml(rf.name)} on the plan">${escHtml(a.name)}</button>` : escHtml(a.name || 'Roof');
-      return `<tr><td>${nm}</td><td>${this._n(a.modules)}</td><td>${this._n(a.kwp, 2)}</td><td>${this._n(a.tilt_deg)}°</td><td>${this._n(a.azimuth_deg)}°${comp(a.azimuth_deg)}</td><td>${this._n(a.annual_kwh)}</td></tr>`;
+      const trk = a.mount === 'tracker';
+      return `<tr><td>${nm}</td><td>${this._n(a.modules)}</td><td>${this._n(a.kwp, 2)}</td><td>${trk ? 'tracker' : this._n(a.tilt_deg) + '°'}</td><td>${trk ? 'east–west' : this._n(a.azimuth_deg) + '°' + comp(a.azimuth_deg)}</td><td>${this._n(a.annual_kwh)}</td></tr>`;
     }).join('');
+    const mounts = rows.filter(a => a.mount).map(a => `${escHtml(a.name)}: ${a.mount === 'tracker' ? 'single-axis tracker' : 'fixed ground mount'}${a.bifacial_gain_pct != null ? ', bifacial gain ' + this._n(a.bifacial_gain_pct, 1) + ' %' : ''}${a.row_shading_loss_pct != null ? ', row-to-row shading ' + this._n(a.row_shading_loss_pct, 1) + ' %' : ''}.`);
     return `<section id="sr-roofs" class="sr-card"><h2>Roofs and planes</h2><div class="sr-scroll"><table class="sr-table"><thead><tr><th>Roof / plane</th><th>Panels</th><th>kWp</th><th>Tilt</th><th>Faces</th><th>kWh/yr</th></tr></thead><tbody>${tr}</tbody></table></div>
-      ${r.arrays ? '<div class="sr-note">A click on a roof shows it on the plan.</div>' : ''}</section>`;
+      ${mounts.length ? '<div class="sr-note">' + mounts.join(' ') + '</div>' : ''}${r.arrays ? '<div class="sr-note">A click on a roof shows it on the plan.</div>' : ''}</section>`;
   },
   _bars(vals, names, cls, unit) {
     const mx = Math.max(...vals, 1e-9);

@@ -1110,7 +1110,7 @@ class SolarSizeRequest(BaseModel):
     lat: Optional[float] = None          # pvgis: site coordinates (default: the named location's)
     lon: Optional[float] = None
     obstructions: Optional[List[dict]] = None   # [{height_m, distance_m, bearing_deg, width_m}] above the array
-    arrays: Optional[List[dict]] = None         # roofs drawn on the plan: [{name, area_m2, packing, tilt_deg, azimuth_deg, modules?}] (modules = already laid out, kept as is)
+    arrays: Optional[List[dict]] = None         # roofs drawn on the plan: [{name, area_m2, packing, tilt_deg, azimuth_deg, modules?, mount?}] (modules = already laid out, kept as is; mount = a ground array: {type fixed | tracker, gcr, axis_azimuth_deg, max_angle_deg, backtrack, albedo, bifaciality, clearance_m, width_m})
 
 
 class SolarRowSpacingRequest(BaseModel):
@@ -1119,6 +1119,9 @@ class SolarRowSpacingRequest(BaseModel):
     module_length_m: float
     hour_angle_deg: float = 0.0          # 0 = solar noon, 15 deg per hour
     roof_depth_m: Optional[float] = None
+    slope_pct: float = 0.0               # a ground array on a slope: grade in %, downhill toward slope_aspect_deg (true)
+    slope_aspect_deg: float = 0.0
+    azimuth_deg: float = 0.0             # the way the rows face (true), for the slope
 
 
 def _solar_call(fn, payload):
@@ -1150,7 +1153,8 @@ def solar_size(data: SolarSizeRequest):
 def solar_row_spacing(data: SolarRowSpacingRequest):
     """Row pitch and ground cover ratio for tilted racks on a flat roof."""
     return _solar_call(lambda d: solar_pv.row_spacing(d["lat"], d["tilt_deg"], d["module_length_m"],
-                                                      d["hour_angle_deg"], d["roof_depth_m"]), data.model_dump())
+                                                      d["hour_angle_deg"], d["roof_depth_m"], d["slope_pct"],
+                                                      d["slope_aspect_deg"], d["azimuth_deg"]), data.model_dump())
 
 
 class SolarProtectionRequest(BaseModel):

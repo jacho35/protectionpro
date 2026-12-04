@@ -113,11 +113,16 @@ def _blocked(blocks, az, elev):
     return False
 
 
-def daily_poa(lat, n, h_horizontal, tilt, azimuth_n, horizon=None):
+def daily_poa(lat, n, h_horizontal, tilt, azimuth_n, horizon=None, mount=None, extra=None):
     """Plane-of-array daily irradiation (kWh/m2) from daily horizontal H (kWh/m2).
 
     Returns (h_poa, h_diffuse_horizontal). azimuth_n: degrees from north.
+    `mount` (solar_hourly.mount_of): a tracker turns the plane each hour and loses the beam share its rows shade; a bifacial
+    module's effective rear irradiation (x bifaciality x (1 - rear shading)) is added to `extra['rear']`, the beam a
+    tracker's rows shade to `extra['row_shade']` and the beam before it to `extra['beam']` (all kWh/m2), when `extra` is given.
     """
+    if mount:
+        return _daily_poa_mount(lat, n, h_horizontal, tilt, azimuth_n, horizon, solar_hourly.mount_of(mount), extra)
     dec = declination(n)
     ws = sunset_hour_angle(lat, dec)
     h0 = extraterrestrial_daily(lat, n)
@@ -154,6 +159,56 @@ def daily_poa(lat, n, h_horizontal, tilt, azimuth_n, horizon=None):
             beam_t = 0.0
         total += (beam_t + dif * (1 + math.cos(beta)) / 2.0
                   + g * ALBEDO * (1 - math.cos(beta)) / 2.0)
+    return total, hd
+
+
+def _daily_poa_mount(lat, n, h_horizontal, tilt, azimuth_n, horizon, mt, extra):
+    """daily_poa for a ground mount: the same hourly split of the day, with the plane's normal taken hour by hour."""
+    dec = declination(n)
+    ws = sunset_hour_angle(lat, dec)
+    h0 = extraterrestrial_daily(lat, n)
+    kt = max(0.0, min(1.0, h_horizontal / h0)) if h0 > 0 else 0.0
+    hd = diffuse_fraction(kt) * h_horizontal
+    wsr = ws * RAD
+    denom = math.sin(wsr) - wsr * math.cos(wsr)
+    if denom <= 0:
+        return 0.0, hd
+    a = 0.409 + 0.5016 * math.sin(wsr - 60 * RAD)
+    b = 0.6609 - 0.4767 * math.sin(wsr - 60 * RAD)
+    alb = mt["albedo"]
+    total = 0.0
+    for hr in range(24):
+        w = (hr + 0.5 - 12.0) * 15.0
+        if abs(w) >= ws:
+            continue
+        wr = w * RAD
+        rt = (math.pi / 24.0) * (a + b * math.cos(wr)) * (math.cos(wr) - math.cos(wsr)) / denom
+        rd = (math.pi / 24.0) * (math.cos(wr) - math.cos(wsr)) / denom
+        g = max(0.0, rt * h_horizontal)
+        dif = min(g, max(0.0, rd * hd))
+        beam_h = g - dif
+        el = solar_elevation(lat, dec, w) * RAD
+        az = solar_azimuth_n(lat, dec, w) * RAD
+        if el <= 0.05:
+            continue
+        shade = 0.0
+        tl, gam = tilt, azimuth_n
+        if mt["type"] == "tracker":
+            _, t_, g_, s_ = solar_hourly.tracker_angles(el, az, mt["axis_azimuth_deg"], mt["max_angle_deg"], mt["backtrack"], mt["gcr"])
+            tl, gam, shade = float(t_), float(g_), float(s_)
+        beta = tl * RAD
+        cos_t = math.sin(el) * math.cos(beta) + math.cos(el) * math.sin(beta) * math.cos(az - gam * RAD)
+        beam_t = beam_h * max(0.0, cos_t) / math.sin(el)
+        if horizon and _blocked(horizon, az / RAD, el / RAD):
+            beam_t = 0.0
+        if extra is not None:
+            extra["beam"] = extra.get("beam", 0.0) + beam_t
+            extra["row_shade"] = extra.get("row_shade", 0.0) + beam_t * shade
+        beam_t *= 1.0 - shade
+        total += beam_t + dif * (1 + math.cos(beta)) / 2.0 + g * alb * (1 - math.cos(beta)) / 2.0
+        if mt["bifaciality"] > 0 and extra is not None:
+            r = solar_hourly.rear_irradiance(g, dif, beam_h, el, az, tl, gam, mt["gcr"], mt["clearance_m"], mt["width_m"], alb)
+            extra["rear"] = extra.get("rear", 0.0) + float(r) * mt["bifaciality"] * (1.0 - solar_hourly.REAR_SHADING)
     return total, hd
 
 
@@ -248,17 +303,21 @@ def modules_from_load(annual_kwh, share, specific_yield, module):
 
 
 # ---------------------------------------------------------------- yield
-def energy_yield(city_name, kwp, tilt, azimuth_n, module, losses=None, inverter_eff_pct=None, horizon=None, ac_kw=None, eff_curve=None):
+def energy_yield(city_name, kwp, tilt, azimuth_n, module, losses=None, inverter_eff_pct=None, horizon=None, ac_kw=None, eff_curve=None,
+                 mount=None):
     """Monthly and annual AC energy for kwp of modules at one orientation.
 
     A site carrying an hourly year (`tmy`, from resolve_site) uses the hourly model, with AC clipping at `ac_kw`;
-    otherwise the monthly representative-day model."""
+    otherwise the monthly representative-day model. `mount` = a ground mount (solar_hourly.mount_of): tracker, bifacial, albedo."""
     city = get_city(city_name)
     if kwp < 0 or not 0 <= tilt <= 90:
         raise ValueError("kWp must be >= 0 and tilt between 0 and 90 degrees")
+    if mount and module.get("bifaciality") and not mount.get("bifaciality") and mount.get("bifacial", True) is not False:
+        mount = dict(mount, bifaciality=module["bifaciality"])           # an imported bifacial module (.PAN) brings its own factor
     if city.get("tmy"):
         return solar_hourly.hourly_yield(city["tmy"], kwp, tilt, azimuth_n, module, losses, inverter_eff_pct, horizon, ac_kw,
-                                         city.get("transposition", "perez"), city.get("lid_pct"), city.get("degradation_pct"), eff_curve=eff_curve)
+                                         city.get("transposition", "perez"), city.get("lid_pct"), city.get("degradation_pct"), eff_curve=eff_curve,
+                                         mount=mount)
     loss = dict(DEFAULT_LOSSES)
     loss.update(losses or {})
     if inverter_eff_pct:
@@ -269,22 +328,38 @@ def energy_yield(city_name, kwp, tilt, azimuth_n, module, losses=None, inverter_
     gamma = module.get("k_pmax_pct", -0.35) / 100.0
     noct = module.get("noct_c", 44)
     months = []
+    ex_y = {"rear": 0.0, "row_shade": 0.0, "beam": 0.0}
+    front_y = 0.0
     for i in range(12):
         h = city["ghi_kwh_m2_day"][i]
-        poa, _ = daily_poa(city["lat"], REP_DAY[i], h, tilt, azimuth_n, horizon)
+        ex = {} if mount else None
+        poa, _ = daily_poa(city["lat"], REP_DAY[i], h, tilt, azimuth_n, horizon, mount, ex)
+        rear = ex.get("rear", 0.0) if ex else 0.0
+        if ex:
+            for k in ex_y:
+                ex_y[k] += ex.get(k, 0.0) * DAYS[i]
+            front_y += poa * DAYS[i]
         tcell = city["tday_c"][i] + (noct - 20.0) / 800.0 * 700.0
         temp_f = 1 + gamma * (tcell - 25.0)
         pr = temp_f * fixed
         months.append({"month": i + 1, "ghi_kwh_m2": round(h * DAYS[i], 1),
-                       "poa_kwh_m2": round(poa * DAYS[i], 1), "pr": round(pr, 4),
-                       "kwh": round(kwp * poa * DAYS[i] * pr, 1)})
+                       "poa_kwh_m2": round(poa * DAYS[i], 1), "pr": round(pr * (poa + rear) / poa, 4) if poa > 0 else round(pr, 4),
+                       "kwh": round(kwp * (poa + rear) * DAYS[i] * pr, 1)})
     annual = sum(m["kwh"] for m in months)
     ghi_year = sum(m["ghi_kwh_m2"] for m in months)
     poa_year = sum(m["poa_kwh_m2"] for m in months)
-    return {"months": months, "annual_kwh": round(annual, 0),
-            "specific_yield_kwh_kwp": round(annual / kwp, 0) if kwp > 0 else 0.0,
-            "ghi_kwh_m2_year": round(ghi_year, 0), "poa_kwh_m2_year": round(poa_year, 0),
-            "performance_ratio": round(annual / (kwp * poa_year), 3) if kwp > 0 and poa_year > 0 else 0.0}
+    out = {"months": months, "annual_kwh": round(annual, 0),
+           "specific_yield_kwh_kwp": round(annual / kwp, 0) if kwp > 0 else 0.0,
+           "ghi_kwh_m2_year": round(ghi_year, 0), "poa_kwh_m2_year": round(poa_year, 0),
+           "performance_ratio": round(annual / (kwp * poa_year), 3) if kwp > 0 and poa_year > 0 else 0.0}
+    if mount:
+        mt = solar_hourly.mount_of(mount)
+        out["mount"] = mt["type"]
+        if mt["bifaciality"] > 0:
+            out["bifacial_gain_pct"] = round(100.0 * ex_y["rear"] / front_y, 2) if front_y > 0 else 0.0
+        if mt["type"] == "tracker":
+            out["row_shading_loss_pct"] = round(100.0 * ex_y["row_shade"] / ex_y["beam"], 2) if ex_y["beam"] > 0 else 0.0
+    return out
 
 
 def _allocate(total, weights):
@@ -338,7 +413,7 @@ def run_solar_arrays(req, module, city, inverter):
     for a in arrays:
         caps.append(modules_from_area(float(a["area_m2"]), float(a.get("packing", 0.8)), module))
         specs.append(energy_yield(city, 1.0, float(a["tilt_deg"]), float(a.get("azimuth_deg", 0)), module,
-                                  req.get("losses"), horizon=horizon_of(a))["annual_kwh"])
+                                  req.get("losses"), horizon=horizon_of(a), mount=a.get("mount"))["annual_kwh"])
     # a roof's own "maximum panels": the arrays sharing a `group` (one roof's planes) hold at most `max_modules` together
     groups = {}
     for i, a in enumerate(arrays):
@@ -388,7 +463,8 @@ def run_solar_arrays(req, module, city, inverter):
         kwp = round(n * module["pmax_w"] / 1000.0, 3)
         y = energy_yield(city, kwp, float(a["tilt_deg"]), float(a.get("azimuth_deg", 0)), module, req.get("losses"),
                          inverter["efficiency_pct"] if inverter else None, horizon_of(a),
-                         ac_total * kwp / all_kwp if ac_total and all_kwp else None, inverter.get("eff_curve") if inverter else None)
+                         ac_total * kwp / all_kwp if ac_total and all_kwp else None, inverter.get("eff_curve") if inverter else None,
+                         mount=a.get("mount"))
         clip += y.get("clipping_kwh", 0.0)
         if "lifetime" in y:
             life = [{"year": r["year"], "kwh": (life[i]["kwh"] if life else 0) + r["kwh"]} for i, r in enumerate(y["lifetime"])]
@@ -397,7 +473,8 @@ def run_solar_arrays(req, module, city, inverter):
         annual += y["annual_kwh"]
         kwp_total += kwp
         parts.append({"name": a.get("name"), "modules": n, "modules_roof": cap, "laid_out": idx in fixed, "kwp": kwp, "tilt_deg": a["tilt_deg"],
-                      "azimuth_deg": a.get("azimuth_deg", 0), "annual_kwh": y["annual_kwh"]})
+                      "azimuth_deg": a.get("azimuth_deg", 0), "annual_kwh": y["annual_kwh"],
+                      **{k: y[k] for k in ("mount", "bifacial_gain_pct", "row_shading_loss_pct") if k in y}})
     out = {"location": req.get("location", "Pretoria"), "mode": mode, "limited_by": limited,
            "modules_roof": roof_total, "modules_load": load_mods, "modules_target": target_mods, "target_kwp": float(req["target_kwp"]) if target_mods else None, "modules": total, "kwp": round(kwp_total, 3),
            "annual_kwh": round(annual, 0),
@@ -488,16 +565,28 @@ def run_solar_size(req):
 
 
 # ---------------------------------------------------------------- row spacing
-def row_spacing(lat, tilt, module_length_m, hour_angle_deg=0.0, roof_depth_m=None):
-    """Row pitch for tilted racks so no row shades the next at the design hour (winter solstice)."""
+def row_spacing(lat, tilt, module_length_m, hour_angle_deg=0.0, roof_depth_m=None, slope_pct=0.0, slope_aspect_deg=0.0, azimuth_deg=0.0):
+    """Row pitch for tilted racks so no row shades the next at the design hour (winter solstice).
+
+    On level ground pitch = L cos(beta) + L sin(beta) / tan(alpha). On a site sloping `slope_pct` % downhill toward the true bearing
+    `slope_aspect_deg`, with the rows facing `azimuth_deg`, the ground rises k = -slope/100 x cos(aspect - azimuth) per metre toward
+    the face of the rows, and the shadow of one row's top edge meets the ground the next row stands on at
+    pitch = L cos(beta) + L sin(beta) / (tan(alpha) - k): a slope that falls toward the sun shortens the pitch, one that rises lengthens it.
+    The pitch is measured on plan (horizontal)."""
     dec = -23.45 if lat >= 0 else 23.45
     alpha = solar_elevation(lat, dec, hour_angle_deg)
     if alpha <= 0.5:
         raise ValueError("The sun is not up at the chosen design hour")
     b = tilt * RAD
-    pitch = module_length_m * math.cos(b) + module_length_m * math.sin(b) / math.tan(alpha * RAD)
+    k = -float(slope_pct or 0.0) / 100.0 * math.cos((float(slope_aspect_deg or 0.0) - float(azimuth_deg or 0.0)) * RAD)
+    den = math.tan(alpha * RAD) - k
+    if den <= 0.02:
+        raise ValueError("The ground rises faster than the sun's rays at the design hour: no row pitch clears the shadow")
+    pitch = module_length_m * math.cos(b) + module_length_m * math.sin(b) / den
     out = {"sun_elevation_deg": round(alpha, 2), "pitch_m": round(pitch, 3),
            "ground_cover_ratio": round(module_length_m / pitch, 3)}
+    if slope_pct:
+        out["slope_rise_per_m"] = round(k, 4)
     if roof_depth_m is not None:
         span = module_length_m * math.cos(b)
         out["rows"] = int(math.floor((roof_depth_m - span) / pitch + 1e-9)) + 1 if roof_depth_m >= span else 0
@@ -644,8 +733,10 @@ def run_solar_shading(req):
             ac = ac_total * kwp / (all_mods * pmax) if ac_total else None
             frac = [sum(col) / len(chunk) for col in zip(*chunk)]
             bf = 1.0 - solar_hourly.shaded_fraction_by_hour(idx, samples, frac)
-            clear = solar_hourly.hourly_yield(tmy, kwp, tilt, az, module, req.get("losses"), eff, None, ac, *opts, eff_curve=curve)
-            shaded = solar_hourly.hourly_yield(tmy, kwp, tilt, az, module, req.get("losses"), eff, None, ac, *opts, beam_factor=bf, eff_curve=curve)
+            mt = a.get("mount")
+            clear = solar_hourly.hourly_yield(tmy, kwp, tilt, az, module, req.get("losses"), eff, None, ac, *opts, eff_curve=curve, mount=mt)
+            shaded = solar_hourly.hourly_yield(tmy, kwp, tilt, az, module, req.get("losses"), eff, None, ac, *opts, beam_factor=bf, eff_curve=curve,
+                                               mount=mt)
             for i in range(12):
                 un_m[i] += clear["months"][i]["kwh"]
                 sh_m[i] += shaded["months"][i]["kwh"]

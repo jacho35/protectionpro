@@ -200,6 +200,20 @@ const RoofEditor = {
       else this.open().then(() => this.setTool(id));                            // 3D-only tools open the editor first
       return;
     }
+    const gmt = t.closest('[data-re-gmount]'); if (gmt && roof) { this._edit(roof, { mount: gmt.dataset.reGmount }); return; }
+    const gtl = t.closest('[data-re-gtool]'); if (gtl) { if (typeof SolarBar !== 'undefined') SolarBar.pick(gtl.dataset.reGtool); return; }
+    const dst = t.closest('[data-re-delst]'); if (dst && roof) { roof.stations = (roof.stations || []).filter(x => x.id !== dst.dataset.reDelst); PlanSolarGround._after(roof); return; }
+    const gsv = t.closest('[data-re-gsurvey]'); if (gsv) {
+      if (gsv.dataset.reGsurvey === 'clear') { PlanSolarGround.setTerrain(null); PlanSolarGround._after(null); return; }
+      const ta = this._host() && this._host().querySelector('[data-re-survey]'), st = PlanSolar._store();
+      const res = PlanSolarGround.parseSurvey(ta ? ta.value : '', typeof PlanDxfImport !== 'undefined' && PlanDxfImport.list()[0] ? (x, y) => PlanDxfImport.worldOf(PlanDxfImport.list()[0], x, y) : null);
+      if (!res.points.length) { if (typeof UI !== 'undefined') UI.toast('No points read. One x, y, z per line.', 'warn', 3500); return; }
+      PlanSolarGround.setTerrain(((st && st.terrain && st.terrain.points) || []).concat(res.points));
+      if (typeof PlanSolarArray !== 'undefined') PlanSolarArray._layouts.clear();
+      PlanSolarGround._after(null);
+      if (typeof UI !== 'undefined') UI.toast(res.points.length + ' points added' + (res.bad ? ', ' + res.bad + ' lines skipped' : '') + '.', 'success', 3000);
+      return;
+    }
     const dk = t.closest('[data-re-delko]'); if (dk && roof) { PlanSolar.removeKeepout(roof, dk.dataset.reDelko); this._refresh(); return; }
     const dr = t.closest('[data-re-delroof]'); if (dr) { PlanSolar.removeRoof(dr.dataset.reDelroof); Roof3D.sel = null; this._refresh(); return; }
   },
@@ -227,6 +241,12 @@ const RoofEditor = {
     if (k === 'arrayStyle') { PlanSolarArray.setStyle(el.value); return; }
     if (k === 'panelGap') { if (Number.isFinite(n)) this._edit(roof, { panelGap: Math.max(0, Math.min(200, n)) }); return; }
     if (k === 'setback') { if (Number.isFinite(n)) this._edit(roof, { setback: Math.max(0, n) }); return; }
+    if (k === 'pitchMode') { this._edit(roof, { pitchMode: el.value }); return; }
+    if (k === 'backtrack') { this._edit(roof, { backtrack: !!el.checked }); return; }
+    if (k === 'bifacial') { this._edit(roof, { bifacial: el.value.trim() === '' || !Number.isFinite(n) ? null : Math.max(0, Math.min(1, n)) }); return; }
+    if (['gcr', 'albedo'].includes(k)) { if (Number.isFinite(n)) this._edit(roof, { [k]: k === 'gcr' ? Math.max(0.1, Math.min(0.9, n)) : Math.max(0, Math.min(1, n)) }); return; }
+    if (['tableUp', 'tableAcross'].includes(k)) { if (Number.isFinite(n)) this._edit(roof, { [k]: Math.max(1, Math.round(n)) }); return; }
+    if (!Number.isFinite(n)) return;
     this._edit(roof, { [k]: n });
   },
   // All roofs: one place to set the module settings for every roof at once (a field shows blank, "mixed", when the roofs differ).
@@ -328,9 +348,60 @@ const RoofEditor = {
     return `<div class="rc-card" aria-label="Roof">${h}</div>`;
   },
 
+  // ── The Ground card (a ground-mounted array): mount, tables, row pitch, the site, bifacial; then the cards for the survey, the
+  // strings and cables to the stations, and the quantities. Fields write `roof[k]` (PlanSolarGround.DEFAULTS). ──
+  _groundCard(roof) {
+    const esc = this._esc, G = PlanSolarGround, trk = G.tracker(roof), mode = G.v(roof, 'pitchMode');
+    const sb = (on, attr, label) => `<button type="button" class="re-btn${on ? ' active' : ''}" ${attr} aria-pressed="${on}">${label}</button>`;
+    const num = (k, label, step, extra = '') => `<label class="re-row"><span>${label}</span><input type="number" step="${step}" value="${esc(Math.round(G.num(roof, k) * 1000) / 1000)}" data-re-f="${k}" ${extra}></label>`;
+    const sec = (n, title, body) => `<div class="rc-sec"><div class="re-lab">${n} · ${title}</div>${body}</div>`;
+    const sum = G.summary(roof), pv = typeof Solar !== 'undefined' ? Solar.panel(Solar.cfg()) : null, fit = G.terrainFit(roof);
+    let h = '';
+    h += sec(1, 'Mount', `<div class="re-seg rc-seg" role="group" aria-label="Mount">${sb(!trk, 'data-re-gmount="fixed"', 'Fixed tilt')}${sb(trk, 'data-re-gmount="tracker"', 'Single-axis tracker')}</div>`
+      + (trk ? num('trackAxis', 'Axis bearing (° true, 0 = N–S)', 1) + num('trackLimit', 'Rotation limit (±°)', 1, 'min="5" max="90"')
+          + `<label class="re-row"><span>Backtracking</span><input type="checkbox" data-re-f="backtrack"${G.v(roof, 'backtrack') !== false ? ' checked' : ''}></label>`
+          + '<div class="re-note">The rows turn east to west through the day. With backtracking they turn back early and late so no row shades the next.</div>'
+        : num('tilt', 'Rack tilt (°)', 1, 'min="0" max="60"') + num('azimuth', 'Racks face (° true)', 1))
+      + num('clearance', trk ? 'Lowest edge at the limit (m)' : 'Lowest edge above the ground (m)', 0.05));
+    h += sec(2, 'Tables', num('tableUp', trk ? 'Modules across the axis' : 'Modules up the table', 1, 'min="1" max="6"') + num('tableAcross', 'Modules along the table', 1, 'min="1"')
+      + num('tableGap', 'Gap between tables (m)', 0.1) + num('setback', 'Clear strip inside the fence (m)', 0.5)
+      + `<div class="re-seg rc-seg" role="group" aria-label="Panel orientation">${sb(PlanSolar.orient(roof) === 'portrait', 'data-re-orient="portrait"', 'Portrait')}${sb(PlanSolar.orient(roof) === 'landscape', 'data-re-orient="landscape"', 'Landscape')}</div>`);
+    h += sec(3, 'Row pitch', `<label class="re-row"><span>Set by</span><select data-re-f="pitchMode">${[['gcr', 'Ground cover ratio'], ...(trk ? [] : [['shadefree', 'No shade at the design hour']]), ['fixed', 'A fixed pitch']].map(o => `<option value="${o[0]}"${mode === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></label>`
+      + (mode === 'gcr' || (trk && mode === 'shadefree') ? num('gcr', 'Ground cover ratio', 0.01, 'min="0.1" max="0.9"') : mode === 'fixed' ? num('pitchM', 'Row pitch (m)', 0.1) : '')
+      + (sum ? `<div class="re-note">${sum.error ? esc(sum.error) : `Rows every <b>${sum.pitch.toFixed(2)} m</b>, ground cover ratio ${sum.gcr.toFixed(2)}, ${sum.rows} rows.`}</div>` : '')
+      + (mode === 'shadefree' && !trk ? '<div class="re-note">The design hour on the winter solstice is set on Solar PV Design. On a surveyed site each row gets its own pitch from the ground behind it.</div>' : ''));
+    h += sec(4, 'Ground', (fit ? `<div class="re-note">From the survey: the ground falls <b>${fit.grade}%</b> toward ${Math.round(fit.aspect)}° ${PlanSolar.compass(fit.aspect)}.</div>`
+        : num('grade', 'Slope (%)', 0.5, 'min="0" max="40"') + num('aspect', 'Falls toward (° true)', 1))
+      + num('maxTableSlope', 'Leave out tables on ground steeper than (%)', 0.5) + num('albedo', 'Ground reflectance (albedo)', 0.05, 'min="0" max="1"')
+      + `<label class="re-row"><span>Bifacial factor (blank = the module's${pv && pv.bif ? ', ' + pv.bif : ', none'})</span><input type="number" step="0.05" min="0" max="1" value="${roof.bifacial == null ? '' : esc(roof.bifacial)}" placeholder="${pv && pv.bif ? pv.bif : '0'}" data-re-f="bifacial"></label>`
+      + '<div class="re-note">A bifacial module also collects the light the ground reflects onto its back: more with a higher clearance and a brighter ground. Albedo: grass 0.2, dry sand 0.3, white gravel 0.4–0.5.</div>');
+    const st = roof.array && sum ? `<div class="rc-arr"><b>${sum.modules.toLocaleString()} panels · ${sum.kwp.toFixed(1)} kWp</b><span>${sum.tables} tables of ${esc(sum.table)}${sum.excluded ? ' · ' + sum.excluded + ' left out on steep ground' : ''}</span></div>`
+      + `<div class="rc-grid"><button type="button" class="re-btn" data-re-arr="design">Panel type, size, inverter…</button><button type="button" class="re-btn" data-re-arr="remove">Remove the panels</button></div>`
+      : roof.array ? '<div class="rc-arr"><b>Laying out…</b></div>' : '<button type="button" class="re-btn re-primary" data-re-arr="place">Lay out the tables</button>';
+    h += sec(5, 'Array', st);
+    return `<div class="rc-card" aria-label="Ground array">${h}</div>`;
+  },
+  _groundCards(roof) {
+    const esc = this._esc, G = PlanSolarGround, sum = G.summary(roof), T = G.terrainPts().length;
+    let h = '';
+    h += this._card('terrain', 'Site survey', T || null, `<div class="re-note">${T ? T + ' spot heights. The tables follow the ground and the 3D view shows it.' : 'No survey: the ground is the slope set on the Ground card.'}</div>`
+      + `<textarea class="si-note" data-re-survey rows="4" aria-label="Survey points, one x, y, z per line" placeholder="x, y, z  (one point per line)"></textarea>`
+      + `<div class="rc-grid"><button type="button" class="re-btn" data-re-gsurvey="add">Add these points</button><button type="button" class="re-btn" data-re-gsurvey="clear"${T ? '' : ' disabled'}>Clear the survey</button></div>`
+      + `<button type="button" class="re-btn" data-re-gtool="spot">Click spot heights on the plan</button>`
+      + `<div class="re-note">${typeof PlanDxfImport !== 'undefined' && PlanDxfImport.list().length ? 'x and y in the imported drawing\'s coordinates' : 'x and y in metres from the plan\'s origin (x east, y north)'}; z the ground level in metres. Comma, space or tab between them.</div>`);
+    const cb = sum && sum.cables, stations = roof.stations || [];
+    const stList = stations.map(t => `<div class="re-objh"><span>${esc(t.name || (t.kind === 'mv' ? 'MV station' : 'Inverter station'))}</span><button type="button" class="re-btn" data-re-delst="${esc(t.id)}" aria-label="Delete ${esc(t.name || 'station')}">×</button></div>`).join('');
+    h += this._card('strings', 'Strings & cables', cb ? cb.strings : null, (cb ? `<div class="re-note">${cb.strings} strings of ${esc(Solar.cfg().perString)}${cb.left ? ', ' + cb.left + ' modules over' : ''}, run row by row. DC string cable: longest <b>${Math.round(cb.longest)} m</b>, mean ${Math.round(cb.mean)} m one way; ${Math.round(cb.dcTotal).toLocaleString()} m of cable for both poles.${cb.ac.length ? ' AC from the inverter stations to the MV station: ' + Math.round(cb.acTotal).toLocaleString() + ' m of route.' : ''}${cb.stations.some(x => x.auto) ? ' No inverter station is placed, so the runs go to the middle of the array.' : ''}</div>` : '<div class="re-note">Lay out the tables first.</div>')
+      + (stList || '') + `<div class="rc-grid"><button type="button" class="re-btn" data-re-gtool="station">Place an inverter station</button><button type="button" class="re-btn" data-re-gtool="stationmv">Place the MV station</button></div>`
+      + '<div class="re-note">Runs are measured along the rows and then across them, plus 2 m at each end. The longest run is the one the DC protection and voltage drop are sized for.</div>');
+    if (sum) h += this._card('qty', 'Quantities', null, `<div class="re-note">${sum.tables} tables · ${sum.modules.toLocaleString()} modules · ${sum.piles.toLocaleString()} piles (${sum.pilesPerTable} per table)<br>Fence ${Math.round(sum.fenceM).toLocaleString()} m round ${(sum.areaM2 / 10000).toFixed(2)} ha</div><div class="re-note">These go to the Bill of Quantities under Solar PV.</div>`);
+    return h;
+  },
+
   // ── Plan side ──
   _sig() {
-    return JSON.stringify([PlanSolar.northAngle(), PlanSolar.roofs().map(r => [r.id, r.name, r.shape, r.points, r.pitch, r.tilt, r.azimuth, r.setback, r.panelGap, r.aisles, r.eave, r.apex, r.overhang, r.lean, r.planeUse, r.modOrient, r.use, r.array, r.objects, r.modAlign, r.maxModules, r.keepouts])]);
+    const gk = typeof PlanSolarGround !== 'undefined' ? Object.keys(PlanSolarGround.DEFAULTS) : [], st = PlanSolar._store();
+    return JSON.stringify([PlanSolar.northAngle(), st && st.terrain ? st.terrain.points.length : 0, PlanSolar.roofs().map(r => [r.id, r.name, r.shape, r.points, r.pitch, r.tilt, r.azimuth, r.setback, r.panelGap, r.aisles, r.eave, r.apex, r.overhang, r.lean, r.planeUse, r.modOrient, r.use, r.array, r.objects, r.modAlign, r.maxModules, r.keepouts, r.stations, gk.map(k => r[k])])]);
   },
   // Called from every plan redraw: a roof changed on the plan (a corner dragged, undo, a new one drawn) updates the 3D view.
   syncFromPlan() {
@@ -462,8 +533,11 @@ const RoofEditor = {
         }
         if (roof.shape === 'wings') pb += '<div class="re-note">A cross-gable needs an L, T or U outline with straight, axis-aligned edges. The longest wing is the main one; the others stop at its ridge.</div>';
         h += `<div class="si-roofname">${esc(roof.name)}</div>`;
-        h += this._roofCard(roof, g);
-        h += this._card('planes', 'More roof shapes', nPl != null ? nPl : 1, pb);
+        if (roof.shape === 'ground') h += this._groundCard(roof) + this._groundCards(roof);
+        else {
+          h += this._roofCard(roof, g);
+          h += this._card('planes', 'More roof shapes', nPl != null ? nPl : 1, pb);
+        }
         const objs = (roof.objects || []).map(o => `<div class="re-obj${this.on && Roof3D.sel && Roof3D.sel.obj === o.id ? ' sel' : ''}"><div class="re-objh"><span>${esc((PlanSolar.OBJECT_TYPES[o.type] || { label: o.type }).label)}</span><button type="button" class="re-btn" data-re-delobj="${esc(o.id)}" aria-label="Delete ${esc(o.type)}">×</button></div>
           ${['w', 'd', 'h', 'rot'].map(k => `<label class="re-row"><span>${{ w: 'Width (m)', d: 'Depth (m)', h: 'Height (m)', rot: 'Turn (°)' }[k]}</span><input type="number" step="any" value="${esc(Math.round(+o[k] * 1000) / 1000)}" data-re-f="obj.${k}" data-re-i="${esc(o.id)}"></label>`).join('')}</div>`).join('');
         h += this._card('objects', 'Objects', (roof.objects || []).length, (objs || '<div class="re-note">None.</div>') + `<div class="re-lab" style="margin-top:4px">Add one: pick, then click a roof</div><div class="re-chips" role="group" aria-label="Object to place">${Object.entries(PlanSolar.OBJECT_TYPES).map(([k, t]) => btn(this._placing() === k, `data-re-add="${k}"`, esc(t.label))).join('')}</div><div class="re-note">The same objects show on the plan and in 3D. Drag one on the plan to move it. They feed the shading, so a vent beside the array changes the result.</div>`);
