@@ -171,6 +171,7 @@ const PlanMarkup = {
     if (!main || !host) return;
     if (main.parentElement !== host) host.appendChild(main);
     this.context = context || 'plan';
+    if (this.context !== 'plan' && typeof SolarReport !== 'undefined') SolarReport.close();      // the stage lent to Lighting / WiFi / CCTV never carries the Solar report
     document.body.classList.toggle('plan-ctx-lighting', this.context === 'lighting');
   },
 
@@ -350,6 +351,7 @@ const PlanMarkup = {
 
   deactivate() {
     this._active = false;
+    if (typeof SolarReport !== 'undefined') SolarReport.close();                // another workspace: the plan comes back as a plan, not the report
     if (typeof PlanTools !== 'undefined') PlanTools.cancel();
   },
 
