@@ -1,7 +1,8 @@
 /**
  * SolarBar — the Solar toolbar across the top of the Plan (Plan mode "Solar"), the Roofs list on its left and the hint strip.
  *
- * Row 1, the tools: Roofs (Select, Detect roof, Draw, Keep-out) · Panels (Place array, Aisles ▾: Row / Column / Remove) ·
+ * Row 1, the tools: Roofs (Select, Detect roof, Draw, Keep-out) · Ground (Ground array, Station ▾: inverter / MV, Spot height:
+ * plan-solar-ground.js tools `solarground`, `solarstation` (opts.kind inv | mv), `solarspot`) · Panels (Place array, Aisles ▾: Row / Column / Remove) ·
  * View (2D | Split | 3D, Fit) · on the right the system totals (panels, kWp, roofs in) and Design & report (opens Solar PV Design).
  * The buttons arm the plan tools (`PlanTools.set`); the three aisle tools are one tool, `solaraisle`, with `opts.mode`
  * row | col | remove (plan-solar-array.js), and in 3D `Roof3D.setTool('aisle', mode)`. Split = the Roof editor (the plan beside a
@@ -32,6 +33,10 @@ const SolarBar = {
     fit: '<path d="M4 9 V4 H9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15"/>',
     settings: '<path d="M4 7 H20 M4 12 H20 M4 17 H20 M9 5 V9 M15 10 V14 M8 15 V19"/>',
     caret: '<path d="M6 9 L12 15 L18 9"/>',
+    ground: '<path d="M3 19 H21 M5 15 L11 11 M11 15 L17 11 M7 13 V19 M13 13 V19"/>',
+    station: '<path d="M5 9 H19 V19 H5 Z M8 9 V6 H16 V9 M9 13 H15 M12 13 V16"/>',
+    stationmv: '<path d="M5 9 H19 V19 H5 Z M13 10 L10 14 H14 L11 18"/>',
+    spot: '<path d="M12 4 V20 M4 12 H20 M15 6 H20"/>',
   },
   _hints: {
     select: ['Select', 'Click a roof to pick it, then drag its round handle to turn the ridge. Click a plane\'s arrow to put panels on it or take them off.'],
@@ -44,6 +49,10 @@ const SolarBar = {
     row: ['Row aisle', 'Click the dashed line between two rows of panels to open an aisle there. Alt-click an aisle to remove it.'],
     col: ['Column aisle', 'Click the dashed line between two columns of panels to open an aisle there. Alt-click an aisle to remove it.'],
     remove: ['Remove aisle', 'Click an aisle to remove it.'],
+    ground: ['Ground array', 'Click the corners of the fence line. Enter or the first corner closes it; the tables are laid out at once. Backspace takes a corner back.'],
+    station: ['Inverter station', 'Click inside a ground array to put an inverter station there. Drag one to move it, Alt-click to remove it.'],
+    stationmv: ['MV station', 'Click inside a ground array to put the MV station there. Drag one to move it, Alt-click to remove it.'],
+    spot: ['Spot height', 'Click to add a ground level; click a point to change it, Alt-click to remove it. A survey file goes in on the Ground card.'],
     object: ['Add object', 'Click a roof to put the object there; it shows on the plan and in 3D. Drag an object with Select to move it. Esc to stop.'],
   },
   hint(key) { return this._hints[key] || this._hints.select; },
@@ -54,7 +63,8 @@ const SolarBar = {
     if (id === 'solaraisle') return (PlanTools.opts && PlanTools.opts.mode) || 'row';
     if (id === 'select' && this.is3d() && typeof Roof3D !== 'undefined' && Roof3D.tool === 'aisle') return Roof3D.aisleMode || 'row';
     if (id === 'roofdetect') return typeof PlanRoomDetect !== 'undefined' && PlanRoomDetect.mode === 'draw' ? 'draw' : 'roof';
-    return { roofridge: 'ridge', roofedit: 'editor', roofkeepout: 'keepout', solararray: 'place', roofobject: 'object' }[id] || 'select';
+    if (id === 'solarstation') return (PlanTools.opts && PlanTools.opts.kind) === 'mv' ? 'stationmv' : 'station';
+    return { roofridge: 'ridge', roofedit: 'editor', roofkeepout: 'keepout', solararray: 'place', roofobject: 'object', solarground: 'ground', solarspot: 'spot' }[id] || 'select';
   },
   is3d() { return typeof RoofEditor !== 'undefined' && !!RoofEditor.on; },
   // 2d (the plan alone) | split (the plan beside the 3D view) | 3d (the 3D view alone).
@@ -99,10 +109,10 @@ const SolarBar = {
       this._do(b.dataset.sb);
     });
     el.addEventListener('change', (e) => { const f = e.target.closest('[data-sf]'); if (f) this._field(f); });
-    el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (this._menu || this._alignOpen)) { this._closePops(); e.stopPropagation(); } });
-    document.addEventListener('click', (e) => { if ((this._menu || this._alignOpen) && !e.target.closest('#plan-solar-bar')) this._closePops(); });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (this._menu || this._smenu || this._alignOpen)) { this._closePops(); e.stopPropagation(); } });
+    document.addEventListener('click', (e) => { if ((this._menu || this._smenu || this._alignOpen) && !e.target.closest('#plan-solar-bar')) this._closePops(); });
   },
-  _closePops() { if (this._menu || this._alignOpen) { this._menu = false; this._alignOpen = false; this.render(); } },
+  _closePops() { if (this._menu || this._smenu || this._alignOpen) { this._menu = false; this._smenu = false; this._alignOpen = false; this.render(); } },
 
   // Show / hide with the Solar mode, and draw the current state.
   sync() { this.render(); },
@@ -181,12 +191,17 @@ const SolarBar = {
     const aisleLbl = key === 'col' ? 'Column aisle' : key === 'remove' ? 'Remove aisle' : key === 'row' ? 'Row aisle' : 'Aisles';
     const menu = this._menu ? `<div class="sb-menu" role="menu" aria-label="Maintenance aisles">${['row', 'col', 'remove'].map(k => `<button type="button" role="menuitem" class="sb-mi${key === k ? ' on' : ''}" data-sb="${k}">${this._svg(k)}<span>${{ row: 'Row aisle', col: 'Column aisle', remove: 'Remove aisle' }[k]}</span></button>`).join('')}</div>` : '';
     const aisles = `<div class="sb-pop"><button type="button" class="sb-btn${aisleOn ? ' on' : ''}" data-sb="aisles" aria-haspopup="menu" aria-expanded="${!!this._menu}" title="Open an aisle between rows or columns of panels, or remove one">${this._svg(aisleOn ? key : 'aisles')}<span>${aisleLbl}</span>${this._svg('caret', 'caret')}</button>${menu}</div>`;
+    const stOn = key === 'station' || key === 'stationmv';
+    const smenu = this._smenu ? `<div class="sb-menu" role="menu" aria-label="Stations">${['station', 'stationmv'].map(k => `<button type="button" role="menuitem" class="sb-mi${key === k ? ' on' : ''}" data-sb="${k}">${this._svg(k)}<span>${k === 'station' ? 'Inverter station' : 'MV station'}</span></button>`).join('')}</div>` : '';
+    const stations = `<div class="sb-pop"><button type="button" class="sb-btn${stOn ? ' on' : ''}" data-sb="stations" aria-haspopup="menu" aria-expanded="${!!this._smenu}" title="Put an inverter or MV station in a ground array: the DC and AC cable runs are measured to it">${this._svg(key === 'stationmv' ? 'stationmv' : 'station')}<span>${key === 'stationmv' ? 'MV station' : 'Station'}</span>${this._svg('caret', 'caret')}</button>${smenu}</div>`;
     const seg = (k, label) => `<button type="button" data-sb="${k}" class="${lay === ({ v2: '2d', vs: 'split', v3: '3d', vr: 'report' })[k] ? 'on' : ''}" aria-pressed="${lay === ({ v2: '2d', vs: 'split', v3: '3d', vr: 'report' })[k]}">${label}</button>`;
     const why = typeof Solar !== 'undefined' ? Solar.staleReasons() : null;
     const roofs = PlanSolar.roofs().filter(r => r.points && r.points.length >= 3), inN = roofs.filter(r => r.use !== false).length;
     const tot = typeof PlanSolarArray !== 'undefined' ? PlanSolarArray.totals() : { n: 0, kwp: 0 };
     return `<div class="sb-bar" role="toolbar" aria-label="Solar tools for the plan and the 3D view">
       ${grp('Roofs', tb('select', 'Select', 'Select roofs and panels (V)') + tb('roof', 'Detect roof', 'Click inside a building to detect its roof') + tb('draw', 'Draw', 'Draw the roof outline corner by corner') + tb('keepout', 'Keep-out', 'Draw an area of a roof the panels must avoid'))}
+      <div class="sb-sep"></div>
+      ${grp('Ground', tb('ground', 'Ground array', 'Draw a ground-mounted array: its outline is the fence') + stations + tb('spot', 'Spot height', 'Ground levels for a sloping site: click to add one'))}
       <div class="sb-sep"></div>
       ${grp('Panels', tb('place', 'Place array', 'Click a roof: the panels are laid out on it') + aisles)}
       <div class="sb-sep"></div>
@@ -207,7 +222,8 @@ const SolarBar = {
 
   // ── Row 2: the selection bar ──
   // The facing (azimuth) and the eave are on the Roof card: the ridge is set with the Ridge buttons, never by typing a bearing here.
-  _fields: [['pitch', 'Pitch °', 0.1, r => r.shape !== 'flat', 56], ['tilt', 'Tilt °', 1, r => r.shape === 'flat', 56],
+  _fields: [['pitch', 'Pitch °', 0.1, r => r.shape !== 'flat' && r.shape !== 'ground', 56], ['tilt', 'Tilt °', 1, r => r.shape === 'flat' || (r.shape === 'ground' && !PlanSolarGround.tracker(r)), 56],
+    ['gcr', 'GCR', 0.01, r => r.shape === 'ground' && PlanSolarGround.v(r, 'pitchMode') === 'gcr', 52],
     ['setback', 'Setback m', 0.05, () => true, 60], ['panelGap', 'Gap mm', 5, () => true, 52], ['maxModules', 'Max panels', 1, () => true, 64]],
   _row2() {
     const sc = this._scope(), roofs = sc.roofs, esc = this._esc;
@@ -217,7 +233,9 @@ const SolarBar = {
     const nIn = roofs.filter(r => r.use !== false).length, allIn = nIn === roofs.length, none = nIn === 0;
     const pill = `<button type="button" class="sb-pill ${allIn ? 'in' : none ? 'out' : 'mix'}" data-sb="use" aria-pressed="${allIn}" title="${allIn ? 'Leave these roofs out of the solar calculation' : 'Put these roofs in the solar calculation'}"><span class="sb-tick" aria-hidden="true">${allIn ? '✓' : none ? '–' : '~'}</span>${allIn ? 'In calculation' : none ? 'Left out' : 'Mixed · ' + nIn + ' in'}</button>`;
     const same = new Set(roofs.map(r => r.shape)), cur = same.size === 1 ? [...same][0] : '';
-    const shapes = `<div class="sb-seg" role="group" aria-label="Roof type">${['gable', 'hip', 'mono', 'flat'].map(x => `<button type="button" data-sb="shape:${x}" class="${cur === x ? 'on' : ''}" aria-pressed="${cur === x}">${{ gable: 'Gable', hip: 'Hip', mono: 'Mono', flat: 'Flat' }[x]}</button>`).join('')}</div>`;
+    const allGround = roofs.every(r => r.shape === 'ground'), mset = new Set(roofs.map(r => PlanSolarGround.v(r, 'mount'))), mc = mset.size === 1 ? [...mset][0] : '';
+    const mounts = `<div class="sb-seg" role="group" aria-label="Mount">${['fixed', 'tracker'].map(x => `<button type="button" data-sb="mount:${x}" class="${mc === x ? 'on' : ''}" aria-pressed="${mc === x}">${x === 'fixed' ? 'Fixed tilt' : 'Tracker'}</button>`).join('')}</div>`;
+    const shapes = allGround ? mounts : `<div class="sb-seg" role="group" aria-label="Roof type">${['gable', 'hip', 'mono', 'flat'].map(x => `<button type="button" data-sb="shape:${x}" class="${cur === x ? 'on' : ''}" aria-pressed="${cur === x}">${{ gable: 'Gable', hip: 'Hip', mono: 'Mono', flat: 'Flat' }[x]}</button>`).join('')}</div>`;
     const fld = ([k, label, step, ok, w]) => {
       const rs = roofs.filter(ok); if (!rs.length) return '';
       const val = (r) => k === 'panelGap' ? PlanSolar.gapMm(r) : k === 'eave' ? RoofPlanes.eave(r) : k === 'maxModules' ? (PlanSolar.maxModules(r) === Infinity ? 0 : PlanSolar.maxModules(r)) : +r[k] || 0;
@@ -248,6 +266,7 @@ const SolarBar = {
     const raw = f.value.trim(), n = parseFloat(raw);
     let v;
     if (k === 'maxModules') v = Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
+    else if (k === 'gcr') { if (!Number.isFinite(n)) return; v = Math.max(0.1, Math.min(0.9, n)); }
     else { if (!Number.isFinite(n)) return; v = k === 'azimuth' ? ((n % 360) + 360) % 360 : Math.max(0, k === 'panelGap' ? Math.min(200, n) : n); }
     this._apply({ [k]: v }, def[3]);
   },
@@ -270,6 +289,7 @@ const SolarBar = {
       const aisles = (r.aisles || []).length, parts = [RoofPlanes.LABELS[r.shape] || r.shape];
       if (r.shape === 'gable' && typeof RoofEditor !== 'undefined') parts.push('ridge ' + RoofEditor.lineName(PlanSolar.ridgeBearing(r) - PlanSolar.northAngle()));
       else if (r.shape === 'mono') parts.push('faces ' + PlanSolar.compass(+r.azimuth || 0));
+      else if (r.shape === 'ground') parts.push(PlanSolarGround.tracker(r) ? 'tracker' : 'fixed ' + PlanSolarGround.num(r, 'tilt') + '° ' + PlanSolar.compass(+r.azimuth || 0));
       parts.push(r.array ? (lay && !lay.pending ? lay.n + ' panels' : 'array') : 'no array');
       if (aisles) parts.push(aisles + (aisles === 1 ? ' aisle' : ' aisles'));
       if ((r.keepouts || []).length) parts.push('keep-out');
@@ -307,7 +327,9 @@ const SolarBar = {
     if (k === 'vr') return this.view('report');
     if (k === 'report') return this.view('report');
     if (k === 'fit') { if (typeof PlanEngine !== 'undefined') PlanEngine.zoomFit(); return; }
-    if (k === 'aisles') { this._menu = !this._menu; this._alignOpen = false; this.render(); return; }
+    if (k === 'aisles') { this._menu = !this._menu; this._smenu = false; this._alignOpen = false; this.render(); return; }
+    if (k === 'stations') { this._smenu = !this._smenu; this._menu = false; this._alignOpen = false; this.render(); return; }
+    if (k.startsWith('mount:')) { this._apply({ mount: k.slice(6) }, r => r.shape === 'ground'); return; }
     if (k === 'align') { this._alignOpen = !this._alignOpen; this._menu = false; this.render(); return; }
     if (k === 'design') { if (typeof Solar !== 'undefined') Solar.open(); return; }
     if (k === 'steps') { this._stepsOpen = !this._stepsOpen; this.render(); return; }
@@ -323,7 +345,7 @@ const SolarBar = {
       this.render(); return;
     }
     if (k.startsWith('orient:')) { this._apply({ modOrient: k.slice(7) }); return; }
-    this._menu = false;
+    this._menu = false; this._smenu = false;
     this.pick(k);
   },
 
@@ -335,6 +357,9 @@ const SolarBar = {
     else if (key === 'draw') { set('roofdetect'); if (typeof PlanRoomDetect !== 'undefined') { PlanRoomDetect.mode = 'draw'; PlanRoomDetect.draft = null; if (typeof PlanMarkup !== 'undefined') PlanMarkup.refreshProps(); } }
     else if (key === 'keepout') set('roofkeepout');
     else if (key === 'place') set('solararray');
+    else if (key === 'ground') set('solarground');
+    else if (key === 'station' || key === 'stationmv') set('solarstation', { kind: key === 'stationmv' ? 'mv' : 'inv' });
+    else if (key === 'spot') set('solarspot');
     else if (key === 'editor') set('roofedit');
     else if (this._aisle(key)) set('solaraisle', { mode: key });
     if (d3 && typeof Roof3D !== 'undefined' && key !== 'editor') Roof3D.setTool(this._aisle(key) ? 'aisle' : 'select', this._aisle(key) ? key : undefined);   // the 3D view follows the toolbar

@@ -49,6 +49,7 @@ const BOQ = {
     { id: 'plan', label: 'Site / floor plans', hint: 'Routes, trenches, crossings, devices, risers, JB joints' },
     { id: 'sld', label: 'Single-line diagram', hint: 'Cables, transformers, switchgear on the SLD' },
     { id: 'db', label: 'DB circuit schedules', hint: 'Boards, final-circuit cable, breakers, EL units' },
+    { id: 'solar', label: 'Solar PV arrays', hint: 'Modules, mounting, piles, fence, inverters, DC cable and connectors from the arrays placed on the plan' },
     { id: 'rule', label: 'Rules (not drawn)', hint: 'Items counted from project totals: meter boxes, warning tape, testing…' },
   ],
   SECTION: {
@@ -123,18 +124,58 @@ const BOQ = {
     for (const c of AppState.components.values()) if (c.type === 'distribution_board' && (c.props.circuits || []).length) return true;
     return false;
   },
+  _hasSolar() {
+    try { return typeof PlanSolar !== 'undefined' && typeof PlanSolarArray !== 'undefined' && PlanSolar.roofs().some(r => r.array && r.use !== false && PlanSolarArray.layout(r).n > 0); } catch (e) { return false; }
+  },
+  // The solar take-off (pure apart from the plan globals): one entry per item, {item, qty, label}. Roof arrays: modules and a mounting
+  // kit per module; ground arrays: tables or trackers, piles, the fence and a gate; the system: inverters, DC cable (ground arrays as
+  // measured to their stations, roof arrays strings × the design's string length, both poles), MC4 pairs, string fuses where three or
+  // more strings share an MPPT input, one DC isolator per inverter.
+  solarTakeoff() {
+    const out = [], put = (item, qty, label) => { if (qty > 0) out.push({ item, qty, label }); };
+    if (!this._hasSolar()) return out;
+    const c = Solar.cfg(), p = Solar.panel(c), inv = Solar.inverter(c), f = PlanEngine.factor(), per = Math.max(1, +c.perString || 1);
+    let modules = 0, strings = 0, dcM = 0;
+    for (const r of PlanSolar.roofs()) {
+      if (!r.array || r.use === false) continue;
+      const lay = PlanSolarArray.layout(r); if (lay.pending || !lay.n) continue;
+      const label = 'Solar PV: ' + r.name;
+      modules += lay.n;
+      put({ key: 'PV-MOD-' + p.id, desc: `PV module ${p.name || p.id} (${p.w} W)`, unit: 'ea', cat: 'equip' }, lay.n, label);
+      if (PlanSolar.isGround(r) && f) {
+        const sm = PlanSolarGround.summary(r); if (!sm) continue;
+        const trk = PlanSolarGround.tracker(r), spec = sm.table.replace(/\s+/g, '');
+        put({ key: (trk ? 'PV-TRACKER-' : 'PV-TABLE-') + spec, desc: trk ? `Single-axis tracker, ${sm.table} modules, with drive` : `Fixed ground-mount table, ${sm.table} modules, tilt ${PlanSolarGround.num(r, 'tilt')}°`, unit: 'ea', cat: 'equip' }, sm.tables, label);
+        put({ key: 'PV-PILE', desc: 'Ground-mount pile (driven steel post)', unit: 'ea', cat: 'civil' }, sm.piles, label);
+        put({ key: 'PV-FENCE', desc: 'Security fence round the array', unit: 'm', cat: 'civil' }, Math.round(sm.fenceM), label);
+        put({ key: 'PV-GATE', desc: 'Vehicle gate in the array fence', unit: 'ea', cat: 'civil' }, 1, label);
+        if (sm.cables) { strings += sm.cables.strings; dcM += sm.cables.dcTotal; }
+      } else {
+        put({ key: PlanSolar.usesPlanes(r) || r.shape !== 'flat' ? 'PV-MOUNT-ROOF' : 'PV-MOUNT-RACK', desc: r.shape === 'flat' ? 'Tilted rack mounting, per module (flat roof)' : 'Roof mounting rails and clamps, per module', unit: 'ea', cat: 'civil' }, lay.n, label);
+        const n = Math.floor(lay.n / per); strings += n; dcM += n * 2 * Math.max(0, +c.cableM || 0);
+      }
+    }
+    if (!modules) return out;
+    const sp = Solar.stringSplit(modules, per, inv.mppt_count, Solar.nInv(c)), label = 'Solar PV: system';
+    put({ key: 'PV-INV-' + inv.id, desc: `PV inverter ${inv.name || inv.id} (${inv.ac_kw} kW)`, unit: 'ea', cat: 'equip' }, sp.nInv, label);
+    put({ key: 'PV-DC-CABLE', desc: 'Solar DC cable, single core (PV1-F / H1Z2Z2-K)', unit: 'm', cat: 'cable' }, Math.ceil(dcM), label);
+    put({ key: 'PV-MC4', desc: 'MC4 connector pair', unit: 'ea', cat: 'term' }, 2 * strings, label);
+    if (Math.max(...sp.perMppt) >= 3) put({ key: 'PV-FUSE', desc: 'gPV string fuse with holder', unit: 'ea', cat: 'prot' }, 2 * strings, label);
+    put({ key: 'PV-DC-ISO', desc: 'DC isolator at the inverter', unit: 'ea', cat: 'prot' }, sp.nInv, label);
+    return out;
+  },
   // Rules count from what the other sources measure, so an empty project has
   // nothing for them to count either (and no lump sums appear in it).
   available() {
-    const av = { demand: this._hasDemand(), streetlight: this._hasStreet(), plan: this._hasPlan(), sld: this._hasSLD(), db: this._hasDB() };
-    av.rule = av.demand || av.streetlight || av.plan || av.sld || av.db;
+    const av = { demand: this._hasDemand(), streetlight: this._hasStreet(), plan: this._hasPlan(), sld: this._hasSLD(), db: this._hasDB(), solar: this._hasSolar() };
+    av.rule = av.demand || av.streetlight || av.plan || av.sld || av.db || av.solar;
     return av;
   },
   defaultSources() {
     const av = this.available();
     const t = AppState.projectType;
-    if (t === 'retic') return { demand: av.demand, streetlight: av.streetlight, plan: av.plan, sld: false, db: false, rule: av.rule };
-    if (t === 'building') return { demand: false, streetlight: false, plan: av.plan, sld: av.sld, db: av.db, rule: av.rule };
+    if (t === 'retic') return { demand: av.demand, streetlight: av.streetlight, plan: av.plan, sld: false, db: false, solar: false, rule: av.rule };
+    if (t === 'building') return { demand: false, streetlight: false, plan: av.plan, sld: av.sld, db: av.db, solar: av.solar, rule: av.rule };
     return av;
   },
 
@@ -145,7 +186,7 @@ const BOQ = {
 
   collect(opts) {
     opts = opts || this.opts || {};
-    const inc = Object.assign({ demand: true, streetlight: true, plan: true, sld: true, db: true, rule: true }, opts.sources || {});
+    const inc = Object.assign({ demand: true, streetlight: true, plan: true, sld: true, db: true, solar: true, rule: true }, opts.sources || {});
     const cat = new Map(Rates.catalogue().map(c => [c.key, c]));
     const lines = new Map();
     const warnings = [], notes = [];
@@ -400,6 +441,9 @@ const BOQ = {
       }
       if (untyped.length) warnings.push(`${untyped.length} single-line cable${untyped.length > 1 ? 's have' : ' has'} no library type and ${untyped.length > 1 ? 'are' : 'is'} counted as "untyped": ${untyped.slice(0, 6).join(', ')}${untyped.length > 6 ? '…' : ''}.`);
     }
+
+    // ── Solar PV arrays ──
+    if (inc.solar) for (const x of this.solarTakeoff()) add(x.item, x.qty, 'solar', x.label);
 
     // ── DB circuit schedules ──
     if (inc.db) {

@@ -157,14 +157,25 @@ def generate_solar_report(project_name, design, project_details=None):
 
     _h(pdf, "2. Array layout")
     rows = []
+    mounts = []
     for a in res.get("arrays") or []:
-        rows.append([a.get("name") or "Roof", a.get("modules"), _n(a.get("kwp"), 2), _n(a.get("tilt_deg"), 0),
-                     _n(a.get("azimuth_deg"), 0), _n(a.get("annual_kwh"))])
+        trk = a.get("mount") == "tracker"
+        rows.append([a.get("name") or "Roof", a.get("modules"), _n(a.get("kwp"), 2), "tracker" if trk else _n(a.get("tilt_deg"), 0),
+                     "east-west" if trk else _n(a.get("azimuth_deg"), 0), _n(a.get("annual_kwh"))])
+        if a.get("mount"):
+            m = f"{a.get('name') or 'Array'}: {'single-axis tracker' if trk else 'fixed ground mount'}"
+            if a.get("bifacial_gain_pct") is not None:
+                m += f", bifacial gain {_n(a['bifacial_gain_pct'], 1)} %"
+            if a.get("row_shading_loss_pct") is not None:
+                m += f", row-to-row shading {_n(a['row_shading_loss_pct'], 1)} %"
+            mounts.append(m + ".")
     if not rows:
         rows.append(["Array", res.get("modules"), _n(res.get("kwp"), 2), _n(res.get("tilt_deg"), 0), _n(res.get("azimuth_deg"), 0),
                      _n(res.get("annual_kwh"))])
     _table(pdf, ["Roof / plane", "Modules", "kWp", "Tilt (deg)", "Azimuth from north (deg)", "Annual energy (kWh)"], rows,
            [60, 25, 25, 25, 50, 50])
+    if mounts:
+        _p(pdf, " ".join(mounts), 8, True)
     tot = [f"Total {res.get('modules')} modules, {_n(res.get('kwp'), 2)} kWp"]
     if res.get("dc_ac_ratio"):
         tot.append(f"DC/AC ratio {res['dc_ac_ratio']}")

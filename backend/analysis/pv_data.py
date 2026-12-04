@@ -19,7 +19,7 @@ PV_MODULES = [
      "length_m": 2.28, "width_m": 1.13, "noct_c": 44, "max_system_v": 1500},
     {"id": "pv_600_ntype", "name": "600 W N-type Bifacial", "pmax_w": 600, "voc_v": 45.6, "vmp_v": 38.0,
      "isc_a": 16.7, "imp_a": 15.8, "k_voc_pct": -0.25, "k_vmp_pct": -0.30, "k_pmax_pct": -0.30,
-     "length_m": 2.38, "width_m": 1.30, "noct_c": 43, "max_system_v": 1500},
+     "length_m": 2.38, "width_m": 1.30, "noct_c": 43, "max_system_v": 1500, "bifaciality": 0.70},
 ]
 
 PV_INVERTERS = [

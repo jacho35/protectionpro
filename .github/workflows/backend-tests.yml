@@ -63,6 +63,8 @@ jobs:
         run: node testing/unit/geom3d.test.js
       - name: Solar roofs (plan geometry, array list)
         run: node testing/unit/plansolar.test.js
+      - name: Solar ground arrays (tables, trackers, survey, strings)
+        run: node testing/unit/plansolarground.test.js
       - name: Solar report (saved results, out-of-date check)
         run: node testing/unit/solarreport.test.js
       - name: Plan walls (walls → rooms, rooms → walls)

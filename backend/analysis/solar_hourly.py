@@ -90,17 +90,77 @@ def _iam_table(cos_i, table):
     return np.where(cos_i <= 0, 0.0, np.clip(np.interp(ang, xs, ys), 0.0, 1.0))
 
 
-def plane_of_array(tmy, tilt, azimuth_n, transposition="perez", horizon=None):
-    """Hourly POA components (W/m2): beam, sky diffuse, ground, plus cos(incidence) and hours the horizon blocked."""
+def tracker_angles(el, az, axis_az_deg=0.0, max_deg=55.0, backtrack=True, gcr=0.35):
+    """A single-axis tracker on a horizontal axis, hour by hour.
+
+    `el`, `az`: sun elevation and azimuth from north (rad, arrays). The axis runs along `axis_az_deg` (0 = north-south);
+    rotation is measured from horizontal, positive toward the side at axis_az + 90 (east for a north-south axis).
+    True tracking turns the module normal into the plane that holds the axis and the sun:
+    theta_T = atan2(s . p, s_z), p the horizontal unit vector across the axis. Backtracking (Marion & Dobos 2013, NREL/TP-6A20-58891)
+    turns the row back when cos(theta_T) < GCR, by acos(cos(theta_T) / GCR), so no row shades the next. The angle is then held
+    within +-max_deg, and the rows are flat while the sun is down.
+
+    Returns (rotation_deg, surface_tilt_deg, surface_azimuth_deg, shade): `shade` = the share of each row's width in the shadow
+    of the row beside it, 1 - cos(theta_T) / (GCR cos(theta_T - theta)) clipped to 0..1 (0 whenever backtracking can avoid it)."""
+    el = np.asarray(el, float)
+    az = np.asarray(az, float)
+    ga = float(axis_az_deg) * RAD
+    sx, sy, sz = np.cos(el) * np.sin(az), np.cos(el) * np.cos(az), np.sin(el)
+    sp = sx * math.cos(ga) - sy * math.sin(ga)
+    up = sz > 0
+    th_t = np.arctan2(sp, np.where(up, sz, 1.0))
+    th = th_t.copy()
+    g = max(1e-3, float(gcr))
+    if backtrack:
+        c = np.abs(np.cos(th_t)) / g
+        th = th_t - np.sign(th_t) * np.where(c < 1.0, np.arccos(np.clip(c, -1.0, 1.0)), 0.0)
+    lim = max(0.0, float(max_deg)) * RAD
+    th = np.where(up, np.clip(th, -lim, lim), 0.0)
+    den = g * np.cos(th_t - th)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        shade = np.where(den > 1e-6, 1.0 - np.cos(th_t) / den, 1.0)
+    shade = np.where(up, np.clip(shade, 0.0, 1.0), 0.0)
+    tilt = np.abs(th) / RAD
+    saz = np.where(th >= 0, float(axis_az_deg) + 90.0, float(axis_az_deg) - 90.0) % 360.0
+    return th / RAD, tilt, saz, shade
+
+
+def rear_irradiance(ghi, dhi, beam_h, el, az, tilt, azimuth_n, gcr, clearance_m, width_m, albedo):
+    """Irradiance on the back of a row of bifacial modules (W/m2), an infinite-row two-dimensional view-factor model.
+
+    The ground between and under the rows sees the sky past the rows, ground sky view 1 - GCR (1 + cos beta) / 2, and the
+    beam except on the strip the rows shade, a share GCR |cos beta + sin beta cos(sun az - surface az) / tan(el)| of the ground.
+    It reflects albedo x that. The back of the module sees the ground with view factor (1 + cos beta) / 2 and the sky with
+    (1 - cos beta) / 2 (less the rows in front, x (1 - GCR)). A low row sees mostly its own shadow, so the ground term is
+    weighted by 1 - 0.5 exp(-2.5 H), H = height of the module centre over the row width. Screening grade: the result is a rear
+    gain to within a few points of a full view-factor model at usual heights (0.5-2.5 m)."""
+    beta = np.asarray(tilt, float) * RAD
+    gam = np.asarray(azimuth_n, float) * RAD
+    g = min(0.95, max(0.05, float(gcr)))
+    tan_el = np.tan(np.clip(el, 0.02, None))
+    shadow = np.clip(g * np.abs(np.cos(beta) + np.sin(beta) * np.cos(az - gam) / tan_el), 0.0, 1.0)
+    vf_gs = 1.0 - g * (1.0 + np.cos(beta)) / 2.0
+    e_ground = albedo * (dhi * vf_gs + beam_h * (1.0 - shadow))
+    w = max(0.3, float(width_m))
+    hh = (max(0.0, float(clearance_m)) + 0.5 * w * np.sin(beta)) / w
+    k_h = 1.0 - 0.5 * np.exp(-2.5 * hh)
+    rear = e_ground * (1.0 + np.cos(beta)) / 2.0 * k_h + dhi * (1.0 - np.cos(beta)) / 2.0 * (1.0 - g)
+    return np.where(el > 0, np.maximum(rear, 0.0), 0.0)
+
+
+def plane_of_array(tmy, tilt, azimuth_n, transposition="perez", horizon=None, albedo=None):
+    """Hourly POA components (W/m2): beam, sky diffuse, ground, plus cos(incidence) and hours the horizon blocked.
+    `tilt` / `azimuth_n` may be one value or one per hour (a tracker)."""
     el, az, mon, i0n = _sun(tmy)
     ghi = np.asarray(tmy["ghi_w_m2"], float)
     dni = np.asarray(tmy["dni_w_m2"], float)
     dhi = np.asarray(tmy["dhi_w_m2"], float)
-    beta = tilt * RAD
-    gam = azimuth_n * RAD
+    alb = ALBEDO if albedo is None else float(albedo)
+    beta = np.asarray(tilt, float) * RAD
+    gam = np.asarray(azimuth_n, float) * RAD
     zen = math.pi / 2 - el
     cos_z = np.sin(el)
-    cos_i = np.sin(el) * math.cos(beta) + np.cos(el) * math.sin(beta) * np.cos(az - gam)
+    cos_i = np.sin(el) * np.cos(beta) + np.cos(el) * np.sin(beta) * np.cos(az - gam)
     up = el > 0.0
     beam_n = np.where(up, dni, 0.0)
     if horizon:
@@ -111,9 +171,9 @@ def plane_of_array(tmy, tilt, azimuth_n, transposition="perez", horizon=None):
             blocked |= inside & (el < e * RAD)
         beam_n = np.where(blocked, 0.0, beam_n)
     beam = beam_n * np.maximum(cos_i, 0.0)
-    ground = ghi * ALBEDO * (1 - math.cos(beta)) / 2.0
+    ground = ghi * alb * (1 - np.cos(beta)) / 2.0
     if transposition == "isotropic":
-        sky = dhi * (1 + math.cos(beta)) / 2.0
+        sky = dhi * (1 + np.cos(beta)) / 2.0
     else:
         with np.errstate(divide="ignore", invalid="ignore"):
             kz = 1.041 * zen ** 3
@@ -127,12 +187,13 @@ def plane_of_array(tmy, tilt, azimuth_n, transposition="perez", horizon=None):
         f2 = f[:, 3] + f[:, 4] * delta + f[:, 5] * zen
         a = np.maximum(0.0, cos_i)
         b = np.maximum(math.cos(85 * RAD), cos_z)
-        sky = dhi * ((1 - f1) * (1 + math.cos(beta)) / 2.0 + f1 * a / b + f2 * math.sin(beta))
+        sky = dhi * ((1 - f1) * (1 + np.cos(beta)) / 2.0 + f1 * a / b + f2 * np.sin(beta))
         sky = np.maximum(sky, 0.0)
     sky = np.where(up, sky, 0.0)
     ground = np.where(up, ground, 0.0)
     return {"beam": beam, "sky": sky, "ground": ground, "cos_i": cos_i, "mon": mon,
-            "poa": beam + sky + ground, "ghi": ghi}
+            "poa": beam + sky + ground, "ghi": ghi, "dhi": np.where(up, dhi, 0.0), "beam_h": beam_n * np.maximum(cos_z, 0.0),
+            "el": el, "az": az}
 
 
 def _eff_curve_c(eff):
@@ -166,31 +227,73 @@ def inverter_ac(pdc_kw, ac_kw, eff_pct, curve=None):
     return np.minimum(unclipped, ac_kw), float(np.sum(np.maximum(unclipped - ac_kw, 0.0)))
 
 
+def mount_of(m):
+    """A mount description with its defaults filled in: {type fixed | tracker, gcr, axis_azimuth_deg, max_angle_deg, backtrack,
+    albedo, bifaciality (0 = monofacial), clearance_m, width_m}. None stays None (a roof: fixed, albedo 0.2, monofacial)."""
+    if not m:
+        return None
+    t = m.get("type") or "fixed"
+    if t not in ("fixed", "tracker"):
+        raise ValueError("mount type must be fixed or tracker")
+    out = {"type": t, "gcr": float(m.get("gcr") or 0.4), "axis_azimuth_deg": float(m.get("axis_azimuth_deg") or 0.0),
+           "max_angle_deg": float(m["max_angle_deg"]) if m.get("max_angle_deg") is not None else 55.0,
+           "backtrack": m.get("backtrack", True) is not False, "albedo": float(m["albedo"]) if m.get("albedo") is not None else ALBEDO,
+           "bifaciality": float(m.get("bifaciality") or 0.0), "clearance_m": float(m.get("clearance_m") or 0.6),
+           "width_m": float(m.get("width_m") or 2.3)}
+    if not 0.05 <= out["gcr"] <= 0.95:
+        raise ValueError("Ground cover ratio must be between 0.05 and 0.95")
+    if not 0 <= out["albedo"] <= 1 or not 0 <= out["bifaciality"] <= 1:
+        raise ValueError("Albedo and bifaciality must be between 0 and 1")
+    return out
+
+
+REAR_SHADING = 0.05     # racking, torque tube and junction boxes behind a bifacial module (share of the rear irradiance lost)
+
+
 def hourly_yield(tmy, kwp, tilt, azimuth_n, module, losses=None, inverter_eff_pct=None, horizon=None, ac_kw=None,
-                 transposition="perez", lid_pct=None, degradation_pct=None, beam_factor=None, eff_curve=None):
+                 transposition="perez", lid_pct=None, degradation_pct=None, beam_factor=None, eff_curve=None, mount=None):
     """Monthly and annual AC energy for kwp at one orientation from the hourly year. Same result shape as
     solar_pv.energy_yield, plus clipping and the lifetime table. `beam_factor` (8760 values, 0..1) scales the beam
-    component hour by hour: the share of the beam NOT blocked by 3D shading (diffuse and ground stay)."""
+    component hour by hour: the share of the beam NOT blocked by 3D shading (diffuse and ground stay).
+    `mount` (see mount_of): a single-axis tracker turns the plane hour by hour (tilt / azimuth are then ignored) and its
+    rows shade each other by the share `tracker_angles` returns when backtracking is off or held at the limit; a bifacial
+    module adds the rear irradiance x bifaciality x (1 - REAR_SHADING); `albedo` sets the ground reflection."""
     loss = dict(DEFAULT_LOSSES)
     loss.update(losses or {})
     gamma = module.get("k_pmax_pct", -0.35) / 100.0
     noct = module.get("noct_c", 44)
-    p = plane_of_array(tmy, tilt, azimuth_n, transposition, horizon)
+    mt = mount_of(mount)
+    row_shade = None
+    if mt and mt["type"] == "tracker":
+        el, az, _, _ = _sun(tmy)
+        _, tilt, azimuth_n, row_shade = tracker_angles(el, az, mt["axis_azimuth_deg"], mt["max_angle_deg"], mt["backtrack"], mt["gcr"])
+    p = plane_of_array(tmy, tilt, azimuth_n, transposition, horizon, mt["albedo"] if mt else None)
+    beam0 = float(p["beam"].sum())
+    if row_shade is not None:
+        p["beam"] = p["beam"] * (1.0 - row_shade)
+    beam_rs = float(p["beam"].sum())
     if beam_factor is not None:
         p["beam"] = p["beam"] * np.asarray(beam_factor, float)
-        p["poa"] = p["beam"] + p["sky"] + p["ground"]
-    beta = tilt * RAD
+    p["poa"] = p["beam"] + p["sky"] + p["ground"]
     cos_i = p["cos_i"]
     iam = module.get("iam_profile")                       # the manufacturer's table (an imported .PAN), else ASHRAE b0 = 0.05
     aoi = (lambda c: _iam_table(c, iam)) if iam else _aoi_factor
     f_beam = aoi(cos_i)
-    th_sky = (59.7 - 0.1388 * tilt + 0.001497 * tilt ** 2) * RAD
-    th_gnd = (90.0 - 0.5788 * tilt + 0.002693 * tilt ** 2) * RAD
-    f_sky = float(aoi(np.array(math.cos(th_sky))))
-    f_gnd = float(aoi(np.array(math.cos(th_gnd))))
-    g_eff = p["beam"] * f_beam + p["sky"] * f_sky + p["ground"] * f_gnd
+    tl = np.asarray(tilt, float)
+    th_sky = (59.7 - 0.1388 * tl + 0.001497 * tl ** 2) * RAD
+    th_gnd = (90.0 - 0.5788 * tl + 0.002693 * tl ** 2) * RAD
+    f_sky = aoi(np.cos(th_sky))
+    f_gnd = aoi(np.cos(th_gnd))
+    g_front = p["beam"] * f_beam + p["sky"] * f_sky + p["ground"] * f_gnd
+    g_eff = g_front
+    rear_eff = None
+    if mt and mt["bifaciality"] > 0:
+        rear = rear_irradiance(p["ghi"], p["dhi"], p["beam_h"], p["el"], p["az"], tilt, azimuth_n, mt["gcr"], mt["clearance_m"],
+                               mt["width_m"], mt["albedo"])
+        rear_eff = rear * mt["bifaciality"] * (1.0 - REAR_SHADING)
+        g_eff = g_front + rear_eff
     tair = np.asarray(tmy["t2m_c"], float)
-    tcell = tair + (noct - 20.0) / 800.0 * p["poa"]
+    tcell = tair + (noct - 20.0) / 800.0 * (p["poa"] + (rear_eff if rear_eff is not None else 0.0))
     pdc = kwp * g_eff / 1000.0 * (1 + gamma * (tcell - 25.0))
     pdc = np.where(g_eff > 0, pdc, 0.0)
     dc_f = 1.0
@@ -229,7 +332,21 @@ def hourly_yield(tmy, kwp, tilt, azimuth_n, module, losses=None, inverter_eff_pc
             "performance_ratio": round(annual / (kwp * poa_y), 3) if kwp > 0 and poa_y > 0 else 0.0,
             "clipping_kwh": round(clip_kwh, 0),
             "clipping_loss_pct": round(100.0 * clip_kwh / (annual + clip_kwh), 2) if annual + clip_kwh > 0 else 0.0,
-            "lifetime": years, "lid_pct": lid, "degradation_pct_yr": deg, "model": f"hourly, {transposition} sky"}
+            "lifetime": years, "lid_pct": lid, "degradation_pct_yr": deg, "model": f"hourly, {transposition} sky",
+            **_mount_figures(mt, g_front, rear_eff, beam0, beam_rs, row_shade)}
+
+
+def _mount_figures(mt, g_front, rear_eff, beam0, beam_rs, row_shade):
+    """What a ground mount adds to the result: the rear-side gain and the trackers' row-to-row beam loss, in %."""
+    if not mt:
+        return {}
+    out = {"mount": mt["type"]}
+    if rear_eff is not None:
+        f = float(np.sum(g_front))
+        out["bifacial_gain_pct"] = round(100.0 * float(np.sum(rear_eff)) / f, 2) if f > 0 else 0.0
+    if row_shade is not None:
+        out["row_shading_loss_pct"] = round(100.0 * (1.0 - beam_rs / beam0), 2) if beam0 > 0 else 0.0
+    return out
 
 
 # ---------------------------------------------------------------- annual 3D shading
