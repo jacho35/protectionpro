@@ -193,4 +193,33 @@ ok('Draw: Room from a shape is never a remembered mode (old projects with it ope
   assert.strictEqual(W.drawTool(), 'envelope');
 });
 
+ok('Envelope edit: corners and sides move before the walls are built, the doors ride along', () => {
+  const sq = { outer: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 800 }, { x: 0, y: 800 }], t: [0.23, 0.28, 0.23, 0.28],
+    gaps: [{ a: { x: 400, y: 0 }, b: { x: 500, y: 0 }, type: 'door' }] };
+  const e = W.envEditOf(sq);
+  assert.notStrictEqual(e.outer[0], sq.outer[0], 'a copy: the found outline is left alone');
+  assert.deepStrictEqual(e.gaps.map(g => [g.k, g.c, g.w]), [[0, 0.45, 100]]);
+  // slide the top side 100 px up (the right of 0 → 1 is +y, so −100): the door goes with it
+  W.envSlide(e, 0, e.outer.map(p => ({ ...p })), -100);
+  assert.deepStrictEqual([e.outer[0], e.outer[1]], [{ x: 0, y: -100 }, { x: 1000, y: -100 }]);
+  const g = W.envGapsOut(e)[0]; near(g.a.y, -100); near(g.a.x, 400); near(g.b.x, 500);
+  // a corner on the top side at x = 600: the door stays on the left half, both halves keep 230 mm
+  const i = W.envInsert(e, 0, { x: 600, y: -100 });
+  assert.strictEqual(i, 1); assert.strictEqual(e.outer.length, 5);
+  assert.deepStrictEqual(e.t, [0.23, 0.23, 0.28, 0.23, 0.28]);
+  assert.strictEqual(e.gaps[0].k, 0); near(W.envGapsOut(e)[0].a.x, 400);
+  // move that corner down: a step in the top side, the door still 1 m wide on its edge
+  e.outer[1] = { x: 600, y: 0 };
+  near(Math.hypot(W.envGapsOut(e)[0].b.x - W.envGapsOut(e)[0].a.x, W.envGapsOut(e)[0].b.y - W.envGapsOut(e)[0].a.y), 100, 1e-9);
+  // take it out again: one top side, the door back on it
+  assert(W.envRemove(e, 1)); assert.strictEqual(e.outer.length, 4); assert.strictEqual(e.t.length, 4);
+  assert.strictEqual(e.gaps[0].k, 0);
+  // the edited outline builds like a found one
+  const r = W.envelopeFromOutline(e.outer, { t: e.t, gaps: W.envGapsOut(e) });
+  assert(r && r.walls.length >= 4, 'walls built'); assert.strictEqual(r.openings, 1);
+  // a triangle keeps its 3 corners
+  const tri = W.envEditOf({ outer: [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 0, y: 500 }], t: null });
+  assert.strictEqual(W.envRemove(tri, 0), false); assert.strictEqual(tri.outer.length, 3);
+});
+
 console.log(`${n} passed`);

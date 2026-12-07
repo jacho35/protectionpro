@@ -1198,6 +1198,62 @@ const PlanWalls = {
     if (typeof PlanTools !== 'undefined') PlanTools.set('wall');
   },
 
+  // ── An envelope outline checked and edited before it is built (Draw › Envelope › Pick) ──
+  // e = { outer: [world px, the outside face], t: [m per edge] | null, gaps: [{ k, c, w, type }] } — a door / window
+  // rides on edge k at fraction c along it, w px wide, so it follows the edge when a corner or a side moves.
+  envEditOf(src) {
+    const outer = src.outer.map(p => ({ x: p.x, y: p.y }));
+    return { outer, t: src.t ? outer.map((_, k) => src.t[k]) : null, gaps: this._envGapsIn(outer, src.gaps || []) };
+  },
+  // World gaps [{a, b, type}] → each on the edge nearest its middle.
+  _envGapsIn(outer, world) {
+    const n = outer.length, out = [];
+    for (const g of world) {
+      const m = { x: (g.a.x + g.b.x) / 2, y: (g.a.y + g.b.y) / 2 };
+      let best = null;
+      for (let k = 0; k < n; k++) { const h = this._distSeg(m, outer[k], outer[(k + 1) % n]); if (!best || h.d < best.d) best = { k, d: h.d, c: h.t }; }
+      if (best) out.push({ k: best.k, c: best.c, w: Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y), type: g.type });
+    }
+    return out;
+  },
+  // The gaps back in the world, across their edge as it is now.
+  envGapsOut(e) {
+    const n = e.outer.length;
+    return e.gaps.map(g => {
+      const A = e.outer[g.k % n], B = e.outer[(g.k + 1) % n], L = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+      const ux = (B.x - A.x) / L * g.w / 2, uy = (B.y - A.y) / L * g.w / 2, mx = A.x + (B.x - A.x) * g.c, my = A.y + (B.y - A.y) * g.c;
+      return { a: { x: mx - ux, y: my - uy }, b: { x: mx + ux, y: my + uy }, type: g.type };
+    });
+  },
+  // A corner on edge k at `pt` (the edge's thickness goes to both halves) → the new corner's index.
+  envInsert(e, k, pt) {
+    const world = this.envGapsOut(e);
+    e.outer.splice(k + 1, 0, { x: pt.x, y: pt.y });
+    if (e.t) e.t.splice(k + 1, 0, e.t[k]);
+    e.gaps = this._envGapsIn(e.outer, world);
+    return k + 1;
+  },
+  // Take corner i out (its two edges become one, as thick as the longer was); an outline keeps 3 corners → false.
+  envRemove(e, i) {
+    const n = e.outer.length; if (n <= 3) return false;
+    const world = this.envGapsOut(e), prev = (i - 1 + n) % n, P = e.outer;
+    if (e.t) {
+      const lp = Math.hypot(P[i].x - P[prev].x, P[i].y - P[prev].y), li = Math.hypot(P[(i + 1) % n].x - P[i].x, P[(i + 1) % n].y - P[i].y);
+      e.t[prev] = lp >= li ? e.t[prev] : e.t[i];
+      e.t.splice(i, 1);
+    }
+    e.outer.splice(i, 1);
+    e.gaps = this._envGapsIn(e.outer, world);
+    return true;
+  },
+  // Slide edge k square to itself by d px (+ = to the right of a → b) from the corners in `base`.
+  envSlide(e, k, base, d) {
+    const n = e.outer.length, A = base[k], B = base[(k + 1) % n], L = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+    const nx = -(B.y - A.y) / L, ny = (B.x - A.x) / L;
+    e.outer[k] = { x: A.x + nx * d, y: A.y + ny * d };
+    e.outer[(k + 1) % n] = { x: B.x + nx * d, y: B.y + ny * d };
+  },
+
   /**
    * The one Building settings card (a folded <details>, its summary the values in use): outside / inside wall
    * thickness, the finish, the door gap, the shortest wall a detection keeps and the DXF wall layers. Draw, Detect and
@@ -1262,11 +1318,21 @@ const PlanWalls = {
     const s = this.settings(), by = s.envBy;
     const seg = (v, l) => `<button type="button" class="plan-btn" data-pw="envby" data-v="${v}" aria-pressed="${by === v}" style="flex:1;${by === v ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${l}</button>`;
     const help = {
-      pick: 'Point inside a building: the outside outline of its walls on the DXF lights up. Click to build it. Shift-click adds a building to a set (Enter builds the set), Alt-click takes one out.',
+      pick: 'Point inside a building: the outside outline of its walls on the DXF lights up. Click it to check and edit its corners and sides before the walls are built. Shift-click adds a building to a set (Enter takes the set), Alt-click takes one out.',
       corners: 'Click the outside corners of the building; click the first corner, or press Enter, to close it. Backspace takes one back, Esc cancels.',
       rect: 'Click two opposite outside corners, or press, drag and let go. Esc cancels.',
     }[by];
     const env = tool && tool._env;
+    if (by === 'pick' && tool && tool._edit) {
+      const n = tool._edit.length, c = tool._edit.reduce((a, e) => a + e.outer.length, 0);
+      return `<p style="font-size:13px;margin:4px 0 8px"><b>Check the outline${n > 1 ? 's' : ''} before ${n > 1 ? 'they are' : 'it is'} built.</b> ${n > 1 ? `${n} buildings, ` : ''}${c} corners. Nothing is built yet.</p>
+        <ul style="font-size:12px;color:var(--text-muted);margin:0 0 8px;padding-left:18px">
+          <li>Drag a corner to move it; drag a side to slide it square to itself.</li>
+          <li>Shift-click (or double-click) a side to add a corner there.</li>
+          <li>Alt-click (or double-click) a corner to take it out.</li>
+          <li>Backspace undoes the last change.</li></ul>
+        <div style="display:flex;gap:6px;margin-bottom:10px"><button type="button" class="plan-btn primary" data-pw="envbuild" style="flex:1">Build the walls (Enter)</button><button type="button" class="plan-btn" data-pw="envback">Back (Esc)</button></div>`;
+    }
     const found = by === 'pick' && env ? (env.err ? `<p style="font-size:12px;color:#b45309;margin:4px 0">${escHtml(env.err)}</p>` : `<p style="font-size:12px;color:var(--text-muted);margin:4px 0">${env.list.length} building outline${env.list.length === 1 ? '' : 's'} found on the drawing${tool._set && tool._set.length ? ` · ${tool._set.length} in the set` : ''}.</p>`) : '';
     return `<p style="font-size:13px;margin:4px 0 8px"><b>Only the outside walls of the building.</b> The outline is the building’s outside face; the walls go inwards from it, ${Math.round(s.tExt * 1000)} mm thick (Building)${by === 'pick' ? ', or as thick as the drawing shows them' : ''}.</p>
       <div class="plan-field"><label>Take the outline by</label>
@@ -1327,6 +1393,7 @@ const PlanWalls = {
     if (k === 'dmode' && isClick) { s.drawMode = t.dataset.v; PlanMarkup.markDirty(); PlanTools.set(this.DRAW_TOOLS[s.drawMode] || 'roomrect'); PlanMarkup.refreshProps(); return true; }
     if (k === 'dshape' && isClick) { if (typeof RoomShape !== 'undefined') RoomShape.open(); return true; }   // an action: Draw keeps its mode
     if (k === 'envby' && isClick) { s.envBy = t.dataset.v; PlanMarkup.markDirty(); const tl = PlanTools._tools.envelope; if (tl && PlanTools.active === tl) tl.reset(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); return true; }
+    if ((k === 'envbuild' || k === 'envback') && isClick) { const tl = PlanTools._tools.envelope; if (tl && tl._edit) { if (k === 'envbuild') tl._buildEdit(); else tl._leaveEdit(); } return true; }
     if (k === 'envroom' && isChange) { s.envRoom = t.checked; PlanMarkup.markDirty(); return true; }
     if (k === 'envopen' && isChange) { s.envOpenings = t.checked; PlanMarkup.markDirty(); return true; }
     if (k === 'envgap' && isChange) { const x = parseFloat(t.value); if (Number.isFinite(x)) s.envGap = Math.max(0.5, Math.min(10, x)); PlanMarkup.markDirty(); const tl = PlanTools._tools.envelope; if (tl && PlanTools.active === tl) tl.reset(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); return true; }
@@ -1749,8 +1816,12 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
   _pts: null,        // Corners: the corners clicked
   _a: null, _downAt: null,   // Rectangle: the first corner, and where a press began
   _hover: null,
+  _edit: null,       // Pick: the outlines being checked before they are built ([PlanWalls.envEditOf]); null = picking
+  _hist: [],         // Pick › edit: the outlines before each edit (Backspace)
+  _drag: null,       // Pick › edit: { j, kind: 'node' | 'edge', i | k, base, from, moved }
+  _hh: null,         // Pick › edit: the handle under the pointer
   _by() { return PlanWalls.settings().envBy; },
-  reset() { this._env = null; this._hoverEnv = null; this._set = []; this._pts = null; this._a = null; this._downAt = null; this._hover = null; },
+  reset() { this._env = null; this._hoverEnv = null; this._set = []; this._pts = null; this._a = null; this._downAt = null; this._hover = null; this._edit = null; this._hist = []; this._drag = null; this._hh = null; },
   onActivate() { this.reset(); if (this._by() === 'pick') this._find(); if (typeof PlanMarkup !== 'undefined') PlanMarkup.refreshProps(); },
   onDeactivate() { this.reset(); },
   cancel() { this._pts = null; this._a = null; this._downAt = null; this._set = []; },
@@ -1788,6 +1859,76 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
     return best;
   },
 
+  // ── Pick › edit: the found outline is shown with its corners before anything is built ──
+  _startEdit(ids) {
+    this._edit = ids.map(j => PlanWalls.envEditOf(this._env.list[j]));
+    this._set = []; this._hist = []; this._drag = null; this._hoverEnv = null;
+    PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true });
+  },
+  _leaveEdit() { this._edit = null; this._hist = []; this._drag = null; this._hh = null; PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); },
+  _buildEdit() { const list = this._edit.map(e => ({ outer: e.outer, t: e.t, gaps: PlanWalls.envGapsOut(e) })); this._build(list); },
+  _save() { this._hist.push(JSON.stringify(this._edit)); if (this._hist.length > 100) this._hist.shift(); },
+  _undoEdit() { if (!this._hist.length) return false; this._edit = JSON.parse(this._hist.pop()); PlanEngine.requestDraw({ fg: true }); return true; },
+  // The corner (within 8 px) or side (within 6 px) of an outline being edited under pt.
+  _handleAt(pt) {
+    if (!this._edit) return null;
+    const z = PlanEngine.view.zoom;
+    for (let j = 0; j < this._edit.length; j++) {
+      const P = this._edit[j].outer;
+      for (let i = 0; i < P.length; i++) if (Math.hypot(pt.x - P[i].x, pt.y - P[i].y) <= 8 / z) return { j, kind: 'node', i };
+    }
+    let best = null;
+    for (let j = 0; j < this._edit.length; j++) {
+      const P = this._edit[j].outer;
+      for (let k = 0; k < P.length; k++) {
+        const h = PlanWalls._distSeg(pt, P[k], P[(k + 1) % P.length]);
+        if (h.d <= 6 / z && (!best || h.d < best.d)) best = { j, kind: 'edge', k, d: h.d, at: { x: h.x, y: h.y } };
+      }
+    }
+    return best;
+  },
+  _editDown(pt, e) {
+    const h = this._handleAt(pt);
+    if (!h) { UI.toast('Drag a corner or a side of the outline. Enter builds it, Esc goes back to picking.', 'info', 3500); return; }
+    const ed = this._edit[h.j];
+    if (h.kind === 'node' && e && e.altKey) {
+      this._save();
+      if (!PlanWalls.envRemove(ed, h.i)) { this._hist.pop(); UI.toast('An outline keeps at least 3 corners.', 'info', 3000); }
+      this._hh = null; PlanEngine.requestDraw({ fg: true }); return;
+    }
+    if (h.kind === 'edge' && e && e.altKey) return;
+    this._save();
+    if (h.kind === 'edge' && e && e.shiftKey) {
+      const i = PlanWalls.envInsert(ed, h.k, h.at);
+      this._drag = { j: h.j, kind: 'node', i, moved: true };
+    } else if (h.kind === 'node') this._drag = { j: h.j, kind: 'node', i: h.i, moved: false };
+    else this._drag = { j: h.j, kind: 'edge', k: h.k, base: ed.outer.map(p => ({ x: p.x, y: p.y })), from: pt, moved: false };
+    PlanEngine.requestDraw({ fg: true });
+  },
+  _editMove(pt) {
+    const d = this._drag, ed = this._edit[d.j];
+    if (d.kind === 'node') { const q = PlanTools.snap(pt, { wantElements: false }); ed.outer[d.i] = { x: q.x, y: q.y }; this._hover = q; }
+    else {
+      const n = ed.outer.length, A = d.base[d.k], B = d.base[(d.k + 1) % n], L = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+      let off = ((pt.x - d.from.x) * -(B.y - A.y) + (pt.y - d.from.y) * (B.x - A.x)) / L;
+      const f = PlanEngine.factor();
+      if (f && AppState.planMarkup.settings.snapGrid) { const st = 0.05 / f; off = Math.round(off / st) * st; }
+      PlanWalls.envSlide(ed, d.k, d.base, off);
+    }
+    d.moved = true;
+    PlanEngine.requestDraw({ fg: true });
+  },
+  // Double-click on an outline being edited: on a corner takes it out, on a side puts a corner there.
+  dblAt(pt) {
+    if (!this._edit) return false;
+    const h = this._handleAt(pt); if (!h) return false;
+    this._save();
+    if (h.kind === 'node') { if (!PlanWalls.envRemove(this._edit[h.j], h.i)) { this._hist.pop(); UI.toast('An outline keeps at least 3 corners.', 'info', 3000); } }
+    else PlanWalls.envInsert(this._edit[h.j], h.k, h.at);
+    this._hh = null; PlanEngine.requestDraw({ fg: true });
+    return true;
+  },
+
   _build(list) {
     const s = PlanWalls.settings(); let n = 0, w = 0, op = 0, bad = 0;
     for (const e of list) {
@@ -1809,6 +1950,8 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
   },
   _rect(a, b) { return [{ x: a.x, y: a.y }, { x: b.x, y: a.y }, { x: b.x, y: b.y }, { x: a.x, y: b.y }]; },
   onMove(pt) {
+    if (this._drag) { this._editMove(pt); return; }
+    if (this._edit) { this._hh = this._handleAt(pt); this._hover = null; PlanEngine.requestDraw({ fg: true }); return; }
     if (this._by() === 'pick') this._hoverEnv = this._envAt(pt); else this._hover = this._snap(pt);
     PlanEngine.requestDraw({ fg: true });
   },
@@ -1816,11 +1959,12 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
     if (!PlanEngine.factor()) { UI.toast('Calibrate the plan first: walls are built at their real thickness.', 'warn', 5000); return; }
     const by = this._by();
     if (by === 'pick') {
+      if (this._edit) { this._editDown(pt, e); return; }
       const i = this._envAt(pt);
       if (i == null) { if (!(e && (e.shiftKey || e.altKey))) UI.toast(this._env.err || 'No building outline here: point inside a building on the drawing.', 'info', 4000); return; }
       if (e && e.altKey) { this._set = this._set.filter(j => j !== i); }
       else if (e && e.shiftKey) { this._set = this._set.includes(i) ? this._set.filter(j => j !== i) : this._set.concat([i]); }
-      else { const ids = this._set.includes(i) ? this._set : this._set.concat([i]); this._build(ids.map(j => this._env.list[j])); return; }
+      else { this._startEdit(this._set.includes(i) ? this._set : this._set.concat([i])); return; }
       PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true });
       return;
     }
@@ -1836,6 +1980,7 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
     this._pts.push(p); PlanEngine.requestDraw({ fg: true });
   },
   onUp(pt) {
+    if (this._drag) { if (!this._drag.moved) this._hist.pop(); this._drag = null; this._hover = null; PlanEngine.requestDraw({ fg: true }); return; }
     if (this._by() !== 'rect' || !this._a || !this._downAt) return;
     const q = this._snap(pt);
     if (Math.hypot(q.x - this._downAt.x, q.y - this._downAt.y) > 8 / PlanEngine.view.zoom) this._commitRect({ x: q.x, y: q.y });
@@ -1849,22 +1994,26 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
   _closeCorners() { const pts = this._pts; this._pts = null; this._build([{ outer: pts, t: null, gaps: [] }]); },
   // Backspace with a Pick set drops its last outline (before the editor's own Backspace can delete the selection).
   keyFirst(e) {
+    if (e.key === 'Backspace' && this._edit) { this._undoEdit(); return true; }
     if (e.key === 'Backspace' && this._by() === 'pick' && this._set.length) { this._set.pop(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); return true; }
     return false;
   },
   onKey(e) {
     const by = this._by();
     if (e.key === 'Enter') {
-      if (by === 'pick' && this._set.length) { this._build(this._set.map(j => this._env.list[j])); return true; }
+      if (this._edit) { this._buildEdit(); return true; }
+      if (by === 'pick' && this._set.length) { this._startEdit(this._set); return true; }
       if (by === 'corners' && this._pts && this._pts.length >= 3) { this._closeCorners(); return true; }
       return false;
     }
     if (e.key === 'Backspace') {
+      if (this._edit) { this._undoEdit(); return true; }
       if (by === 'pick' && this._set.length) { this._set.pop(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); return true; }
       if (by === 'corners' && this._pts) { this._pts.pop(); if (!this._pts.length) this._pts = null; PlanEngine.requestDraw({ fg: true }); return true; }
       return false;
     }
     if (e.key === 'Escape') {
+      if (this._edit) { this._leaveEdit(); return true; }
       if (this._pts || this._a || this._set.length) { this.cancel(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); return true; }
       PlanTools.set('select'); return true;
     }
@@ -1883,7 +2032,28 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
   drawOverlay(ctx, zoom) {
     const by = this._by();
     ctx.save();
-    if (by === 'pick' && this._env) {
+    if (this._edit) {
+      const hh = this._hh, dr = this._drag, r = 5 / zoom;
+      this._edit.forEach((ed, j) => {
+        this._drawBand(ctx, ed.outer, ed.t);
+        this._path(ctx, ed.outer, true); ctx.fillStyle = 'rgba(37,99,235,0.06)'; ctx.fill();
+        ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2.5 / zoom; ctx.stroke();
+        if (hh && hh.j === j && hh.kind === 'edge' && !dr) {
+          const P = ed.outer, a = P[hh.k], b = P[(hh.k + 1) % P.length];
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 5 / zoom; ctx.stroke();
+        }
+        for (const g of PlanWalls.envGapsOut(ed)) {   // the doors / windows it will get
+          ctx.beginPath(); ctx.moveTo(g.a.x, g.a.y); ctx.lineTo(g.b.x, g.b.y);
+          ctx.strokeStyle = g.type === 'window' ? '#0891b2' : '#d97706'; ctx.lineWidth = 6 / zoom; ctx.stroke();
+        }
+        ed.outer.forEach((p, i) => {
+          const on = (hh && hh.j === j && hh.kind === 'node' && hh.i === i) || (dr && dr.j === j && dr.kind === 'node' && dr.i === i), q = on ? r * 1.4 : r;
+          ctx.fillStyle = on ? '#2563eb' : '#fff'; ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.5 / zoom;
+          ctx.fillRect(p.x - q, p.y - q, 2 * q, 2 * q); ctx.strokeRect(p.x - q, p.y - q, 2 * q, 2 * q);
+        });
+      });
+    }
+    if (by === 'pick' && this._env && !this._edit) {
       this._env.list.forEach((e, i) => {
         const lit = i === this._hoverEnv, inSet = this._set.includes(i);
         if (lit || inSet) this._drawBand(ctx, e.outer, e.t);
@@ -1910,7 +2080,7 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
       }
     }
     ctx.restore();
-    if (h && by !== 'pick') PlanTools._drawSnapRing(ctx, h.x, h.y, h.snapped, zoom);
+    if (h && (by !== 'pick' || this._drag)) PlanTools._drawSnapRing(ctx, h.x, h.y, h.snapped, zoom);
   },
 });
 
