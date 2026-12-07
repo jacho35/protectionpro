@@ -4089,7 +4089,7 @@ button.link-mark:focus-visible { outline: 2px solid var(--accent, #2563eb); outl
 }
 .tcc-modal-content.tcc-ws > .modal-header { display: none; }
 .tcc-modal-content.tcc-ws .tcc-body { flex: 1; min-height: 0; }
-.tcc-modal-content.tcc-ws .tcc-mini-sld { width: 240px; }
+.tcc-modal-content.tcc-ws .tcc-mini-sld { width: 290px; }
 .tcc-modal-content.tcc-ws .tcc-chart-area { flex: 0 0 auto; border-left: 1px solid var(--border-color); }
 .tcc-modal-content.tcc-ws .tcc-side-panel { flex: 1; width: auto; min-width: 360px; padding: 0; gap: 0; overflow: hidden; }
 .tcc-side-tabs {
@@ -4157,3 +4157,61 @@ body.dark-mode .tcc-cell-bad { color: #ef9a9a; }
 .tcc-grid .tcc-grid-acts button { background: none; border: none; padding: 1px 3px; color: var(--text-secondary); cursor: pointer; border-radius: 3px; font-size: 12px; line-height: 1; }
 .tcc-grid .tcc-grid-acts button:hover { background: var(--bg-secondary); color: var(--text-primary); }
 .tcc-grid .tcc-grid-acts button.active { color: var(--accent); }
+
+/* Check tables (TCC._tblRender): the results panel's rp-* tables inside the TCC tab's panes */
+.tcc-tbl { --rp-w: 100%; font-size: 12px; margin: 0 -10px; }
+.tcc-tbl .rp-body { overflow: visible; }
+.tcc-tbl .rp-note-info { background: var(--bg-secondary); color: var(--text-secondary); }
+.tcc-tbl .rp-row.tcc-row-focus td { background: rgba(0, 120, 215, .16); }
+.tcc-tbl .rp-name .tcc-grid-swatch { margin-right: 6px; }
+.tcc-tbl .rp-foot { color: var(--text-muted); font-size: 11.5px; margin: 8px 0 0; }
+.tcc-tbl .rp-empty { color: var(--text-secondary); }
+.tcc-tbl .tcc-seq-timeline { margin: 0; }
+
+/* One-line tree (TCC._renderOneLineTree): the whole network in the TCC tab's left column */
+.tcc-ol-tools { display: inline-flex; gap: 4px; margin-left: auto; margin-right: 6px; }
+.tcc-ol-tools[hidden] { display: none; }
+.tcc-ol-tools .btn-small { text-transform: none; letter-spacing: 0; font-weight: 500; padding: 1px 7px; font-size: 11px; }
+.tcc-ol { padding: 0 6px; }
+.tcc-ol-row { position: relative; display: flex; align-items: stretch; min-height: 36px; border-radius: 5px; cursor: pointer; }
+/* Guides: one line down from each ancestor's symbol (symbol centres sit 28 px + 16 px per level in) */
+.tcc-ol-row::before { content: ''; position: absolute; left: 28px; top: 0; bottom: 0; width: max(0px, calc(var(--ol-pad) - 12px)); background-image: linear-gradient(to right, var(--border-color) 1.5px, transparent 1.5px); background-size: 16px 100%; pointer-events: none; }
+.tcc-ol-row.end .tcc-ol-sym::before { bottom: 50%; }
+.tcc-ol-row.root .tcc-ol-sym::before { top: 50%; }
+.tcc-ol-row.root.end .tcc-ol-sym::before { display: none; }
+.tcc-ol-row:hover { background: var(--bg-secondary); }
+.tcc-ol-indent { flex: none; width: var(--ol-pad); }
+.tcc-ol-fold, .tcc-ol-fold-sp { flex: none; width: 16px; align-self: center; }
+.tcc-ol-fold { border: 0; background: none; padding: 0; height: 18px; font-size: 10px; color: var(--text-secondary); cursor: pointer; border-radius: 3px; }
+.tcc-ol-fold:hover { background: var(--border-color); color: var(--text-primary); }
+.tcc-ol-sym { flex: none; width: 24px; position: relative; display: flex; align-items: center; justify-content: center; }
+.tcc-ol-sym::before { content: ''; position: absolute; left: 11px; top: 0; bottom: 0; width: 1.5px; background: var(--border-color); }
+.tcc-ol-sym svg { position: relative; background: var(--bg-secondary); stroke: var(--ol-c, var(--text-muted)); }
+.tcc-ol-text { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 3px 4px 3px 6px; }
+.tcc-ol-name { font-size: 12px; font-weight: 500; color: var(--ol-c, var(--text-primary)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tcc-ol-row[data-tcc-idx]:not([data-tcc-idx="-1"]) .tcc-ol-name { font-weight: 600; }
+.tcc-ol-sub { font-size: 10.5px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tcc-ol-row .tcc-grid-dot { align-self: center; margin: 0 4px; flex: none; }
+.tcc-ol-btn { flex: none; align-self: center; border: 0; background: none; width: 22px; height: 22px; border-radius: 4px; color: var(--text-secondary); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; font-size: 12px; }
+.tcc-ol-btn:hover { background: var(--border-color); color: var(--text-primary); }
+.tcc-ol-btn.on { background: var(--accent); color: #fff; }
+.tcc-ol-row.on-route .tcc-ol-sym::before { width: 4px; left: 10px; background: var(--accent); }
+.tcc-ol-row.on-route:not([data-tcc-idx]) .tcc-ol-sym svg, .tcc-ol-row.on-route[data-tcc-idx="-1"] .tcc-ol-sym svg { stroke: var(--accent); }
+.tcc-ol-row.faded .tcc-ol-text, .tcc-ol-row.faded .tcc-ol-sym svg { opacity: .55; }
+.tcc-ol-row.tab-off .tcc-ol-name { color: var(--text-secondary); font-weight: 500; }
+.tcc-ol-row.curve-hidden .tcc-ol-name { text-decoration: line-through; opacity: .6; }
+.tcc-ol-row.selected { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.tcc-ol-row.pair { background: rgba(0, 120, 215, .1); }
+.tcc-ol-row.flash { animation: tcc-ol-flash 1.2s ease-out; }
+@keyframes tcc-ol-flash { 0%, 40% { background: color-mix(in srgb, var(--accent) 30%, transparent); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .tcc-ol-row.flash { animation: none; box-shadow: inset 0 0 0 1.5px var(--accent); } }
+
+/* TCC tab: drag the chart column's right edge */
+.tcc-chart-resize { display: none; }
+.tcc-modal-content.tcc-ws .tcc-chart-resize { display: block; position: absolute; top: 0; right: -4px; width: 8px; height: 100%; cursor: col-resize; z-index: 6; touch-action: none; }
+.tcc-modal-content.tcc-ws .tcc-chart-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background .12s; }
+.tcc-modal-content.tcc-ws .tcc-chart-resize:hover::after,
+.tcc-modal-content.tcc-ws .tcc-chart-resize:focus-visible::after,
+.tcc-modal-content.tcc-ws .tcc-chart-resize.dragging::after { background: var(--accent); }
+.tcc-modal-content.tcc-ws .tcc-chart-resize:focus-visible { outline: none; }
+body.tcc-col-resizing, body.tcc-col-resizing * { cursor: col-resize !important; user-select: none; }

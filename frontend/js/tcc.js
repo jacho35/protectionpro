@@ -1536,6 +1536,7 @@ const TCC = {
     if (!host) return;
     const pane = document.getElementById('tcc-drawer-pane-fault');
     if (pane && pane.hidden) return; // drawn when the tab is shown
+    if (this._wsMounted) { this._wsFaultTables(host); return; }
     const fr = AppState.freshResult('faultResults');
     if (!fr || !fr.buses) {
       host.innerHTML = '<div class="tcc-coord-info">No fault study in this project. Run Fault Analysis to see fault levels, and trip times at the highest and lowest fault.</div>';
@@ -1969,6 +1970,7 @@ const TCC = {
       }
     }
     this._wsMounted = true;
+    this._bindChartResize(content.querySelector('.tcc-chart-area'));
     this._setDrawerOpen(true);
     this._showSideTab(this._sideTab);
     const body = content.querySelector('.tcc-body');
@@ -2029,11 +2031,70 @@ const TCC = {
     const mini = content.querySelector('.tcc-mini-sld');
     const others = mini && mini.offsetParent !== null ? mini.offsetWidth : 0;
     const maxW = Math.max(320, body.clientWidth - others - 360); // leave the tables panel at least 360 px
-    const w = Math.round(Math.max(320, Math.min(maxW, h * this.A3_PORTRAIT)));
+    const want = this._wsChartW > 0 ? this._wsChartW : h * this.A3_PORTRAIT;
+    const w = Math.round(Math.max(320, Math.min(maxW, want)));
     if (area.style.width !== w + 'px') {
       area.style.width = w + 'px';
       requestAnimationFrame(() => this.render());
     }
+  },
+
+  // The chart column's right edge drags wider or narrower (the tables panel gives way);
+  // a double-click goes back to the A3 fit. The width is kept for the next visit.
+  CHART_W_KEY: 'protectionpro-tcc-chart-width',
+  _wsChartW: (() => { try { return parseInt(localStorage.getItem('protectionpro-tcc-chart-width'), 10) || 0; } catch (e) { return 0; } })(),
+
+  _setChartWidth(w, save) {
+    this._wsChartW = w > 0 ? Math.round(w) : 0;
+    this._layoutWorkspace();
+    if (!save) return;
+    try {
+      if (this._wsChartW) localStorage.setItem(this.CHART_W_KEY, String(this._wsChartW));
+      else localStorage.removeItem(this.CHART_W_KEY);
+    } catch (e) { /* storage off */ }
+  },
+
+  _bindChartResize(area) {
+    if (!area || area.querySelector('.tcc-chart-resize')) return;
+    const h = document.createElement('div');
+    h.className = 'tcc-chart-resize';
+    h.setAttribute('role', 'separator');
+    h.setAttribute('aria-orientation', 'vertical');
+    h.setAttribute('aria-label', 'Chart width');
+    h.tabIndex = 0;
+    h.title = 'Drag to resize the chart · double-click to fit the A3 sheet';
+    area.appendChild(h);
+    h.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      h.setPointerCapture(e.pointerId);
+      const x0 = e.clientX, w0 = area.offsetWidth;
+      h.classList.add('dragging');
+      document.body.classList.add('tcc-col-resizing');
+      const move = ev => this._setChartWidth(w0 + ev.clientX - x0, false);
+      const up = () => {
+        h.removeEventListener('pointermove', move);
+        h.removeEventListener('pointerup', up);
+        h.removeEventListener('pointercancel', up);
+        h.classList.remove('dragging');
+        document.body.classList.remove('tcc-col-resizing');
+        this._setChartWidth(area.offsetWidth, true); // keep what the clamp allowed
+      };
+      h.addEventListener('pointermove', move);
+      h.addEventListener('pointerup', up);
+      h.addEventListener('pointercancel', up);
+    });
+    h.addEventListener('dblclick', () => this._setChartWidth(0, true));
+    h.addEventListener('keydown', e => {
+      const step = e.shiftKey ? 80 : 20;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        this._setChartWidth(area.offsetWidth + (e.key === 'ArrowRight' ? step : -step), true);
+      } else if (e.key === 'Home' || e.key === 'Enter') {
+        e.preventDefault();
+        this._setChartWidth(0, true);
+      }
+    });
   },
 
   // ── Resolve voltage at a component by tracing wires to a bus ──
@@ -4333,6 +4394,348 @@ const TCC = {
     return { iMax, iMin: Math.min(iMin, iMax), maxBus, minBus, minKind, usedMin };
   },
 
+  // ══════════════════════════════════════════════════════════════════════════
+  // ── Check tables (TCC tab): Coordination, Fault levels, Sequence, Distance ──
+  // Drawn like the results panel on the single line (same rp-* classes):
+  // summary + outcome, Needs attention and a name filter, a section per table
+  // with sortable columns, a status dot per row, a click opens the row's
+  // reasons and acts on the chart. Model: { summary, outcome?, notes, pre, sections:
+  // [{ id, title, nameLabel, cols: [{ key, label, num, title }], tools,
+  // rows: [{ id, name, status, cells: { key: { v, t } }, reasons, detail, search }] }], foot }
+  // ══════════════════════════════════════════════════════════════════════════
+  _tblState: {},
+  _tblLast: {},
+
+  _tst(key) { return this._tblState[key] || (this._tblState[key] = { attn: false, filter: '', sort: {}, open: null }); },
+  _tc(v, t) { return { v, t: t == null ? (v == null ? '—' : escHtml(String(v))) : t }; },
+
+  _tblRows(key, sec) {
+    const st = this._tst(key);
+    let rows = sec.rows;
+    if (st.attn) rows = rows.filter(r => r.status === 'fail' || r.status === 'warn');
+    const f = st.filter.trim().toLowerCase();
+    if (f) rows = rows.filter(r => (r.search || r.name).toLowerCase().includes(f));
+    const s = st.sort[sec.id] || sec.defaultSort;
+    if (s) {
+      const rank = { fail: 0, warn: 1, ok: 2, info: 3 };
+      const val = (r) => s.col === 'name' ? String(r.name) : s.col === 'status' ? rank[r.status] : r.cells[s.col]?.v;
+      rows = [...rows].sort((a, b) => {
+        const x = val(a), y = val(b);
+        if (x == null && y == null) return 0;
+        if (x == null) return 1;
+        if (y == null) return -1;
+        const c = (typeof x === 'number' && typeof y === 'number') ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
+        return c * s.dir;
+      });
+    }
+    return rows;
+  },
+
+  // Draw model `m` into `host` as table set `key`; onPick(row) runs on a row click
+  _tblRender(key, host, m, onPick) {
+    if (!host) return;
+    this._tblLast[key] = { host, m, onPick };
+    const st = this._tst(key);
+    let nFail = 0, nWarn = 0, nRows = 0;
+    for (const s of m.sections || []) for (const r of s.rows || []) { nRows++; if (r.status === 'fail') nFail++; else if (r.status === 'warn') nWarn++; }
+    const attn = nFail + nWarn;
+    const outcome = m.outcome != null ? m.outcome : !nRows ? ''
+      : attn ? `${nFail ? `<b class="rp-fail">${nFail} fail</b>` : '0 fail'} · ${nWarn ? `<b class="rp-warn">${nWarn} warning${nWarn === 1 ? '' : 's'}</b>` : '0 warnings'}`
+        : (m.sections.every(s => (s.rows || []).every(r => r.status === 'info')) ? `${nRows} row${nRows === 1 ? '' : 's'}` : '<b class="rp-ok">all clear</b>');
+    const icon = { fail: '✗', warn: '⚠', info: 'ⓘ', ok: '✓' };
+    const notes = (m.notes || []).length ? `<div class="rp-notes">${m.notes.map(x => `<div class="rp-note rp-note-${escHtml(x.level)}">${icon[x.level] || '⚠'} ${x.html || escHtml(x.text)}</div>`).join('')}</div>` : '';
+    let body = '';
+    for (const sec of m.sections || []) {
+      const tools = sec.tools || '';
+      if (!sec.rows) { body += `<section class="rp-sec"><div class="rp-sec-head"><span class="rp-sec-title">${escHtml(sec.title || '')}</span>${tools}</div><div class="rp-html">${sec.html || ''}</div></section>`; continue; }
+      const rows = this._tblRows(key, sec);
+      const s = st.sort[sec.id] || sec.defaultSort || {};
+      const th = (k, label, num, title) => {
+        const on = s.col === k;
+        return `<th class="${num ? 'rp-num' : ''}" data-tbl-sort="${escHtml(sec.id)}:${escHtml(k)}" aria-sort="${on ? (s.dir > 0 ? 'ascending' : 'descending') : 'none'}"${title ? ` title="${escHtml(title)}"` : ''}>${escHtml(label)}${on ? (s.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+      };
+      body += `<section class="rp-sec" data-tbl-sec="${escHtml(sec.id)}"><div class="rp-sec-head"><span class="rp-sec-title">${escHtml(sec.title)}</span><span class="rp-sec-n">${rows.length === sec.rows.length ? rows.length : `${rows.length} of ${sec.rows.length}`}</span>${tools}</div>`;
+      if (!rows.length) { body += `<p class="rp-empty">${sec.rows.length ? 'No rows match.' : escHtml(sec.empty || 'None.')}</p></section>`; continue; }
+      body += `<div class="rp-scroll"><table class="rp-table"><thead><tr>${th('status', '', false, 'Status')}${th('name', sec.nameLabel || 'Name')}${sec.cols.map(c => th(c.key, c.label, c.num, c.title)).join('')}</tr></thead><tbody>`;
+      for (const r of rows) {
+        const rk = `${sec.id}:${r.id}`;
+        const open = st.open === rk;
+        body += `<tr class="rp-row rp-st-${escHtml(r.status)}${open ? ' rp-open' : ''}${r.focus ? ' tcc-row-focus' : ''}" data-tbl-row="${escHtml(rk)}" tabindex="0" aria-expanded="${open}">`
+          + `<td class="rp-stc"><span class="rv-dot rv-${escHtml(r.status)}" aria-label="${escHtml(r.status)}"></span></td><td class="rp-name">${r.nameHtml || escHtml(r.name)}</td>`
+          + sec.cols.map(c => `<td class="${c.num ? 'rp-num' : ''}">${r.cells[c.key] ? r.cells[c.key].t : '—'}</td>`).join('') + '</tr>';
+        if (open) {
+          const reasons = r.reasons || [];
+          body += `<tr class="rp-detail"><td colspan="${sec.cols.length + 2}"><div class="rp-detail-in">`
+            + (reasons.length ? `<ul class="rp-reasons">${reasons.map(x => `<li>${escHtml(x)}</li>`).join('')}</ul>`
+              : r.detail ? '' : `<div class="rp-noreason">${r.status === 'info' ? 'Information only.' : 'Passes every check.'}</div>`)
+            + (r.detail ? `<div class="rp-more">${r.detail}</div>` : '') + '</div></td></tr>';
+        }
+      }
+      body += '</tbody></table></div></section>';
+    }
+    if (!(m.sections || []).length && m.empty) body = `<p class="rp-empty">${escHtml(m.empty)}</p>`;
+    if (m.foot) body += `<p class="rp-foot">${escHtml(m.foot)}</p>`;
+    const hasRows = (m.sections || []).some(s => s.rows && s.rows.length);
+    const focusFilter = document.activeElement && document.activeElement.matches && document.activeElement.matches(`[data-tbl-filter="${key}"]`);
+    host.innerHTML = `<div class="tcc-tbl">
+      ${m.pre || ''}
+      ${m.summary || outcome ? `<div class="rp-sum"><span class="rp-how">${escHtml(m.summary || '')}</span><span class="rp-outcome">${outcome}</span></div>` : ''}
+      ${hasRows ? `<div class="rp-bar">
+        <button type="button" class="rp-btn" data-tbl-attn aria-pressed="${st.attn}"${attn || st.attn ? '' : ' disabled'} title="Show only rows that fail or warn">Needs attention · ${attn}</button>
+        <input type="search" class="rp-filter" data-tbl-filter="${key}" placeholder="Filter by name" value="${escHtml(st.filter)}" aria-label="Filter by name">
+      </div>` : ''}
+      <div class="rp-body">${notes}${body}</div></div>`;
+    if (focusFilter) { const f = host.querySelector('[data-tbl-filter]'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+    if (host._tblBound !== key) { host._tblBound = key; this._tblBind(host, key); }
+    if (m.after) m.after(host); // controls inside the tables, bound on every draw
+  },
+
+  _tblRedraw(key) {
+    const l = this._tblLast[key];
+    if (l) this._tblRender(key, l.host, l.m, l.onPick);
+  },
+
+  // One set of delegated handlers per host (the content is redrawn often)
+  _tblBind(host, key) {
+    host.addEventListener('click', (e) => {
+      const l = this._tblLast[key];
+      if (!l || l.host !== host) return;
+      const st = this._tst(key);
+      const sortEl = e.target.closest('[data-tbl-sort]');
+      if (sortEl) {
+        const [sec, col] = sortEl.dataset.tblSort.split(':');
+        const cur = st.sort[sec];
+        st.sort[sec] = cur && cur.col === col ? { col, dir: -cur.dir } : { col, dir: col === 'name' || col === 'status' ? 1 : -1 };
+        this._tblRedraw(key);
+        return;
+      }
+      if (e.target.closest('[data-tbl-attn]')) { st.attn = !st.attn; this._tblRedraw(key); return; }
+      if (e.target.closest('input, select, button, a, .rp-detail')) return;
+      const tr = e.target.closest('[data-tbl-row]');
+      if (!tr) return;
+      const rk = tr.dataset.tblRow;
+      st.open = st.open === rk ? null : rk;
+      const secId = rk.slice(0, rk.indexOf(':')), id = rk.slice(rk.indexOf(':') + 1);
+      const sec = l.m.sections.find(s => s.id === secId);
+      const row = sec && sec.rows.find(r => String(r.id) === id);
+      this._tblRedraw(key);
+      if (row && l.onPick) l.onPick(row, st.open === rk);
+      host.querySelector(`[data-tbl-row="${CSS.escape(rk)}"]`)?.focus({ preventScroll: true });
+    });
+    host.addEventListener('keydown', (e) => {
+      const tr = e.target.closest && e.target.closest('[data-tbl-row]');
+      if (tr && e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tr.click(); }
+    });
+    host.addEventListener('input', (e) => {
+      if (!e.target.matches('[data-tbl-filter]')) return;
+      this._tst(key).filter = e.target.value;
+      this._tblRedraw(key);
+    });
+  },
+
+  _fmtDt(t) { return t >= 1 ? t.toFixed(2) + ' s' : (t * 1000).toFixed(0) + ' ms'; },
+
+  // Coordination: one row per graded pair (the worst test point)
+  _wsCoordTable(resultsDiv, rows, { preview, generic, hasTopology, pathSet, visible }) {
+    const busName = (id) => id ? (AppState.components.get(id)?.props?.name || id) : null;
+    const st = { pass: 'ok', warn: 'warn', fail: 'fail' };
+    const out = rows.map(r => {
+      const cells = { up: this._tc(r.up.name) };
+      const reasons = [];
+      if (r.ratioRule) {
+        const ratio = r.ratio > 0 ? `${r.ratio.toFixed(2)}:1` : '?:1';
+        cells.at = this._tc(null);
+        cells.margin = this._tc(r.ratio || null, `fuse ratio ${ratio}`);
+        cells.req = this._tc(1.6, '≥ 1.6:1');
+        cells.slack = this._tc(null);
+        if (r.status !== 'pass') reasons.push(`Fuse ratio ${ratio}: fuse-to-fuse selectivity needs at least 1.6:1 (2:1 recommended).`);
+      } else {
+        const bus = busName(r.tp.busId);
+        cells.at = this._tc(r.tp.amps, `${this._fmtKA(r.tp.amps)}${bus ? ` <span class="tcc-coord-info">${escHtml(bus)} ${r.tp.earth ? 'SLG' : '3Φ'}</span>` : ''}`);
+        cells.margin = this._tc(r.margin, `<span class="${r.status === 'fail' ? 'tcc-margin-fail' : ''}">${this._fmtDt(r.margin)}</span>`);
+        cells.req = this._tc(r.required, this._fmtDt(r.required));
+        cells.slack = this._tc(r.slack, (r.slack < 0 ? '−' : '+') + this._fmtDt(Math.abs(r.slack)));
+        if (r.status === 'fail') reasons.push(`${r.up.name} trips only ${this._fmtDt(r.margin)} after ${r.down.name} at ${this._fmtKA(r.tp.amps)}${bus ? ` (${bus} ${r.tp.earth ? 'earth fault' : '3-phase'})` : ''}; the grading margin is ${this._fmtDt(r.required)}.`);
+        else if (r.status === 'warn') reasons.push('Graded, with a note on this pair.');
+      }
+      if (r.assumed) reasons.push('Order assumed: no source-to-load path was found between these two, so the faster one is taken as downstream.');
+      return { id: r.key, name: r.down.name, status: st[r.status], cells, reasons, focus: r.key === this._pairFocus,
+        search: `${r.down.name} ${r.up.name}`, detail: reasons.length ? '' : '' };
+    });
+    const notes = [];
+    if (generic) notes.push({ level: 'info', text: 'No fault study in this project: pairs are graded at generic test currents (500 A – 20 kA). Run Fault Analysis to grade at the real fault levels.' });
+    if (!hasTopology && rows.length) notes.push({ level: 'warn', text: 'Order assumed — no source-to-load topology found.' });
+    if (!pathSet && this._miniSLDEndpointDeviceIdx < 0 && rows.length > 12) notes.push({ level: 'info', text: 'Set a furthest grading point (⇥ on a device) to check one path at a time.' });
+    this._tblRender('coord', resultsDiv, {
+      pre: preview,
+      summary: `Grading margin ${this._fmtDt(this.gradingMargin || 0.3)}${pathSet ? ' · on this path' : ''} · click a pair to show it on the chart`,
+      notes,
+      sections: [{ id: 'pairs', title: 'Graded pairs', nameLabel: hasTopology ? 'Downstream' : 'Downstream (assumed)', defaultSort: { col: 'status', dir: 1 },
+        empty: `No ${hasTopology ? 'in-series' : 'comparable'} device pairs to grade${pathSet ? ' on this path' : ''}.`,
+        cols: [{ key: 'up', label: hasTopology ? 'Upstream' : 'Upstream (assumed)' },
+          { key: 'at', label: 'At current', num: true, title: 'The test point with the least margin (a fault-study level where there is one)' },
+          { key: 'margin', label: 'Margin', num: true, title: 'Upstream trip time minus downstream trip time' },
+          { key: 'req', label: 'Required', num: true, title: 'The grading margin this pair needs' },
+          { key: 'slack', label: 'Slack', num: true, title: 'Margin minus required: negative fails' }],
+        rows: out }],
+      foot: visible.some(d => d.deviceType === 'fuse') ? 'Fuse curves are a representative gG characteristic fitted to the IEC 60269-1 gates, not a manufacturer’s curve — confirm final fuse grading against manufacturer data.' : '',
+    }, (row) => this._focusPair(row.id));
+  },
+
+  // Detect miscoordination: one row per issue (replaces the pair table until the next check)
+  _wsMiscoordTable(resultsDiv, message, violations) {
+    const sev = { critical: 'fail', warning: 'warn', marginal: 'warn' };
+    const fmt = (t) => this._fmtDt(t);
+    this._tblRender('coord', resultsDiv, {
+      summary: 'Detect miscoordination · every pair on every path, at every fault level',
+      outcome: message ? '' : !violations || !violations.length ? '<b class="rp-ok">no miscoordination</b>' : undefined,
+      notes: message ? [{ level: 'info', text: String(message).replace(/<[^>]+>/g, '') }] : [],
+      sections: message ? [] : [{ id: 'mis', title: 'Miscoordination', nameLabel: 'Downstream', defaultSort: { col: 'status', dir: 1 },
+        empty: 'No miscoordination detected: every device trips in the right order.',
+        cols: [{ key: 'up', label: 'Upstream' }, { key: 'issue', label: 'Issue' },
+          { key: 'at', label: 'At', num: true }, { key: 'tu', label: 'Upstream t', num: true }, { key: 'td', label: 'Downstream t', num: true }],
+        rows: (violations || []).map((v, i) => ({ id: String(i), name: v.downstream || '—', status: sev[v.severity] || 'warn',
+          search: `${v.downstream || ''} ${v.upstream || ''}`,
+          reasons: [v.issue], cells: { up: this._tc(v.upstream || '—'), issue: this._tc(v.issue),
+            at: this._tc(v.current ?? null, v.current != null ? this._fmtKA(v.current) : '—'),
+            tu: this._tc(v.tUpstream ?? null, v.tUpstream != null ? fmt(v.tUpstream) : '—'),
+            td: this._tc(v.tDownstream ?? null, v.tDownstream != null ? fmt(v.tDownstream) : '—') } })) }],
+      foot: 'Change a setting, or press Detect again, to go back to the graded pairs.',
+    }, (row) => {
+      const v = violations[+row.id];
+      const up = v && this.devices.find(d => d.name === v.upstream), dn = v && this.devices.find(d => d.name === v.downstream);
+      if (up && dn) this._focusPair(`${up.id}|${dn.id}`);
+    });
+  },
+
+  // Fault levels: trip times at the highest and lowest fault, then the buses
+  _wsFaultTables(host) {
+    const fr = AppState.freshResult('faultResults');
+    if (!fr || !fr.buses) {
+      this._tblRender('fault', host, { sections: [], empty: 'No fault study in this project. Run Fault Analysis to see fault levels, and trip times at the highest and lowest fault.' });
+      return;
+    }
+    const o = this._fo();
+    const hasMin = !!(AppState.freshResult('faultResultsMin') && AppState.freshResult('faultResultsMin').buses);
+    const devs = this._getVisibleDevicesForTab().filter(d => d.visible && d.deviceType !== 'motor_start' && d.deviceType !== 'custom_curve')
+      .map(d => ({ d, r: this._deviceFaultRange(d) })).filter(x => x.r);
+    const tCell = (t, limit, slowAt) => {
+      if (limit) return this._tc(t != null && isFinite(t) ? t : null, `${t == null || !isFinite(t) ? 'ok' : this._fmtTime(t)} <span class="tcc-coord-info">limit</span>`);
+      if (t == null || !isFinite(t) || t <= 0) return this._tc(Infinity, '<span class="tcc-ft-bad">no trip</span>');
+      const slow = slowAt && t > this.MIN_FAULT_SLOW_S;
+      return this._tc(t, `<span class="${slow ? 'tcc-ft-slow' : ''}">${this._fmtTime(t)}</span>`);
+    };
+    const devRows = devs.map(({ d, r }) => {
+      const tMin = this._deviceTripTime(d, r.iMin), tMax = this._deviceTripTime(d, r.iMax);
+      const limit = d.deviceType === 'cable_thermal' || d.deviceType === 'xfmr_thermal';
+      const reasons = [];
+      let status = limit ? 'info' : 'ok';
+      if (!limit) {
+        if (!(tMin > 0 && isFinite(tMin))) { status = 'fail'; reasons.push(`Does not trip at the lowest fault, ${this._fmtKA(r.iMin)} (${r.minBus} ${r.minKind}).`); }
+        else if (tMin > this.MIN_FAULT_SLOW_S) { status = 'warn'; reasons.push(`Takes ${this._fmtTime(tMin)} at the lowest fault, ${this._fmtKA(r.iMin)} (${r.minBus} ${r.minKind}) — slower than ${this.MIN_FAULT_SLOW_S} s.`); }
+        if (!(tMax > 0 && isFinite(tMax))) { status = 'fail'; reasons.push(`Does not trip at the highest fault, ${this._fmtKA(r.iMax)} (${r.maxBus}).`); }
+      }
+      return { id: String(this.devices.indexOf(d)), name: d.name, status, reasons,
+        nameHtml: `<span class="tcc-grid-swatch" style="background:${escHtml(d.color)}"></span>${escHtml(d.name)}`,
+        cells: {
+          imin: this._tc(r.iMin, `${this._fmtKA(r.iMin)} <span class="tcc-coord-info">${escHtml(r.minBus)} ${r.minKind}</span>`),
+          tmin: tCell(tMin, limit, true),
+          imax: this._tc(r.iMax, `${this._fmtKA(r.iMax)} <span class="tcc-coord-info">${escHtml(r.maxBus)}</span>`),
+          tmax: tCell(tMax, limit, false) } };
+    });
+    const extra = new Set(o.extra);
+    const entries = this._faultEntriesFor(this._faultPaneAll ? 'all' : undefined);
+    const n2 = (x) => x ? x.toFixed(2) : '—';
+    const busRows = entries.map(e => ({ id: e.id, name: e.name, status: 'info',
+      reasons: e.inScope ? [] : ['Off the chart’s scope (not on the path or tab shown).'],
+      nameHtml: `${escHtml(e.name)}${e.inScope ? '' : ' <span class="tcc-coord-info">off scope</span>'}`,
+      cells: {
+        show: this._tc(extra.has(e.id) ? 1 : 0, `<input type="checkbox" data-fault-bus="${escHtml(e.id)}" ${extra.has(e.id) ? 'checked' : ''} aria-label="Show ${escHtml(e.name)} on the chart">`),
+        kv: this._tc(e.kv ?? null), ik3: this._tc(e.ik3 || null, n2(e.ik3)), ik1: this._tc(e.ik1 || null, n2(e.ik1)),
+        mn1: this._tc(e.mn1 || null, n2(e.mn1)), ip: this._tc(e.ip || null, n2(e.ip)) } }));
+    this._tblRender('fault', host, {
+      summary: `Ik″ from the last Fault Analysis${hasMin ? ' · minimum from the minimum-fault study' : ''}`,
+      notes: hasMin ? [] : [{ level: 'info', text: 'No minimum-fault study: the lowest fault is the lower of Ik1 and Ik″ 3-phase from the maximum study — an estimate. Run Fault Analysis to refresh it.' }],
+      sections: [
+        { id: 'trip', title: 'Trip time at the highest and the lowest fault', nameLabel: 'Device', empty: 'No visible device is reached by the study.',
+          cols: [{ key: 'imin', label: 'Lowest fault', num: true }, { key: 'tmin', label: 'Trip time', num: true, title: `Amber when slower than ${this.MIN_FAULT_SLOW_S} s` },
+            { key: 'imax', label: 'Highest fault', num: true }, { key: 'tmax', label: 'Trip time', num: true }],
+          rows: devRows.sort((a, b) => this._depthOf(this.devices[+a.id]) - this._depthOf(this.devices[+b.id])) },
+        { id: 'buses', title: 'Fault levels (kA)', nameLabel: 'Bus', defaultSort: { col: 'ik3', dir: -1 }, empty: 'No buses in scope.',
+          tools: `<button type="button" class="rp-btn rp-small" id="btn-tcc-fault-all" aria-pressed="${!!this._faultPaneAll}" title="${this._faultPaneAll ? 'Only the buses on the chart’s scope' : 'Every bus of the study'}">${this._faultPaneAll ? 'Buses in scope' : 'All buses'}</button>`,
+          cols: [{ key: 'show', label: 'Show', title: 'Mark this bus’s fault on the chart' }, { key: 'kv', label: 'kV', num: true },
+            { key: 'ik3', label: 'Ik″ 3Φ', num: true }, { key: 'ik1', label: 'Ik1', num: true },
+            ...(hasMin ? [{ key: 'mn1', label: 'Ik1 min', num: true }] : []), { key: 'ip', label: 'ip', num: true }],
+          rows: busRows },
+      ],
+      after: (h) => {
+        h.querySelectorAll('[data-fault-bus]').forEach(cb => cb.addEventListener('change', () => this._toggleFaultBus(cb.dataset.faultBus, cb.checked)));
+        h.querySelector('#btn-tcc-fault-all')?.addEventListener('click', () => { this._faultPaneAll = !this._faultPaneAll; this._renderFaultPane(); });
+      },
+    }, (row) => { if (/^\d+$/.test(row.id) && this.devices[+row.id]) this.selectDevice(+row.id); });
+  },
+
+  // Sequence of operation: one row per faulted bus
+  _wsSequenceTable(host, busResults, errorMessage) {
+    if (errorMessage || !busResults || !busResults.length) {
+      this._tblRender('seq', host, { sections: [], empty: errorMessage ? String(errorMessage).replace(/<[^>]+>/g, '') : 'No buses with fault results found on protection paths.' });
+      return;
+    }
+    const roleIcon = { primary: '①', backup: '②', final: '③', failed: '✘' };
+    const roleClass = { primary: 'tcc-role-primary', backup: 'tcc-role-backup', final: 'tcc-role-final', failed: 'tcc-role-failed' };
+    const opCell = (op) => op ? this._tc(op.operates ? op.tripTime : Infinity, `${escHtml(op.name)} <span class="tcc-coord-info">${op.operates ? this._fmtTime(op.tripTime) : 'no trip'}</span>`) : this._tc(null);
+    const rows = busResults.map((b, i) => {
+      const byRole = (role) => b.sequence.find(op => op.role === role);
+      const worst = b.violations.some(v => v.severity === 'critical') ? 'fail' : b.violations.length ? 'warn' : 'ok';
+      const timeline = b.sequence.map(op => `<span class="tcc-seq-device ${roleClass[op.role] || ''}">${roleIcon[op.role] || ''} ${escHtml(op.name)}: ${op.operates ? this._fmtTime(op.tripTime) : 'NO TRIP'}</span>`).join('<span class="tcc-seq-arrow">→</span>');
+      return { id: String(i), name: b.busName, status: worst,
+        search: `${b.busName} ${b.sequence.map(op => op.name).join(' ')}`,
+        reasons: b.violations.map(v => v.message).concat((b.backupNotes || []).map(v => v.message).filter(Boolean)),
+        detail: `<div class="tcc-seq-timeline">${timeline}</div>`,
+        cells: { i: this._tc(b.faultCurrentA, `${this._fmtKA(b.faultCurrentA)} <span class="tcc-coord-info">${escHtml(b.faultType || '')}</span>`),
+          p: opCell(byRole('primary')), b: opCell(byRole('backup')), f: opCell(byRole('final')),
+          clr: this._tc(b.clearedAtS, b.clearedAtS != null ? this._fmtTime(b.clearedAtS) : '<span class="tcc-ft-bad">not cleared</span>') } };
+    });
+    this._tblRender('seq', host, {
+      summary: 'Primary → backup → final at each faulted bus · click a bus for its timeline',
+      sections: [{ id: 'buses', title: 'Faulted buses', nameLabel: 'Bus', defaultSort: { col: 'status', dir: 1 },
+        cols: [{ key: 'i', label: 'Fault', num: true }, { key: 'p', label: '① Primary' }, { key: 'b', label: '② Backup' },
+          { key: 'f', label: '③ Final' }, { key: 'clr', label: 'Cleared', num: true, title: 'Trip plus breaker opening time of the device that clears it' }],
+        rows }],
+    }, (row, open) => {
+      const b = busResults[+row.id];
+      const p = b && b.sequence.find(op => op.role === 'primary');
+      if (open && p && p.device) { const i = this.devices.indexOf(p.device); if (i >= 0 && i !== this.selectedDeviceIndex) this.selectDevice(i); }
+    });
+  },
+
+  // Distance zones: one row per relay, configured against computed reach
+  _wsDistanceTable(host, rows, staleFault) {
+    if (typeof rows === 'string') { this._tblRender('dist', host, { sections: [], empty: rows }); return; }
+    const out = rows.map(row => {
+      const name = row.relay.props?.name || row.relay.id;
+      if (row.error) return { id: row.relay.id, name, status: 'warn', reasons: [row.error], cells: {} };
+      const { result, cfg, flags } = row;
+      const z = (n) => {
+        const c = cfg[`z${n}`], k = result[`z${n}Computed`];
+        const bad = flags.some(f => f.startsWith(`Zone ${n}`));
+        return this._tc(c, `<span class="${bad ? 'tcc-margin-fail' : ''}">${c.toFixed(2)}</span> <span class="tcc-coord-info">/ ${k != null ? k.toFixed(2) : '—'}</span>`);
+      };
+      return { id: row.relay.id, name, status: flags.length ? 'warn' : 'ok', reasons: flags,
+        cells: { z1: z(1), z2: z(2), z3: z(3), inf: this._tc(result.infeedFactor ?? null, result.infeedFactor != null ? result.infeedFactor.toFixed(2) + '×' : '—') },
+        detail: `<button type="button" class="rp-btn rp-small tcc-apply-distance-zones" data-relay-id="${escHtml(row.relay.id)}" data-z1="${escHtml(result.z1Computed)}" data-z2="${escHtml(result.z2Computed)}" data-z3="${escHtml(result.z3Computed)}">Apply computed zones to ${escHtml(name)}</button>` };
+    });
+    this._tblRender('dist', host, {
+      summary: 'Configured reach / computed reach (Ω), from the line and transformer impedances and the infeed · click a relay for its notes',
+      notes: staleFault ? [{ level: 'warn', text: 'Fault results are missing or out of date: the infeed-corrected checks are skipped until Fault Analysis is run again. The reach without infeed is still shown.' }] : [],
+      sections: [{ id: 'relays', title: 'Distance relays', nameLabel: 'Relay',
+        cols: [{ key: 'z1', label: 'Z1', num: true }, { key: 'z2', label: 'Z2', num: true }, { key: 'z3', label: 'Z3', num: true },
+          { key: 'inf', label: 'Infeed', num: true, title: 'Infeed factor at the remote bus, from the fault study' }],
+        rows: out }],
+      after: (h) => this._bindApplyZones(h),
+    }, (row) => { const i = this.devices.findIndex(d => d.id === row.id); if (i >= 0 && i !== this.selectedDeviceIndex) this.selectDevice(i); });
+  },
+
   _fmtTime(t) {
     if (t == null || !isFinite(t)) return 'no trip';
     return t >= 1 ? t.toFixed(2) + ' s' : (t * 1000).toFixed(t < 0.01 ? 1 : 0) + ' ms';
@@ -5201,9 +5604,7 @@ const TCC = {
   // Refresh just the status dots (after a coordination check), keeping focus
   _refreshGridStatus() {
     if (!this._wsMounted) return;
-    const list = document.getElementById('tcc-device-list');
-    if (!list) return;
-    list.querySelectorAll('.tcc-grid-dot[data-index]').forEach(dot => {
+    document.querySelectorAll('#tcc-device-list .tcc-grid-dot[data-index], #tcc-mini-sld-content .tcc-grid-dot[data-index]').forEach(dot => {
       const dev = this.devices[parseInt(dot.dataset.index)];
       if (!dev) return;
       const s = this._gridStatus(dev);
@@ -6443,6 +6844,12 @@ const TCC = {
     const nPass = rows.length - nFail - nWarn;
     const pill = { pass: '<span class="tcc-status tcc-status-pass">✓ Pass</span>', warn: '<span class="tcc-status tcc-status-warn">! Note</span>', fail: '<span class="tcc-status tcc-status-fail">✗ Fail</span>' };
     const generic = testPoints.every(tp => tp.busId == null);
+    if (this._wsMounted) {
+      this._wsCoordTable(resultsDiv, rows, { preview, generic, hasTopology, pathSet, visible });
+      this._renderFaultPane();
+      if (this._pairFocus) this.render();
+      return;
+    }
 
     const rowHtml = (r) => {
       const focus = r.key === this._pairFocus ? ' tcc-row-focus' : '';
@@ -6547,6 +6954,7 @@ const TCC = {
   _focusPair(key) {
     this._pairFocus = (this._pairFocus === key) ? null : key;
     this._syncPairFocusUI();
+    if (this._wsMounted) this._renderMiniSLD(); // the pair is marked in the one-line tree
     const row = this._focusRow();
     if (row && row.tp) {
       // Bring the pair into view if the current view has scrolled away from it
@@ -6562,6 +6970,9 @@ const TCC = {
   _syncPairFocusUI() {
     document.querySelectorAll('#tcc-coord-results .tcc-coord-row').forEach(tr => {
       tr.classList.toggle('tcc-row-focus', tr.dataset.key === this._pairFocus);
+    });
+    document.querySelectorAll('#tcc-coord-results [data-tbl-row^="pairs:"]').forEach(tr => {
+      tr.classList.toggle('tcc-row-focus', tr.dataset.tblRow.slice(6) === this._pairFocus);
     });
   },
 
@@ -7177,6 +7588,10 @@ const TCC = {
   _renderDistanceGradingResults(rows, staleFault) {
     const resultsDiv = document.getElementById('tcc-distance-results');
     if (!resultsDiv) return;
+    if (this._wsMounted) {
+      this._wsDistanceTable(resultsDiv, rows, staleFault);
+      return;
+    }
     if (typeof rows === 'string') {
       resultsDiv.innerHTML = `<div class="tcc-coord-info">${escHtml(rows)}</div>`;
       return;
@@ -7214,6 +7629,10 @@ const TCC = {
     html += '</tbody></table>';
     resultsDiv.innerHTML = html;
 
+    this._bindApplyZones(resultsDiv);
+  },
+
+  _bindApplyZones(resultsDiv) {
     resultsDiv.querySelectorAll('.tcc-apply-distance-zones').forEach(btn => {
       btn.addEventListener('click', () => {
         const relayId = btn.dataset.relayId;
@@ -7689,6 +8108,7 @@ const TCC = {
   _showSequenceResults(busResults, paths, errorMessage) {
     const resultsDiv = document.getElementById('tcc-seq-results');
     if (!resultsDiv) return;
+    if (this._wsMounted) { this._wsSequenceTable(resultsDiv, busResults, errorMessage); return; }
 
     if (errorMessage) {
       resultsDiv.innerHTML = `<div class="tcc-coord-info">${errorMessage}</div>`;
@@ -7877,6 +8297,7 @@ const TCC = {
   _showMiscoordResults(message, violations) {
     const resultsDiv = document.getElementById('tcc-coord-results');
     if (!resultsDiv) return;
+    if (this._wsMounted) { this._wsMiscoordTable(resultsDiv, message, violations); return; }
 
     if (message) {
       resultsDiv.innerHTML = `<div class="tcc-coord-info">${message}</div>`;
@@ -8215,8 +8636,13 @@ const TCC = {
       }
     }
     if (!displayPath) {
+      // No grading point: the route holding the most shown curves (then the longest)
+      const shown = (p) => p.filter(n => n.tccDevice && n.tccDevice.visible).length;
       displayPath = paths[0];
-      for (const p of paths) if (p.length > displayPath.length) displayPath = p;
+      for (const p of paths) {
+        const a = shown(p), b = shown(displayPath);
+        if (a > b || (a === b && p.length > displayPath.length)) displayPath = p;
+      }
     }
     const branches = [];
     for (const p of paths) {
@@ -8244,11 +8670,273 @@ const TCC = {
     this._renderMiniSLD();
   },
 
+  // ══════════════════════════════════════════════════════════════════════════
+  // ── One-line tree (TCC tab): the whole network, source → loads ──
+  // Each part is drawn once, under the first route that reaches it from a
+  // source; a part reached again (a ring, two transformers onto one bus) is a
+  // ↗ link row to it. Branch heads fold (Expand all / Collapse all); a large
+  // network starts folded. The source → grading-point route is drawn thick
+  // and the rest fades; selecting a curve unfolds the tree to it. Phones keep
+  // the single path (_renderMiniSLD's SVG).
+  // ══════════════════════════════════════════════════════════════════════════
+  OL_TYPES: new Set(['utility', 'generator', 'bus', 'transformer', 'cb', 'fuse', 'relay', 'cable', 'static_load',
+    'motor_induction', 'motor_synchronous', 'ct', 'solar_pv', 'wind_turbine', 'capacitor_bank', 'battery', 'db',
+    'busduct', 'autotransformer', 'switch', 'vfd', 'ups']),
+  OL_FOLD_OVER: 40,     // a tree with more rows than this starts collapsed
+  _olFolded: null,      // Set of node keys folded by the user (null = not set up yet)
+  _olFoldSig: '',       // network the fold state belongs to
+
+  _buildOneLineTree() {
+    const wires = AppState.wires;
+    if (!wires || !wires.size) return null;
+    const adj = this._pathAdjacency(wires);
+    const sources = [...AppState.components].filter(([, c]) => c.type === 'utility' || c.type === 'generator').map(([id]) => id);
+    if (!sources.length) return null;
+    const devOf = new Map();
+    this.devices.forEach((d, i) => { if (!devOf.has(d.id)) devOf.set(d.id, { dev: d, idx: i }); });
+    // Breadth-first from every source at once: each part belongs to the route
+    // nearest a source (so a second transformer onto a bus is a link, not a
+    // walk back up the other way)
+    const MAX = 5000;
+    const depth = new Map(), bfsParent = new Map(), kids = new Map();
+    const queue = [];
+    for (const src of sources) { depth.set(src, 0); bfsParent.set(src, null); queue.push(src); }
+    for (let qi = 0; qi < queue.length && queue.length < MAX; qi++) {
+      const u = queue[qi];
+      for (const v of adj.get(u) || []) {
+        if (depth.has(v)) continue;
+        depth.set(v, depth.get(u) + 1); bfsParent.set(v, u); queue.push(v);
+        if (!kids.has(u)) kids.set(u, []);
+        kids.get(u).push(v);
+      }
+    }
+    const seen = new Map();      // raw node → tree node (null: passed through, not drawn)
+    const roots = [], all = [];
+    const make = (raw, parent) => {
+      const e = devOf.get(raw);
+      const coParent = e?.dev?.coParent;
+      const par = coParent ? AppState.components.get(coParent) : null;
+      const comp = par ? { type: 'cb', props: { ...par.props, name: e.dev.name } } : AppState.components.get(raw);
+      if (!comp || !this.OL_TYPES.has(comp.type)) return null;
+      const n = { key: raw, compId: coParent || raw, comp, dev: e?.dev || null, idx: e ? e.idx : -1,
+        rating: this._oneLineRating(comp, e?.dev), children: [], parent };
+      (parent ? parent.children : roots).push(n);
+      all.push(n);
+      return n;
+    };
+    // Depth-first over the breadth-first tree, so each branch reads top to bottom
+    for (const src of sources) {
+      const stack = [[src, null]];
+      while (stack.length) {
+        const [raw, parent] = stack.pop();
+        const n = make(raw, parent);
+        seen.set(raw, n);
+        const ch = kids.get(raw) || [];
+        for (let i = ch.length - 1; i >= 0; i--) stack.push([ch[i], n || parent]);
+      }
+    }
+    // Wires off the tree (a ring, a second feed): a link row under the end nearer a source
+    const shownUp = (raw) => { for (let r = raw; r != null; r = bfsParent.get(r)) { const t = seen.get(r); if (t) return t; } return null; };
+    const done = new Set();
+    for (const [u, list] of adj) {
+      for (const v of list) {
+        if (bfsParent.get(v) === u || bfsParent.get(u) === v || !depth.has(u) || !depth.has(v)) continue;
+        const k = u < v ? `${u}|${v}` : `${v}|${u}`;
+        if (done.has(k)) continue;
+        done.add(k);
+        const [near, far] = depth.get(u) <= depth.get(v) ? [u, v] : [v, u];
+        const host = shownUp(near), target = seen.get(far) || shownUp(far);
+        if (!host || !target || host === target || target.parent === host || host.parent === target) continue;
+        const l = { key: `${host.key}>${target.key}`, link: target, children: [], parent: host, rating: [] };
+        host.children.push(l); all.push(l);
+      }
+    }
+    // Relays are wired to nothing: hang each under the breaker it trips, else its CT
+    for (const [i, d] of this.devices.entries()) {
+      if (d.deviceType !== 'relay' && d.deviceType !== 'distance_relay') continue;
+      if (d.efParent || seen.get(d.id)) continue;
+      const comp = AppState.components.get(d.id);
+      const host = seen.get(comp?.props?.trip_cb) || seen.get(d.associated_ct) || seen.get(comp?.props?.associated_ct);
+      if (!comp || !host) continue;
+      const n = { key: d.id, compId: d.id, comp, dev: d, idx: i, rating: this._oneLineRating(comp, d), children: [], parent: host, relay: true };
+      host.children.unshift(n); all.push(n); seen.set(d.id, n);
+    }
+    return { roots, all, byKey: new Map(all.filter(n => !n.link).map(n => [n.key, n])) };
+  },
+
+  // A node folds when it heads a branch (its parent has more than one child)
+  _olMain(n) { return n.children.filter(c => !c.relay); },
+  _olFoldable(n) { return !n.link && !n.relay && n.children.length > 0 && !!n.parent && this._olMain(n.parent).length > 1; },
+
+  _olAncestors(n) { const out = []; for (let p = n && n.parent; p; p = p.parent) out.push(p); return out; },
+
+  _olNodeOfDev(tree, idx) {
+    if (idx < 0 || !this.devices[idx]) return null;
+    const d = this.devices[idx];
+    return tree.byKey.get(d.id) || tree.byKey.get(this._endpointCompId(d)) || null;
+  },
+
+  _olExpandAll() { if (this._olFolded) this._olFolded.clear(); this._renderMiniSLD(); },
+  _olCollapseAll() {
+    const tree = this._olTree;
+    if (!tree) return;
+    this._olFolded = new Set(tree.all.filter(n => this._olFoldable(n)).map(n => n.key));
+    this._renderMiniSLD();
+  },
+
+  _renderOneLineTree(content) {
+    const tree = this._buildOneLineTree();
+    this._olTree = tree;
+    if (!tree || !tree.roots.length) {
+      content.innerHTML = '<div class="tcc-mini-sld-empty">No network to draw.<br>Connect a source to buses, protection devices and loads.</div>';
+      return;
+    }
+    // Fold state: per network; a large one starts with every branch head below the second level folded
+    const sig = `${AppState.components.size}|${AppState.wires.size}`;
+    if (!this._olFolded || this._olFoldSig !== sig) {
+      this._olFoldSig = sig;
+      this._olFolded = new Set();
+      if (tree.all.length > this.OL_FOLD_OVER) {
+        for (const n of tree.all) {
+          if (!this._olFoldable(n)) continue;
+          const heads = this._olAncestors(n).filter(a => this._olFoldable(a)).length;
+          if (heads >= 1) this._olFolded.add(n.key);
+        }
+      }
+    }
+    // The route to the grading point, and what must stay unfolded (selected, endpoint, focused pair)
+    const epNode = this._olNodeOfDev(tree, this._miniSLDEndpointDeviceIdx);
+    const route = new Set(epNode ? [epNode, ...this._olAncestors(epNode)] : []);
+    const pair = this._focusRow ? this._focusRow() : null;
+    const pairNodes = pair ? [pair.up, pair.down].map(d => this._olNodeOfDev(tree, this.devices.indexOf(d))).filter(Boolean) : [];
+    const selNode = this._olNodeOfDev(tree, this.selectedDeviceIndex);
+    for (const n of [selNode, epNode, ...pairNodes]) if (n) for (const a of this._olAncestors(n)) this._olFolded.delete(a.key);
+    const pairSet = new Set(pairNodes);
+    const onTab = new Set(this._getVisibleDevicesForTab());
+    const fade = route.size > 0;
+
+    const sym = (type) => ({
+      utility: '<circle cx="10" cy="10" r="7"/><path d="M6 10c1.3-2 2.7-2 4 0s2.7 2 4 0"/>',
+      generator: '<circle cx="10" cy="10" r="7"/><path d="M7 12V8l3 3 3-3v4"/>',
+      bus: '<path d="M2 10h16" stroke-width="3.2"/>',
+      cb: '<rect x="4" y="4" width="12" height="12"/><path d="M4 4l12 12M16 4L4 16"/>',
+      fuse: '<rect x="6" y="3" width="8" height="14" rx="1"/><path d="M10 1v18"/>',
+      relay: '<rect x="3" y="5" width="14" height="10" rx="2"/><path d="M7 10h6"/>',
+      transformer: '<circle cx="10" cy="7" r="4.5"/><circle cx="10" cy="13" r="4.5"/>',
+      autotransformer: '<circle cx="10" cy="7" r="4.5"/><circle cx="10" cy="13" r="4.5"/>',
+      cable: '<path d="M10 2v16" stroke-dasharray="3 2.5"/>',
+      busduct: '<path d="M7 2v16M13 2v16"/>',
+      ct: '<circle cx="10" cy="10" r="5"/><path d="M10 2v16"/>',
+      link: '<path d="M6 14L14 6M8 6h6v6"/>',
+    }[type] || '<path d="M4 5h12l-6 11z"/>');
+    const rows = [];
+    // Indent only where the network branches: a chain stays one straight line (relays sit to its side)
+    const walk = (n, depth) => {
+      const open = !n.link && !this._olFolded.has(n.key);
+      const main = this._olMain(n);
+      rows.push({ n, depth, end: !(open && main.length === 1) });
+      if (!open) return;
+      for (const c of n.children) walk(c, depth + (c.relay || main.length > 1 ? 1 : 0));
+    };
+    for (const r of tree.roots) walk(r, 0);
+    const count = (n) => n.children.reduce((s, c) => s + 1 + (c.link ? 0 : count(c)), 0);
+
+    const eyeOn = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const eyeOff = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 19c-7 0-11-7-11-7a19.8 19.8 0 0 1 5.1-5.9M9.9 5.1A10.4 10.4 0 0 1 12 5c7 0 11 7 11 7a19.9 19.9 0 0 1-3.2 4.2M1 1l22 22"/></svg>';
+    let html = '<div class="tcc-ol" role="tree" aria-label="One-line of the network">';
+    for (const { n, depth, end } of rows) {
+      const dev = n.dev, onRoute = route.has(n);
+      const folded = this._olFolded.has(n.key), foldable = this._olFoldable(n);
+      const curve = !!dev && !n.link;
+      const tabOff = curve && !onTab.has(dev);
+      const cls = ['tcc-ol-row'];
+      if (onRoute) cls.push('on-route');
+      if (fade && !onRoute) cls.push('faded');
+      if (curve && n.idx === this.selectedDeviceIndex) cls.push('selected');
+      if (pairSet.has(n)) cls.push('pair');
+      if (dev && !dev.visible) cls.push('curve-hidden');
+      if (tabOff) cls.push('tab-off');
+      if (end) cls.push('end');
+      if (!n.parent) cls.push('root');
+      const color = curve && !tabOff ? dev.color : '';
+      const name = n.link ? (n.link.comp.props?.name || n.link.compId) : (n.comp.props?.name || n.compId);
+      const sub = n.link ? 'drawn above — click to go there' : (n.rating.join(' · ') + (folded ? `${n.rating.length ? ' · ' : ''}${count(n)} below` : ''));
+      const st = curve ? this._gridStatus(dev) : null;
+      const ep = curve && n.idx === this._miniSLDEndpointDeviceIdx;
+      html += `<div class="${cls.join(' ')}" role="treeitem" aria-level="${depth + 1}"${foldable ? ` aria-expanded="${!folded}"` : ''} data-ol-key="${escHtml(n.key)}" data-tcc-idx="${curve ? n.idx : -1}" style="--ol-pad:${depth * 16}px${color ? `;--ol-c:${escHtml(color)}` : ''}" title="${escHtml(name + (n.rating.length ? ' — ' + n.rating.join(', ') : ''))}">
+        <span class="tcc-ol-indent" aria-hidden="true"></span>
+        ${foldable ? `<button type="button" class="tcc-ol-fold" data-ol-fold="${escHtml(n.key)}" aria-label="${folded ? 'Expand' : 'Collapse'} ${escHtml(name)}">${folded ? '▸' : '▾'}</button>` : '<span class="tcc-ol-fold-sp"></span>'}
+        <span class="tcc-ol-sym" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke-width="1.6">${sym(n.link ? 'link' : n.comp.type)}</svg></span>
+        <span class="tcc-ol-text"><span class="tcc-ol-name">${escHtml(name)}</span>${sub ? `<span class="tcc-ol-sub">${escHtml(sub)}</span>` : ''}</span>
+        ${st ? `<span class="tcc-grid-dot tcc-grid-dot-${st.st}" data-index="${n.idx}" title="${escHtml(st.title)}"></span>` : ''}
+        ${curve ? `<button type="button" class="tcc-ol-btn" data-ol-eye="${n.idx}" aria-pressed="${dev.visible}" aria-label="${dev.visible ? 'Hide' : 'Show'} ${escHtml(dev.name)} curve" title="${dev.visible ? 'Hide curve' : 'Show curve'}">${dev.visible ? eyeOn : eyeOff}</button>
+        <button type="button" class="tcc-ol-btn${ep ? ' on' : ''}" data-ol-ep="${n.idx}" aria-pressed="${ep}" aria-label="${ep ? 'Clear the grading point' : 'Grade from the source to ' + escHtml(dev.name)}" title="${ep ? 'Clear the grading point' : 'Grade from the source to here'}">⇥</button>` : ''}
+      </div>`;
+    }
+    html += '</div>';
+    const scroll = content.scrollTop;
+    content.innerHTML = html;
+    content.scrollTop = scroll;
+    if (!content._olBound) {
+      content._olBound = true;
+      content.addEventListener('click', (e) => {
+        if (!this._wsMounted) return;
+        const f = e.target.closest('[data-ol-fold]');
+        if (f) { const k = f.dataset.olFold; if (this._olFolded.has(k)) this._olFolded.delete(k); else this._olFolded.add(k); this._renderMiniSLD(); return; }
+        const eye = e.target.closest('[data-ol-eye]');
+        if (eye) { this._toggleDeviceVisible(+eye.dataset.olEye); return; }
+        const epb = e.target.closest('[data-ol-ep]');
+        if (epb) { this._toggleEndpoint(+epb.dataset.olEp); return; }
+        const row = e.target.closest('.tcc-ol-row');
+        if (!row) return;
+        const n = this._olTree && this._olTree.all.find(x => x.key === row.dataset.olKey);
+        if (n && n.link) { this._olReveal(n.link); return; }
+        const idx = +row.dataset.tccIdx;
+        if (idx >= 0) this.selectDevice(idx);
+      });
+    }
+    const sel = content.querySelector('.tcc-ol-row.selected');
+    if (sel && this._olScrollToSel !== false) {
+      const top = sel.offsetTop, bottom = top + sel.offsetHeight;
+      if (top < content.scrollTop || bottom > content.scrollTop + content.clientHeight) content.scrollTop = Math.max(0, top - content.clientHeight / 2);
+    }
+  },
+
+  // A ↗ link row: unfold to the part it stands for, scroll to it and flash it
+  _olReveal(target) {
+    for (const a of this._olAncestors(target)) this._olFolded.delete(a.key);
+    this._renderMiniSLD();
+    const content = document.getElementById('tcc-mini-sld-content');
+    const row = content && content.querySelector(`.tcc-ol-row[data-ol-key="${CSS.escape(target.key)}"]`);
+    if (!row) return;
+    content.scrollTop = Math.max(0, row.offsetTop - content.clientHeight / 3);
+    row.classList.add('flash');
+    setTimeout(() => row.classList.remove('flash'), 1200);
+  },
+
+  // Header of the one-line column: "One-line" + Expand all / Collapse all in the tab, "Protection path" on a phone
+  _syncOneLineHeader() {
+    const label = document.getElementById('tcc-mini-sld-label');
+    if (label) label.textContent = this._wsMounted ? 'One-line' : 'Protection path';
+    const tools = document.getElementById('tcc-ol-tools');
+    if (tools) tools.hidden = !this._wsMounted;
+    if (tools && !tools._bound) {
+      tools._bound = true;
+      document.getElementById('btn-tcc-ol-expand')?.addEventListener('click', () => this._olExpandAll());
+      document.getElementById('btn-tcc-ol-collapse')?.addEventListener('click', () => this._olCollapseAll());
+    }
+  },
+
   /** Render the one-line beside the chart: names in curve colours, ratings, and per device an eye and a ⇥ grading point */
   _renderMiniSLD() {
-    const svg = document.getElementById('tcc-mini-sld-svg');
+    let svg = document.getElementById('tcc-mini-sld-svg');
     const content = document.getElementById('tcc-mini-sld-content');
-    if (!svg || !content) return;
+    if (!content) return;
+    this._syncOneLineHeader();
+    if (svg) this._olSvgEl = svg; // the tree replaces it in the tab; the phone path puts it back
+    if (this._wsMounted) { this._renderOneLineTree(content); this._renderOneLineFooter(); return; }
+    svg = svg || this._olSvgEl;
+    if (!svg) return;
     const ol = this._oneLinePath();
     if (!ol) {
       content.innerHTML = '<div class="tcc-mini-sld-empty">No protection path found.<br>Connect sources to protection devices and loads.</div>';
@@ -8321,6 +9009,10 @@ const TCC = {
       if (top < content.scrollTop || bottom > content.scrollTop + content.clientHeight) content.scrollTop = Math.max(0, top - content.clientHeight / 2);
     }
 
+    this._renderOneLineFooter();
+  },
+
+  _renderOneLineFooter() {
     const footer = document.getElementById('tcc-mini-sld-footer');
     if (footer) {
       if (this._miniSLDEndpointDeviceIdx >= 0 && this._miniSLDEndpointDeviceIdx < this.devices.length) {
