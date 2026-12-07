@@ -4205,3 +4205,13 @@ body.dark-mode .tcc-cell-bad { color: #ef9a9a; }
 .tcc-ol-row.flash { animation: tcc-ol-flash 1.2s ease-out; }
 @keyframes tcc-ol-flash { 0%, 40% { background: color-mix(in srgb, var(--accent) 30%, transparent); } 100% { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .tcc-ol-row.flash { animation: none; box-shadow: inset 0 0 0 1.5px var(--accent); } }
+
+/* TCC tab: drag the chart column's right edge */
+.tcc-chart-resize { display: none; }
+.tcc-modal-content.tcc-ws .tcc-chart-resize { display: block; position: absolute; top: 0; right: -4px; width: 8px; height: 100%; cursor: col-resize; z-index: 6; touch-action: none; }
+.tcc-modal-content.tcc-ws .tcc-chart-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background .12s; }
+.tcc-modal-content.tcc-ws .tcc-chart-resize:hover::after,
+.tcc-modal-content.tcc-ws .tcc-chart-resize:focus-visible::after,
+.tcc-modal-content.tcc-ws .tcc-chart-resize.dragging::after { background: var(--accent); }
+.tcc-modal-content.tcc-ws .tcc-chart-resize:focus-visible { outline: none; }
+body.tcc-col-resizing, body.tcc-col-resizing * { cursor: col-resize !important; user-select: none; }

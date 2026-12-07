@@ -1970,6 +1970,7 @@ const TCC = {
       }
     }
     this._wsMounted = true;
+    this._bindChartResize(content.querySelector('.tcc-chart-area'));
     this._setDrawerOpen(true);
     this._showSideTab(this._sideTab);
     const body = content.querySelector('.tcc-body');
@@ -2030,11 +2031,70 @@ const TCC = {
     const mini = content.querySelector('.tcc-mini-sld');
     const others = mini && mini.offsetParent !== null ? mini.offsetWidth : 0;
     const maxW = Math.max(320, body.clientWidth - others - 360); // leave the tables panel at least 360 px
-    const w = Math.round(Math.max(320, Math.min(maxW, h * this.A3_PORTRAIT)));
+    const want = this._wsChartW > 0 ? this._wsChartW : h * this.A3_PORTRAIT;
+    const w = Math.round(Math.max(320, Math.min(maxW, want)));
     if (area.style.width !== w + 'px') {
       area.style.width = w + 'px';
       requestAnimationFrame(() => this.render());
     }
+  },
+
+  // The chart column's right edge drags wider or narrower (the tables panel gives way);
+  // a double-click goes back to the A3 fit. The width is kept for the next visit.
+  CHART_W_KEY: 'protectionpro-tcc-chart-width',
+  _wsChartW: (() => { try { return parseInt(localStorage.getItem('protectionpro-tcc-chart-width'), 10) || 0; } catch (e) { return 0; } })(),
+
+  _setChartWidth(w, save) {
+    this._wsChartW = w > 0 ? Math.round(w) : 0;
+    this._layoutWorkspace();
+    if (!save) return;
+    try {
+      if (this._wsChartW) localStorage.setItem(this.CHART_W_KEY, String(this._wsChartW));
+      else localStorage.removeItem(this.CHART_W_KEY);
+    } catch (e) { /* storage off */ }
+  },
+
+  _bindChartResize(area) {
+    if (!area || area.querySelector('.tcc-chart-resize')) return;
+    const h = document.createElement('div');
+    h.className = 'tcc-chart-resize';
+    h.setAttribute('role', 'separator');
+    h.setAttribute('aria-orientation', 'vertical');
+    h.setAttribute('aria-label', 'Chart width');
+    h.tabIndex = 0;
+    h.title = 'Drag to resize the chart · double-click to fit the A3 sheet';
+    area.appendChild(h);
+    h.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      h.setPointerCapture(e.pointerId);
+      const x0 = e.clientX, w0 = area.offsetWidth;
+      h.classList.add('dragging');
+      document.body.classList.add('tcc-col-resizing');
+      const move = ev => this._setChartWidth(w0 + ev.clientX - x0, false);
+      const up = () => {
+        h.removeEventListener('pointermove', move);
+        h.removeEventListener('pointerup', up);
+        h.removeEventListener('pointercancel', up);
+        h.classList.remove('dragging');
+        document.body.classList.remove('tcc-col-resizing');
+        this._setChartWidth(area.offsetWidth, true); // keep what the clamp allowed
+      };
+      h.addEventListener('pointermove', move);
+      h.addEventListener('pointerup', up);
+      h.addEventListener('pointercancel', up);
+    });
+    h.addEventListener('dblclick', () => this._setChartWidth(0, true));
+    h.addEventListener('keydown', e => {
+      const step = e.shiftKey ? 80 : 20;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        this._setChartWidth(area.offsetWidth + (e.key === 'ArrowRight' ? step : -step), true);
+      } else if (e.key === 'Home' || e.key === 'Enter') {
+        e.preventDefault();
+        this._setChartWidth(0, true);
+      }
+    });
   },
 
   // ── Resolve voltage at a component by tracing wires to a bus ──
