@@ -140,4 +140,36 @@ ok('no rooms: a fail that says what to do', () => {
   assert(out.checks.some(c => c.severity === 'fail' && /No rooms/.test(c.text)));
 });
 
+ok('system categories: which rooms get detectors (corridor C, office A opens onto it, store S does not, kitchen K)', () => {
+  const rooms = [room('C', rect(0, 0, 20, 2), { use: 'corridor' }), room('A', rect(0, 2, 6, 6)), room('S', rect(6, 2, 4, 4), { use: 'warehouse' }),
+    room('K', rect(10, 2, 6, 6), { use: 'kitchen' }), room('P', rect(16, 2, 4, 4), { cover: true })];
+  const doors = [{ x: 3, y: 2, ux: 1, uy: 0, w: 0.9, t: 0.1, rooms: ['C', 'A'] }, { x: 7, y: 6, ux: 1, uy: 0, w: 0.9, t: 0.1, rooms: ['S', 'A'] }];
+  const got = (cat, basis = 'sans') => F.coverRooms({ basis, settings: { category: cat }, rooms, doors }).filter(r => r.covered).map(r => r.id).join('');
+  assert.strictEqual(got('L1'), 'CASKP');
+  assert.strictEqual(got('P1'), 'CASKP');
+  assert.strictEqual(got('L4'), 'CP');
+  assert.strictEqual(got('L3'), 'CAP');
+  assert.strictEqual(got('L2'), 'CAKP');
+  assert.strictEqual(got('L5'), 'P');
+  assert.strictEqual(got('P2'), 'KP');
+  assert.strictEqual(got('M'), '');
+  assert.strictEqual(got('L4', 'nfpa72'), 'CASKP', 'NFPA 72 has no L4: total coverage');
+  const esc = F.coverRooms({ settings: { category: 'L4' }, rooms: [room('A', rect(0, 0, 4, 4), { escape: true }), room('C', rect(4, 0, 4, 4), { use: 'corridor', escape: false })], doors: [] });
+  assert.deepStrictEqual(esc.map(r => r.covered), [true, false], 'the room\'s escape flag beats its use');
+});
+
+ok('a category leaves rooms out of detection but call points and sounders stay', () => {
+  const rooms = [room('C', rect(0, 0, 20, 2), { use: 'corridor' }), room('A', rect(0, 2, 6, 6))];
+  const out = F.design({ basis: 'sans', settings: { category: 'L4' }, rooms, doors: [], zones: [] });
+  assert.strictEqual(out.rooms.find(r => r.id === 'A').skipped, 'not in category');
+  assert(out.devices.every(d => d.kind !== 'detector' || d.roomId === 'C'));
+  assert(out.totals.sounders >= 1);
+  assert(out.checks.some(c => /Category L4: A needs no automatic detectors/.test(c.text)));
+  const m = F.design({ basis: 'sans', settings: { category: 'M' }, rooms, doors: [], zones: [] });
+  assert.strictEqual(m.totals.detectors, 0);
+  assert(m.totals.sounders >= 1);
+  assert(m.checks.some(c => /Category M/.test(c.text)));
+  assert.deepStrictEqual(F.categoriesFor('nfpa72').map(c => c.id), ['M', 'L1', 'L5']);
+});
+
 console.log(`\n${n} tests passed`);

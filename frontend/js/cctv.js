@@ -145,7 +145,7 @@ const CctvWS = {
     }
     if (t.dataset.ctArea) {
       const id = t.dataset.ctArea, f = t.dataset.f;
-      if (f === 'use') S.uses[id] = t.value; else if (f === 'lux') { if (t.value === '') delete S.lux[id]; else S.lux[id] = Math.max(0, parseFloat(t.value) || 0); }
+      if (f === 'use') { if (t.value) S.uses[id] = t.value; else delete S.uses[id]; } else if (f === 'lux') { if (t.value === '') delete S.lux[id]; else S.lux[id] = Math.max(0, parseFloat(t.value) || 0); }
       this._changed(); this.refresh(); return;
     }
     if (t.dataset.ctWall) { S.wallMats[t.dataset.ctWall] = t.value; this._changed(); this.refresh(); return; }
@@ -160,7 +160,8 @@ const CctvWS = {
   // ─── Model: the plan in metres ───
   _isArea(r) { return this.domain() === 'retic' ? r.kind === 'outdoor' : (!r.kind || r.kind === 'room' || r.kind === 'outdoor'); },
   _isObstacle(r) { return !r.kind || r.kind === 'room'; },
-  defaultUse() { return 'observe'; },
+  // The target when none is set here: from the room's shared use (RoomUses), else Observe.
+  defaultUse(r) { return typeof RoomUses !== 'undefined' && r ? RoomUses.cctvUse(r) : 'observe'; },
   model() {
     const f = this.scale(), pm = AppState.planMarkup, S = this.S(), dom = this.domain();
     if (!f) return { error: 'Set the plan scale first (Underlays › calibrate from two points, or import a DXF with units): coverage needs metres.' };
@@ -358,7 +359,7 @@ const CctvWS = {
     body += areas.length ? areas.map(r => {
       const use = S.uses[r.id] || this.defaultUse(r), rs = c.error ? null : c.stats.find(x => x.id === r.id), ls = this.sceneLux(r.id);
       return `<details class="wf-room"><summary><span class="wf-rn">${esc(r.name || r.id)}</span>${rs && rs.verdict != null ? `<span class="${rs.verdict ? 'wf-ok' : 'wf-bad'}">${rs.verdict ? 'Pass' : 'Fail'}</span>` : ''}</summary>
-        <label class="wf-wall">Target <select data-ct-area="${esc(r.id)}" data-f="use">${Object.keys(E.USES).map(u => opt(u, E.USES[u].name, use)).join('')}</select></label>
+        <label class="wf-wall">Target <select data-ct-area="${esc(r.id)}" data-f="use">${opt('', `From the ${r.kind === 'outdoor' ? 'area' : 'room\u2019s use'} (${E.USES[this.defaultUse(r)].name})`, S.uses[r.id] || '')}${Object.keys(E.USES).map(u => opt(u, E.USES[u].name, S.uses[r.id] || '')).join('')}</select></label>
         <label class="wf-wall">Scene light, lowest lux ${ls.from === 'lighting' ? '(from Lighting)' : ''}<input type="number" min="0" step="1" data-ct-area="${esc(r.id)}" data-f="lux" value="${esc(S.lux[r.id] != null ? S.lux[r.id] : (ls.lux != null ? ls.lux.toFixed(1) : ''))}" placeholder="unknown"></label>
         ${dom === 'building' ? wallsBlock(r) : ''}</details>`;
     }).join('') : `<div class="wf-note">${dom === 'retic' ? 'No outdoor areas yet. Draw them with the Room tool set to Outdoor area.' : 'No rooms on this floor. Draw them with the Room tool: they are what the cameras must cover and what hides the view.'}</div>`;

@@ -165,6 +165,11 @@ class TestRoutes:
         c = design_circuits(req)["circuits"][0]
         assert c["length_m"] == pytest.approx(5.0 + 0.9 + 2.4)
 
+    def test_cable_above_the_ceiling_adds_to_each_drop(self):
+        # the same leg with the cable 0.4 m above a 2.7 m ceiling: 5 m + (3.1 - 1.8) + (3.1 - 0.3)
+        req = _req(devices=[_dev("s", "r1", 3.5, 4.5, "bd_socket", va=300)], rules={"slack_pct": 0, "cable_above_ceil": 0.4})
+        assert design_circuits(req)["circuits"][0]["length_m"] == pytest.approx(5.0 + 1.3 + 2.8)
+
     def test_slack_is_added(self):
         req = _req(devices=[_dev("s", "r1", 3.5, 4.5, "bd_socket", va=300)], rules={"slack_pct": 10})
         assert design_circuits(req)["circuits"][0]["length_m"] == pytest.approx(8.3 * 1.1, abs=0.01)
