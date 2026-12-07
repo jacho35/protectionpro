@@ -1108,7 +1108,7 @@ const HELP_GUIDES = [
           { sel: '.tcc-side-panel', label: 'Devices — show, hide or solo each curve' },
         ] } },
     { title: 'Move around the chart',
-      html: 'Scroll to zoom. <kbd>Shift</kbd>+scroll zooms current only and <kbd>Alt</kbd>+scroll zooms time only. Drag to pan. <strong>Fit</strong>, or a double-click on the chart, frames the visible curves and fault levels. <strong>Ref. Voltage</strong> at the top right scales every device’s current to one voltage so devices either side of a transformer can be compared on the same axis.',
+      html: 'Scroll to zoom. <kbd>Shift</kbd>+scroll zooms current only and <kbd>Alt</kbd>+scroll zooms time only. Drag to pan. <strong>Fit</strong>, or a double-click on the chart, frames the visible curves and fault levels. <strong>Plot ref. kV</strong> at the top right refers every device’s current to one voltage so devices either side of a transformer can be compared on the same axis. <strong>Auto</strong> uses the tab’s voltage, or the highest voltage on All Devices; the axis header shows it, with the <strong>Amps X 100</strong> style multiplier for the current ticks. A title block with the project details and the view name is drawn under the chart when there is room, and always on PNG and PDF exports.',
       shot: { file: 'tcc-read-2.png', alt: 'The chart toolbar and the reference voltage',
         setup: 'tcc-open', clip: '#tcc-modal .modal-content',
         callouts: [
@@ -1167,7 +1167,7 @@ const HELP_GUIDES = [
           { sel: '.tcc-add-popover', label: 'Choose the device and its settings' },
         ] } },
     { title: 'Save the arrangement as a view',
-      html: 'When the chart shows what you want, <strong>Save as…</strong> stores it as a named view. You choose what it remembers: the path and grading point, which curves are shown, the zoom, colours and label positions, the fault display, the cursor and reference voltage, and the grading margin. Device settings are not part of a view; they stay on the diagram, so a view always shows the current ones. Pick a view from the list to return to it.',
+      html: 'When the chart shows what you want, <strong>Save as…</strong> stores it as a named view. You choose what it remembers: the path and grading point, which curves are shown, the zoom, colours and label positions, the fault display, the cursor, and the grading margin. The plot reference kV is saved with the zoom. Device settings are not part of a view; they stay on the diagram, so a view always shows the current ones. Pick a view from the list to return to it.',
       shot: { file: 'tcc-settings-3.png', alt: 'The Save this arrangement as a view dialog',
         setup: 'tcc-saveas', clip: '#tcc-modal',
         callouts: [

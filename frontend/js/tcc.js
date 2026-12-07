@@ -45,7 +45,19 @@ const TCC = {
   // ── Tab system ──
   tabs: [],        // Array of { id, name, isVoltageTab, voltage_kv }
   activeTabId: null,
-  referenceVoltage: null, // kV — null means no voltage scaling
+  // Plot reference kV: every current is referred to it (ETAP's "Plot Ref. kV").
+  // _refMode is 'auto' (the tab's voltage, or the highest voltage on the All tab),
+  // 'none' (device amps, no scaling) or a number in kV. Saved with a view's zoom.
+  _refMode: 'auto',
+  get referenceVoltage() {
+    const m = this._refMode;
+    if (typeof m === 'number') return m;
+    if (m !== 'auto') return null;
+    const tab = this.tabs.find(t => t.id === this.activeTabId);
+    if (tab && tab.voltage_kv) return tab.voltage_kv;
+    return (this._voltageOptions && this._voltageOptions[0]) || null;
+  },
+  set referenceVoltage(v) { this._refMode = v == null ? 'none' : v; },
 
   // ── Selected device for settings panel ──
   selectedDeviceIndex: -1,
@@ -849,6 +861,7 @@ const TCC = {
       d.fit = !this._zoomedSinceFit;
       // A view saved on Fit re-fits when opened, so its range would only ever go stale
       if (!d.fit) d.range = [this.currentMin, this.currentMax, this.timeMin, this.timeMax].map(v => this._round6(v));
+      d.ref = this._refMode;
     }
     if (inc.style) {
       d.style = {};
@@ -858,7 +871,6 @@ const TCC = {
     }
     if (inc.cursor) {
       d.cursor = this._cursor != null ? this._round6(this._cursor) : null;
-      d.refVoltage = this.referenceVoltage;
     }
     if (inc.margin) d.gradingMargin = this.gradingMargin;
     if (inc.faults) d.faults = { show: !!this.showFaultMarkers, ...this._fo(), extra: [...this._fo().extra] };
@@ -872,8 +884,13 @@ const TCC = {
     let missing = 0;
 
     if (d.tabId && this.tabs.some(t => t.id === d.tabId)) this.activeTabId = d.tabId;
-    if (inc.cursor) {
-      this.referenceVoltage = (d.refVoltage && (this._voltageOptions || []).includes(d.refVoltage)) ? d.refVoltage : null;
+    const okKv = v => (this._voltageOptions || []).includes(v);
+    if (inc.zoom && 'ref' in d) {
+      this._refMode = d.ref === 'auto' || d.ref === 'none' ? d.ref : (okKv(d.ref) ? d.ref : 'auto');
+      this._renderVoltageSelector();
+    } else if (inc.cursor && 'refVoltage' in d) {
+      // Views saved before the reference moved to the zoom part kept it with the cursor
+      this.referenceVoltage = (d.refVoltage && okKv(d.refVoltage)) ? d.refVoltage : null;
       this._renderVoltageSelector();
     }
     this._soloIdx = -1;
@@ -1131,9 +1148,10 @@ const TCC = {
     const notes = {
       path: ep ? `${ep.name}${this._pathOnly ? ', Path only on' : ''}` : 'No grading point set',
       curves: `${shown} shown, ${this.devices.length - shown} hidden`,
-      zoom: this._zoomedSinceFit ? `${fmt(this.currentMin, 'A')} – ${fmt(this.currentMax, 'A')} · ${fmt(this.timeMin, 's')} – ${fmt(this.timeMax, 's')}` : 'Fit to the curves',
+      zoom: (this._zoomedSinceFit ? `${fmt(this.currentMin, 'A')} – ${fmt(this.currentMax, 'A')} · ${fmt(this.timeMin, 's')} – ${fmt(this.timeMax, 's')}` : 'Fit to the curves') +
+        ` · ${this._refMode === 'auto' ? 'auto reference kV' : this.referenceVoltage ? 'plot ref. ' + this.referenceVoltage + ' kV' : 'device amps'}`,
       style: 'Keeps the same colour per device in reports',
-      cursor: this._cursor != null ? `${Math.round(this._cursor)} A cursor${this.referenceVoltage ? ', ' + this.referenceVoltage + ' kV reference' : ''}` : 'Cursor off, no scaling',
+      cursor: this._cursor != null ? `${Math.round(this._cursor)} A cursor` : 'Cursor off',
       margin: `${this.gradingMargin} s`,
       faults: this.showFaultMarkers ? `${this._fo().scope === 'path' ? 'This path' : this._fo().scope === 'voltage' ? 'Same voltage' : 'Every bus'} \u00B7 ${this._faultStripKinds().map(k => k.label).join(' ')}` : 'Faults hidden',
     };
@@ -1241,7 +1259,7 @@ const TCC = {
       const rows = this.devices.filter(d => d.visible && this._inPathView(d, this._pathIdSet()))
         .map(d => `<tr><td><span style="display:inline-block;width:10px;height:10px;background:${escHtml(d.color)};border-radius:2px"></span></td><td>${escHtml(d.name)}</td><td>${escHtml(this._deviceSummary(d))}</td></tr>`).join('');
       pages.push(`<section><h2>${escHtml(v.name)}</h2><p>${ep ? 'Grading point: ' + escHtml(ep.name) : 'All devices'}${this._pathOnly ? ' · path only' : ''}</p>` +
-        `<img src="${this.canvas.toDataURL('image/png')}"><table>${rows}</table></section>`);
+        `<img src="${this.renderSheetDataURL()}"><table>${rows}</table></section>`);
     }
     this._applyView(hereView, { markDirty: false });
     this._viewId = hereView.id;
@@ -2226,7 +2244,7 @@ const TCC = {
 
     // Collect voltage options for reference selector
     this._voltageOptions = sorted;
-    this.referenceVoltage = null;
+    this._refMode = 'auto';
   },
 
   _getVisibleDevicesForTab() {
@@ -2351,13 +2369,35 @@ const TCC = {
 
   // ── Rendering ──
 
-  render() {
+  // The chart as a printed sheet at a fixed size, whatever the window: exports use it so
+  // every PNG / PDF page has the header and title block. Returns a PNG data URL.
+  SHEET_SIZE: { w: 1600, h: 1100 },
+  renderSheetDataURL() {
+    if (!this.canvas) return '';
+    const real = this.canvas, realCtx = this.ctx;
+    const off = document.createElement('canvas');
+    const { w, h } = this.SHEET_SIZE;
+    this.canvas = off;
+    this.ctx = off.getContext('2d');
+    const tip = this._tooltip, ftip = this._faultTip;
+    this._tooltip = null; this._faultTip = null;
+    try {
+      this.render({ w, h, dpr: 1.5 });
+      return off.toDataURL('image/png');
+    } finally {
+      this.canvas = real; this.ctx = realCtx;
+      this._tooltip = tip; this._faultTip = ftip;
+      this.render(); // put the on-screen plot geometry (hit-testing) back
+    }
+  },
+
+  render(size) {
     if (!this.canvas || !this.ctx) return;
 
     const container = this.canvas.parentElement;
-    const dpr = window.devicePixelRatio || 1;
-    const w = container.clientWidth;
-    const h = container.clientHeight;
+    const dpr = size ? size.dpr : (window.devicePixelRatio || 1);
+    const w = size ? size.w : container.clientWidth;
+    const h = size ? size.h : container.clientHeight;
 
     this.canvas.width = w * dpr;
     this.canvas.height = h * dpr;
@@ -2379,6 +2419,7 @@ const TCC = {
       // ── Normal single-chart mode ──
       this._renderSingleChart(ctx, w, h, this.activeTabId);
     }
+    if (size) return;
 
     if (this._cursor) this._renderCursorPanel();
     this._updateViewBar();
@@ -2391,9 +2432,78 @@ const TCC = {
     }
   },
 
-  _plotMargins(cw, h) {
+  // Narrow charts (compact mode, compare halves on small screens) keep the plain axes.
+  // Wider ones are drawn as a sheet: the "Amps × 10ⁿ … Plot Ref. kV" header above and
+  // below, time ticks and "Seconds" on both sides and, with `titleBlock`, a title block.
+  _plotMargins(cw, h, titleBlock) {
     if (cw < 600 || h < 260) return { left: 44, top: 12, right: 10, bottom: 26, narrow: true };
-    return { left: 70, top: 30, right: 20, bottom: 40, narrow: false };
+    return { left: 66, top: 36, right: 58, bottom: 38 + (titleBlock ? this.TITLE_BLOCK_H + 8 : 0), narrow: false };
+  },
+
+  TITLE_BLOCK_H: 40,
+
+  // Current-axis multiplier exponent n ("Amps X 10ⁿ"): the lowest current on the axis
+  // reads as a fraction (.5 for 50 A at ×100), like a printed ETAP sheet
+  _ampsExp() {
+    if (this._narrowPlot || !(this.currentMin >= 10)) return 0;
+    return Math.max(0, Math.floor(Math.log10(this.currentMin) + 1e-9));
+  },
+
+  _fmtAxisAmps(val, n) {
+    const v = Number((val / Math.pow(10, n)).toPrecision(6));
+    if (v >= 1000) return Number((v / 1000).toPrecision(6)) + 'K';
+    return String(v).replace(/^0\./, '.');
+  },
+
+  // "Amps X 100   <name>   (Nom. kV=6.6, Plot Ref. kV=6.6)"
+  _sheetHeaderText(tabId) {
+    const n = this._ampsExp();
+    const sup = String(n).split('').map(c => '\u2070\u00B9\u00B2\u00B3\u2074\u2075\u2076\u2077\u2078\u2079'[c]).join('');
+    const mult = n === 0 ? 'Amps' : n <= 3 ? `Amps X ${Math.pow(10, n)}` : `Amps X 10${sup}`;
+    const tab = this.tabs.find(t => t.id === tabId);
+    const ep = this.devices[this._miniSLDEndpointDeviceIdx];
+    const name = ep ? ep.name : (tab ? tab.name : '');
+    const nom = (ep && ep.voltage_kv) || (tab && tab.voltage_kv) || null;
+    const ref = this.referenceVoltage;
+    const parts = [];
+    if (nom) parts.push(`Nom. kV=${nom}`);
+    parts.push(ref ? `Plot Ref. kV=${ref}` : 'device amps, no kV scaling');
+    return `${mult}   ${name}   (${parts.join(', ')})`;
+  },
+
+  // Bottom title block: project | view name | revision, date, engineer
+  _drawTitleBlock(ctx, x, y, w, h, tabId) {
+    const pd = AppState.projectDetails || {};
+    const view = this._activeView();
+    const tab = this.tabs.find(t => t.id === tabId);
+    const title = view ? view.name : `Unsaved view${tab && tab.id !== 'all' ? ' \u2014 ' + tab.name : ''}`;
+    const today = new Date();
+    const date = pd.date || `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const cells = [
+      { w: 0.3, lines: [AppState.projectName || 'Untitled project', [pd.projectNumber, pd.client].filter(Boolean).join(' \u00B7 ')] },
+      { w: 0.4, lines: [title, 'Time-current characteristic'], bold: true },
+      { w: 0.3, lines: [[pd.revisionNumber ? 'Rev ' + pd.revisionNumber : '', date].filter(Boolean).join(' \u00B7 '), pd.engineerName ? 'Engineer: ' + pd.engineerName : ''] },
+    ];
+    ctx.save();
+    ctx.strokeStyle = '#555';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    let cx = x;
+    cells.forEach((c, i) => {
+      const cw = w * c.w;
+      if (i > 0) { ctx.beginPath(); ctx.moveTo(Math.round(cx) + 0.5, y); ctx.lineTo(Math.round(cx) + 0.5, y + h); ctx.stroke(); }
+      ctx.beginPath(); ctx.rect(cx + 4, y, cw - 8, h); ctx.save(); ctx.clip();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#222';
+      ctx.font = (c.bold ? 'bold 12px' : '11px') + ' -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.fillText(c.lines[0] || '', cx + cw / 2, y + h / 2 - 3);
+      ctx.fillStyle = '#666';
+      ctx.font = '10px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.fillText(c.lines[1] || '', cx + cw / 2, y + h / 2 + 11);
+      ctx.restore();
+      cx += cw;
+    });
+    ctx.restore();
   },
 
   _renderSingleChart(ctx, w, h, tabId, offsetX, chartWidth) {
@@ -2401,12 +2511,14 @@ const TCC = {
     const cw = chartWidth || w;
 
     // Compute plot area (tighter margins, no axis titles on narrow charts)
-    const m = this._plotMargins(cw, h);
+    const titleBlock = !(this.compareMode && this.compareTabId) && h >= 380;
+    const m = this._plotMargins(cw, h, titleBlock);
     this._narrowPlot = m.narrow;
     this._faultEntries = this._faultEntriesNow();
     const stripOn = this._fo().strip && this._faultEntries.length > 0 && this._faultStripKinds().length > 0;
+    this._stripH = stripOn ? 30 : 0;
     this.plotLeft = ox + m.left;
-    this.plotTop = m.top + (stripOn ? 30 : 0);
+    this.plotTop = m.top + this._stripH;
     this.plotRight = ox + cw - m.right;
     this.plotBottom = h - m.bottom;
     this.plotWidth = this.plotRight - this.plotLeft;
@@ -2483,16 +2595,21 @@ const TCC = {
     }
     if (this._faultTip && single) this._drawFaultTip(ctx, this._faultTip);
 
-    // Title (the modal header already says what this is on a narrow chart)
+    // Sheet frame (the modal header already says what this is on a narrow chart)
     if (this._narrowPlot) return;
-    ctx.fillStyle = '#333';
-    ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, sans-serif';
+    const savedTab = this.activeTabId;
+    this.activeTabId = tabId; // auto plot ref. kV follows the chart's own tab
+    const head = this._sheetHeaderText(tabId);
+    this.activeTabId = savedTab;
+    ctx.fillStyle = '#222';
+    ctx.font = '12px -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.textAlign = 'center';
-    let title = 'Time-Current Characteristic (TCC)';
-    const tab = this.tabs.find(t => t.id === tabId);
-    if (tab && tab.id !== 'all') title += ` — ${tab.name}`;
-    if (this.referenceVoltage) title += ` @ ${this.referenceVoltage} kV ref`;
-    ctx.fillText(title, ox + cw / 2, 18);
+    const mid = (this.plotLeft + this.plotRight) / 2;
+    ctx.fillText(head, mid, 13);
+    ctx.fillText(head, mid, this.plotBottom + 31);
+    if (titleBlock) {
+      this._drawTitleBlock(ctx, ox + 8, this.plotBottom + 40, cw - 16, this.TITLE_BLOCK_H, tabId);
+    }
   },
 
   _renderCompareMode(ctx, w, h) {
@@ -2581,45 +2698,58 @@ const TCC = {
     const tickFont = (this._narrowPlot ? 11 : 10) + 'px -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.font = tickFont;
 
-    // X axis labels (current) — add 2/5 (or every digit) when zoomed in
+    // X axis labels (current) — add 2/5 (or every digit) when zoomed in. A sheet prints
+    // them top and bottom, scaled by the "Amps X 10ⁿ" multiplier in its header.
+    const sheet = !this._narrowPlot;
+    const n = this._ampsExp();
+    const topY = this.plotTop - (this._stripH || 0) - 4;
     ctx.textAlign = 'center';
     const cSpan = Math.log10(this.currentMax / this.currentMin);
     const subs = this._labelSubs(cSpan);
     let lastX = -Infinity;
     for (const val of this._axisTicks(this.currentMin, this.currentMax, subs)) {
       const x = this._currentToX(val);
-      if (x - lastX < 34) continue; // skip labels that would overlap
+      if (x - lastX < (sheet ? 26 : 34)) continue; // skip labels that would overlap
       lastX = x;
-      ctx.fillText(this._formatValue(val, 'A'), x, this.plotBottom + 14);
+      if (!sheet) { ctx.fillText(this._formatValue(val, 'A'), x, this.plotBottom + 14); continue; }
+      const t = this._fmtAxisAmps(val, n);
+      ctx.fillText(t, x, this.plotBottom + 14);
+      ctx.fillText(t, x, topY);
     }
 
-    // X axis title (tick labels already carry the unit on a narrow chart)
-    if (!this._narrowPlot) {
-      ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.fillText('Current (A)', (this.plotLeft + this.plotRight) / 2, this.plotBottom + 30);
-    }
-
-    // Y axis labels (time)
+    // Y axis labels (time); a sheet labels both sides, with plain numbers like the printed form
     ctx.font = tickFont;
-    ctx.textAlign = 'right';
     const tSpan = Math.log10(this.timeMax / this.timeMin);
     let lastY = Infinity;
     for (const val of this._axisTicks(this.timeMin, this.timeMax, this._labelSubs(tSpan))) {
       const y = this._timeToY(val);
       if (lastY - y < 14) continue;
       lastY = y;
-      ctx.fillText(this._formatValue(val, 's'), this.plotLeft - 6, y + 3);
+      if (!sheet) { ctx.textAlign = 'right'; ctx.fillText(this._formatValue(val, 's'), this.plotLeft - 6, y + 3); continue; }
+      const t = this._fmtSeconds(val);
+      ctx.textAlign = 'right'; ctx.fillText(t, this.plotLeft - 6, y + 3);
+      ctx.textAlign = 'left'; ctx.fillText(t, this.plotRight + 6, y + 3);
     }
 
-    // Y axis title
-    if (this._narrowPlot) return;
-    ctx.save();
-    ctx.translate(14, (this.plotTop + this.plotBottom) / 2);
-    ctx.rotate(-Math.PI / 2);
-    ctx.textAlign = 'center';
+    // "Seconds" both sides (the x-axis title is in the sheet header)
+    if (!sheet) return;
     ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillText('Time (s)', 0, 0);
-    ctx.restore();
+    ctx.textAlign = 'center';
+    const midY = (this.plotTop + this.plotBottom) / 2;
+    for (const [x, a] of [[this.plotLeft - 54, -Math.PI / 2], [this.plotRight + 48, Math.PI / 2]]) {
+      ctx.save();
+      ctx.translate(x, midY);
+      ctx.rotate(a);
+      ctx.fillText('Seconds', 0, 0);
+      ctx.restore();
+    }
+  },
+
+  // Time tick label on a sheet: 1K, 100, 3, .5, .03 (no unit — the axis says Seconds)
+  _fmtSeconds(val) {
+    const v = Number(val.toPrecision(6));
+    if (v >= 1000) return Number((v / 1000).toPrecision(6)) + 'K';
+    return String(v).replace(/^0\./, '.');
   },
 
   // Which mantissas get a tick label: decades only when zoomed out, more as the view narrows
@@ -3586,7 +3716,8 @@ const TCC = {
       allow = this._pathNodeIds();
       if (!allow) scope = 'voltage';        // no path chosen: fall back to the curves' voltage
     }
-    if (scope !== 'all' && !this.referenceVoltage) {
+    // "Same voltage" always keeps to the curves' voltages; a path does too while unscaled
+    if (scope === 'voltage' || (scope !== 'all' && !this.referenceVoltage)) {
       kvs = new Set(this._getVisibleDevicesForTab().filter(d => d.visible && d.voltage_kv).map(d => d.voltage_kv));
     }
     const extra = new Set(o.extra);
@@ -6931,17 +7062,20 @@ const TCC = {
       return;
     }
     container.style.display = '';
-    const options = ['<option value="">No scaling</option>'];
+    const m = this._refMode;
+    const options = [`<option value="auto"${m === 'auto' ? ' selected' : ''}>Auto (highest kV)</option>`];
     for (const v of this._voltageOptions) {
-      const sel = this.referenceVoltage === v ? ' selected' : '';
+      const sel = m === v ? ' selected' : '';
       options.push(`<option value="${v}"${sel}>${v} kV</option>`);
     }
-    container.innerHTML = `<label for="tcc-voltage-select">Ref. Voltage</label>
+    options.push(`<option value="none"${m === 'none' ? ' selected' : ''}>No scaling (device amps)</option>`);
+    container.innerHTML = `<label for="tcc-voltage-select" title="Plot reference kV: every current is referred to this voltage">Plot ref. kV</label>
       <select id="tcc-voltage-select">${options.join('')}</select>`;
     document.getElementById('tcc-voltage-select').addEventListener('change', (e) => {
-      const val = parseFloat(e.target.value);
-      this.referenceVoltage = isNaN(val) ? null : val;
-      this.render();
+      const v = e.target.value;
+      this._refMode = v === 'auto' || v === 'none' ? v : parseFloat(v);
+      this._runCoordinationCheck();
+      if (this._zoomedSinceFit) this.render(); else this.fitView();
     });
   },
 
@@ -6958,21 +7092,17 @@ const TCC = {
   exportPNG() {
     if (!this.canvas) return;
     const tabName = (this.tabs.find(t => t.id === this.activeTabId) || {}).name || 'all';
-    this.canvas.toBlob((blob) => {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${AppState.projectName || 'tcc'}_${tabName.replace(/\s+/g, '_')}.png`;
-      a.click();
-      URL.revokeObjectURL(url);
-    }, 'image/png');
+    const a = document.createElement('a');
+    a.href = this.renderSheetDataURL();
+    a.download = `${AppState.projectName || 'tcc'}_${tabName.replace(/\s+/g, '_')}.png`;
+    a.click();
   },
 
   exportPDF() {
     if (!this.canvas) return;
     const tabName = (this.tabs.find(t => t.id === this.activeTabId) || {}).name || 'all';
-    // Use canvas data URL in a printable window
-    const dataUrl = this.canvas.toDataURL('image/png');
+    // The chart drawn as a sheet (header + title block) in a printable window
+    const dataUrl = this.renderSheetDataURL();
     const win = window.open('', '_blank');
     if (!win) return;
     win.document.write(`<!DOCTYPE html><html><head><title>TCC - ${escHtml(tabName)}</title>
