@@ -2779,68 +2779,167 @@ const TCC = {
     return Number((val * 1000).toPrecision(2)) + 'ms';
   },
 
-  _drawRelayCurve(ctx, dev) {
-    ctx.strokeStyle = dev.color;
-    ctx.lineWidth = 2;
+  // ── ETAP-style bands and markers ──
+
+  // Breaker opening time added on top of a relay's operate time for its band —
+  // the same 80 ms (3–5 cycle breaker) arc flash adds to a relay-tripped
+  // breaker (backend/analysis/arcflash.py _BREAKER_OPENING_TIME_S)
+  RELAY_BREAKER_OPENING_S: 0.08,
+  // Fuse total clearing taken as 1.2 × pre-arcing, as the coordination check does
+  FUSE_CLEARING_FACTOR: 1.2,
+
+  _hatchPatterns: new WeakMap(),
+
+  // A diagonal hatch (or cross-hatch) fill in the device's colour, one tile per context
+  _hatch(ctx, color, cross) {
+    let byKey = this._hatchPatterns.get(ctx);
+    if (!byKey) { byKey = new Map(); this._hatchPatterns.set(ctx, byKey); }
+    const key = color + (cross ? '|x' : '|/');
+    if (byKey.has(key)) return byKey.get(key);
+    const n = 7;
+    const tile = document.createElement('canvas');
+    tile.width = n; tile.height = n;
+    const t = tile.getContext('2d');
+    t.strokeStyle = color;
+    t.lineWidth = 1;
+    t.beginPath();
+    t.moveTo(-1, n + 1); t.lineTo(n + 1, -1);
+    t.moveTo(-1, 1); t.lineTo(1, -1);
+    t.moveTo(n - 1, n + 1); t.lineTo(n + 1, n - 1);
+    if (cross) {
+      t.moveTo(-1, -1); t.lineTo(n + 1, n + 1);
+      t.moveTo(n - 1, -1); t.lineTo(n + 1, 1);
+      t.moveTo(-1, n - 1); t.lineTo(1, n + 1);
+    }
+    t.stroke();
+    const pat = ctx.createPattern(tile, 'repeat');
+    byKey.set(key, pat);
+    return pat;
+  },
+
+  // Fill the band between a device's fastest and slowest time with a light tint
+  // and its hatch. `pts`: [{ x, tFast, tSlow }] in ascending current.
+  _drawHatchedBand(ctx, dev, pts, cross) {
+    if (!pts || pts.length < 2) return;
+    const clampT = (t) => Math.min(Math.max(t, this.timeMin), this.timeMax);
+    const xl = (x) => Math.min(Math.max(x, this.plotLeft), this.plotRight);
+    const a = ctx.globalAlpha;
+    ctx.save();
     ctx.beginPath();
+    pts.forEach((s, i) => { const x = xl(s.x), y = this._timeToY(clampT(s.tSlow)); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+    for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(xl(pts[i].x), this._timeToY(clampT(pts[i].tFast)));
+    ctx.closePath();
+    ctx.globalAlpha = a * 0.1;
+    ctx.fillStyle = dev.color;
+    ctx.fill();
+    ctx.globalAlpha = a * 0.75;
+    ctx.fillStyle = this._hatch(ctx, dev.color, cross);
+    ctx.fill();
+    ctx.restore();
+  },
 
-    let started = false;
-    // Sample current from pickup to 100x pickup (in device amps, then scale for display)
-    const iStart = dev.pickup * 1.05; // Just above pickup
-    let iEnd = Math.min(dev.pickup * 100, this._scaleCurrentInverse(this.currentMax, dev));
-    // Instantaneous (50) element takes over above its pickup — end the IDMT curve there
-    const hasInst = dev.instPickup > 0;
-    if (hasInst && dev.instPickup > iStart) iEnd = Math.min(iEnd, dev.instPickup);
-    const steps = 500;
-
-    for (let i = 0; i <= steps; i++) {
-      const logI = Math.log10(iStart) + (Math.log10(iEnd) - Math.log10(iStart)) * (i / steps);
-      const current = Math.pow(10, logI); // actual device amps
-      const M = current / dev.pickup;
-      const t = idmtTripTime(dev.curveName, M, dev.tds, dev.idmtMax);
-
-      if (t <= 0 || !isFinite(t) || t > this.timeMax || t < this.timeMin) continue;
-
-      const x = this._currentToX(this._scaleCurrent(current, dev));
+  // One edge of a band as a polyline, lifting the pen where it leaves the plot
+  _strokeBandEdge(ctx, pts, key, width) {
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    let pen = false;
+    for (const s of pts) {
+      const t = s[key];
+      if (!isFinite(t) || t < this.timeMin || t > this.timeMax || s.x < this.plotLeft || s.x > this.plotRight) { pen = false; continue; }
       const y = this._timeToY(t);
-
-      if (x < this.plotLeft || x > this.plotRight || y < this.plotTop || y > this.plotBottom) continue;
-
-      if (!started) { ctx.moveTo(x, y); started = true; }
-      else ctx.lineTo(x, y);
+      if (!pen) { ctx.moveTo(s.x, y); pen = true; } else ctx.lineTo(s.x, y);
     }
     ctx.stroke();
+  },
 
-    // ── Instantaneous (50) element: vertical drop + flat line at the inst delay ──
-    if (hasInst) {
-      const instT = Math.max(dev.instDelay ?? 0.05, this.timeMin);
-      const xInst = this._currentToX(this._scaleCurrent(dev.instPickup, dev));
-      const yInst = this._timeToY(instT);
-      if (yInst >= this.plotTop && yInst <= this.plotBottom) {
-        // Vertical drop from the IDMT curve down to the inst delay
-        if (xInst >= this.plotLeft && xInst <= this.plotRight) {
-          const tIdmtAtInst = idmtTripTime(dev.curveName, dev.instPickup / dev.pickup, dev.tds, dev.idmtMax);
-          const yTop = this._timeToY(Math.min(isFinite(tIdmtAtInst) ? tIdmtAtInst : this.timeMax, this.timeMax));
-          ctx.beginPath();
-          ctx.moveTo(xInst, Math.max(yTop, this.plotTop));
-          ctx.lineTo(xInst, yInst);
-          ctx.stroke();
-        }
-        // Flat definite-time line at the inst delay out to the chart edge
-        if (xInst < this.plotRight) {
-          ctx.beginPath();
-          ctx.moveTo(Math.max(xInst, this.plotLeft), yInst);
-          ctx.lineTo(this.plotRight, yInst);
-          ctx.stroke();
-        }
-      }
+  // A rating drawn as a full-height line with its name along it (FLA, cable ampacity)
+  _drawRatingLine(ctx, dev, displayAmps, text) {
+    const x = this._currentToX(displayAmps);
+    if (x < this.plotLeft || x > this.plotRight) return;
+    const a = ctx.globalAlpha;
+    ctx.save();
+    ctx.strokeStyle = dev.color;
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = a * 0.85;
+    ctx.beginPath();
+    ctx.moveTo(x, this.plotTop);
+    ctx.lineTo(x, this.plotBottom);
+    ctx.stroke();
+    ctx.globalAlpha = a;
+    ctx.translate(x + 3, this.plotTop + 6);
+    ctx.rotate(Math.PI / 2);
+    ctx.font = '600 9px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = 'left';
+    const w = ctx.measureText(text).width;
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillRect(-2, -10, w + 4, 12);
+    ctx.fillStyle = dev.color;
+    ctx.fillText(text, 0, -1);
+    ctx.restore();
+  },
+
+  // A point a protection curve must clear (inrush) or stay under (withstand):
+  // a ring with a dot, labelled in a small box
+  _drawPointMarker(ctx, dev, displayAmps, t, text) {
+    const x = this._currentToX(displayAmps), y = this._timeToY(t);
+    if (x < this.plotLeft || x > this.plotRight || y < this.plotTop || y > this.plotBottom) return;
+    ctx.save();
+    ctx.strokeStyle = dev.color;
+    ctx.fillStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = dev.color;
+    ctx.beginPath(); ctx.arc(x, y, 1.8, 0, Math.PI * 2); ctx.fill();
+    ctx.font = '600 9px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = 'left';
+    const w = ctx.measureText(text).width;
+    const bx = Math.min(x + 9, this.plotRight - w - 8), by = y - 7;
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillRect(bx, by, w + 6, 13);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx + 0.5, by + 0.5, w + 5, 12);
+    ctx.fillStyle = dev.color;
+    ctx.fillText(text, bx + 3, by + 9.5);
+    ctx.restore();
+  },
+
+  // Relay: a cross-hatched band from the operate time to the time its breaker has
+  // opened (+ RELAY_BREAKER_OPENING_S) — the inverse curve, then the instantaneous
+  // element's definite time above its pickup
+  _drawRelayCurve(ctx, dev) {
+    const hasInst = dev.instPickup > 0;
+    const instT = Math.max(dev.instDelay ?? 0.05, this.timeMin);
+    const tAt = (I) => {
+      let t = idmtTripTime(dev.curveName, I / dev.pickup, dev.tds, dev.idmtMax);
+      if (!(t > 0) || !isFinite(t)) t = Infinity;
+      if (hasInst && I >= dev.instPickup) t = Math.min(t, instT);
+      return t;
+    };
+    const iStart = dev.pickup * 1.05; // just above pickup
+    let iEnd = this._scaleCurrentInverse(this.currentMax, dev);
+    if (!hasInst) iEnd = Math.min(iEnd, dev.pickup * 100);
+    if (iEnd > iStart) {
+      const cur = new Set();
+      const N = 500;
+      for (let i = 0; i <= N; i++) cur.add(Math.pow(10, Math.log10(iStart) + (Math.log10(iEnd) - Math.log10(iStart)) * (i / N)));
+      if (hasInst && dev.instPickup > iStart && dev.instPickup < iEnd) { cur.add(dev.instPickup * 0.99995); cur.add(dev.instPickup); }
+      const open = this.RELAY_BREAKER_OPENING_S;
+      const pts = [...cur].sort((a, b) => a - b).map(I => {
+        const t = tAt(I);
+        return { x: this._currentToX(this._scaleCurrent(I, dev)), tFast: t, tSlow: t + open };
+      }).filter(p => isFinite(p.tFast));
+      this._drawHatchedBand(ctx, dev, pts, true);
+      ctx.strokeStyle = dev.color;
+      this._strokeBandEdge(ctx, pts, 'tSlow', 1);
+      this._strokeBandEdge(ctx, pts, 'tFast', 2);
     }
 
     // Draw pickup line (vertical dashed line at pickup current)
+    const alpha0 = ctx.globalAlpha;
     ctx.setLineDash([4, 3]);
     ctx.strokeStyle = dev.color;
     ctx.lineWidth = 1;
-    ctx.globalAlpha = 0.5;
+    ctx.globalAlpha = alpha0 * 0.5;
     const px = this._currentToX(this._scaleCurrent(dev.pickup, dev));
     if (px >= this.plotLeft && px <= this.plotRight) {
       ctx.beginPath();
@@ -2849,7 +2948,7 @@ const TCC = {
       ctx.stroke();
     }
     ctx.setLineDash([]);
-    ctx.globalAlpha = 1.0;
+    ctx.globalAlpha = alpha0;
 
     // Label (with direction suffix for 67 relays)
     const labelI = dev.pickup * 3;
@@ -3204,23 +3303,15 @@ const TCC = {
     const points = fuseCurvePoints(dev.fuseRating);
     if (!points || points.length < 2) return;
 
+    // Cross-hatched band: pre-arcing (fastest, thin edge) to total clearing
+    // (FUSE_CLEARING_FACTOR × pre-arc, the slowest, heavy edge)
+    const k = this.FUSE_CLEARING_FACTOR;
+    const pts = points.map(([I, t]) => ({ I, x: this._currentToX(this._scaleCurrent(I, dev)), tFast: t, tSlow: t * k }))
+      .filter(p => this._scaleCurrent(p.I, dev) >= this.currentMin * 0.5 && this._scaleCurrent(p.I, dev) <= this.currentMax * 2);
+    this._drawHatchedBand(ctx, dev, pts, true);
     ctx.strokeStyle = dev.color;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 3]);
-    ctx.beginPath();
-
-    let started = false;
-    for (const [current, time] of points) {
-      const scaledI = this._scaleCurrent(current, dev);
-      if (scaledI < this.currentMin || scaledI > this.currentMax) continue;
-      if (time < this.timeMin || time > this.timeMax) continue;
-      const x = this._currentToX(scaledI);
-      const y = this._timeToY(time);
-      if (!started) { ctx.moveTo(x, y); started = true; }
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-    ctx.setLineDash([]);
+    this._strokeBandEdge(ctx, pts, 'tFast', 1);
+    this._strokeBandEdge(ctx, pts, 'tSlow', 2);
 
     // Label near middle of curve
     const midIdx = Math.floor(points.length / 2);
@@ -3228,7 +3319,7 @@ const TCC = {
     const scaledMI = this._scaleCurrent(mI, dev);
     if (scaledMI >= this.currentMin && scaledMI <= this.currentMax && mT >= this.timeMin && mT <= this.timeMax) {
       const suffix = dev.scaledCurve ? ', scaled curve' : '';
-      this._drawLabel(ctx, dev, this._currentToX(scaledMI), this._timeToY(mT), `${dev.name} (${dev.fuseRating}A pre-arc${suffix})`);
+      this._drawLabel(ctx, dev, this._currentToX(scaledMI), this._timeToY(mT), `${dev.name} (${dev.fuseRating}A${suffix})`);
     }
   },
 
@@ -3343,16 +3434,9 @@ const TCC = {
       ctx.fillStyle = dev.color; ctx.globalAlpha = 0.12;
       ctx.fillRect(xLo, this.plotTop, Math.max(xHi - xLo, 1), this.plotBottom - this.plotTop);
     }
-    // The band between the fastest and the slowest curve
-    ctx.globalAlpha = 0.16; ctx.fillStyle = dev.color;
-    ctx.beginPath();
-    pts.forEach((s, i) => { const x = xl(s.x), y = this._timeToY(clampT(s.tMax)); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
-    for (let i = pts.length - 1; i >= 0; i--) {
-      const s = pts[i];
-      ctx.lineTo(xl(s.x), this._timeToY(clampT(s.tMin)));
-    }
-    ctx.closePath();
-    ctx.fill();
+    // The band between the fastest and the slowest curve, hatched
+    ctx.globalAlpha = 1;
+    this._drawHatchedBand(ctx, dev, pts.map(s => ({ x: s.x, tFast: s.tMin, tSlow: s.tMax })), false);
     // Edges: solid where the curve is published, dotted below its first point
     ctx.strokeStyle = dev.color;
     const edge = (key, width, alpha) => {
@@ -4134,34 +4218,17 @@ const TCC = {
     ctx.stroke();
     ctx.setLineDash([]);
 
+    // Full-load current (FLA) line, on the LV side the curve is drawn on
+    this._drawRatingLine(ctx, dev, sc(Ir), `FLA ${Math.round(Ir).toLocaleString()} A \u00B7 ${dev.mva} MVA`);
+
     // Magnetizing inrush point (~12×In for 0.1 s) — protection curves must sit
     // above this point and below the damage curve
-    const inrushI = Ir * 12;
-    const ix = this._currentToX(sc(inrushI));
-    const iy = this._timeToY(0.1);
-    if (ix >= this.plotLeft && ix <= this.plotRight && iy >= this.plotTop && iy <= this.plotBottom) {
-      ctx.fillStyle = dev.color;
-      ctx.beginPath();
-      ctx.arc(ix, iy, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.font = '9px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText('inrush 12×In @ 0.1s', ix + 6, iy + 3);
-    }
+    this._drawPointMarker(ctx, dev, sc(Ir * 12), 0.1, 'Inrush 12\u00D7FLA, 0.1 s');
 
-    // Vertical line at max through-fault current
-    const xMax = this._currentToX(sc(Imax));
-    if (xMax >= this.plotLeft && xMax <= this.plotRight) {
-      ctx.setLineDash([3, 3]);
-      ctx.lineWidth = 1;
-      ctx.globalAlpha = 0.5;
-      ctx.beginPath();
-      ctx.moveTo(xMax, this.plotTop);
-      ctx.lineTo(xMax, this.plotBottom);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 1.0;
-    }
+    // Through-fault withstand: the damage curve at the maximum through-fault
+    // current Ir × 100 / Z% (2 s for category II–IV, C57.109)
+    const tW = I2t / (Imax * Imax);
+    if (isFinite(tW) && tW > 0) this._drawPointMarker(ctx, dev, sc(Imax), tW, `Withstand ${this._fmtKA(Imax)}, ${Number(tW.toPrecision(2))} s`);
 
     // Label
     const labelI = Ir * 4;
@@ -4205,19 +4272,8 @@ const TCC = {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Rated current vertical line
-    const xRated = this._currentToX(sc(dev.ratedAmps));
-    if (xRated >= this.plotLeft && xRated <= this.plotRight) {
-      ctx.setLineDash([3, 3]);
-      ctx.lineWidth = 1;
-      ctx.globalAlpha = 0.5;
-      ctx.beginPath();
-      ctx.moveTo(xRated, this.plotTop);
-      ctx.lineTo(xRated, this.plotBottom);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 1.0;
-    }
+    // Ampacity line at the cable's rated current
+    this._drawRatingLine(ctx, dev, sc(dev.ratedAmps), `Ampacity ${Math.round(dev.ratedAmps)} A`);
 
     // Label — the adiabatic assumption (no heat loss) is only valid for ≤ 5 s
     const labelI = dev.ratedAmps * 4;
