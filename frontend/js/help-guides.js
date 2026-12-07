@@ -1098,7 +1098,7 @@ const HELP_GUIDES = [
   intro: 'The TCC plots how long each protective device takes to operate at each current, so you can see whether the device nearest a fault clears it first. This guide covers finding your way around the chart; the next two cover changing settings and checking coordination.',
   steps: [
     { title: 'Open the chart',
-      html: 'Run a short-circuit study first so the chart can mark fault levels, then open the <strong>TCC</strong> tab beside Single-line (or <strong>Analyse ▸ Protection &amp; safety ▸ Time-Current Curves (TCC)</strong>, or <strong>View TCC</strong> on a device). It has three columns: the one-line on the left, the chart as an A3 portrait sheet in the middle, and on the right the tables — <strong>Devices</strong> (the list and the selected device\u2019s settings), <strong>Coordination</strong>, <strong>Fault levels</strong>, <strong>Sequence</strong> and <strong>Distance</strong>. On a phone the TCC opens full screen with its tools in tabs under the chart. The tabs across the top show every device, or one voltage level at a time. <strong>Protection path</strong> on the left is a one-line of the chain from the source to the load: each device\u2019s name in its curve\u2019s colour with its ratings under it. Click a device there to select its curve (selecting a curve highlights it there too), use its eye to hide or show the curve, and its <strong>\u21E5</strong> to grade from the source to that device. An exported sheet carries the same one-line beside the plot. The chart is time against current on log scales, and the list on the right has one row per device.',
+      html: 'Run a short-circuit study first so the chart can mark fault levels, then open the <strong>TCC</strong> tab beside Single-line (or <strong>Analyse ▸ Protection &amp; safety ▸ Time-Current Curves (TCC)</strong>, or <strong>View TCC</strong> on a device). It has three columns: the one-line on the left, the chart as an A3 portrait sheet in the middle, and on the right the tables — <strong>Devices</strong> (a table per device type with each device\u2019s settings), <strong>Coordination</strong>, <strong>Fault levels</strong>, <strong>Sequence</strong> and <strong>Distance</strong>. On a phone the TCC opens full screen with its tools in tabs under the chart. The tabs across the top show every device, or one voltage level at a time. <strong>Protection path</strong> on the left is a one-line of the chain from the source to the load: each device\u2019s name in its curve\u2019s colour with its ratings under it. Click a device there to select its curve (selecting a curve highlights it there too), use its eye to hide or show the curve, and its <strong>\u21E5</strong> to grade from the source to that device. An exported sheet carries the same one-line beside the plot. The chart is time against current on log scales, and the Devices tab has one row per device, from source to load.',
       shot: { file: 'tcc-read-1.png', alt: 'The TCC with voltage tabs, protection path, chart and device list',
         setup: 'tcc-open', clip: '#tcc-workspace',
         callouts: [
@@ -1150,19 +1150,19 @@ const HELP_GUIDES = [
 
 // ───────────────────────────────────────────────────────────────────────────
 { id: 'tcc-settings', group: 'protection', title: 'Change a device’s settings on the TCC',
-  where: 'TCC ▸ Devices ▸ Selected device', time: '5 min', phone: 'Use a wider screen',
+  where: 'TCC ▸ Devices', time: '5 min', phone: 'Use a wider screen',
   intro: 'You can adjust a breaker, fuse or relay while watching its curve move against its neighbours, and add a device that is not yet on the diagram to try it out.',
   steps: [
     { title: 'Select a device',
-      html: 'Click a device’s row in the list, or its curve on the chart. The <strong>Selected device</strong> panel shows its settings, and its curve is highlighted. The row’s buttons centre the chart on it, show only that one (solo), or hide it.',
-      shot: { file: 'tcc-settings-1.png', alt: 'A breaker selected with its settings in the Selected device panel',
+      html: 'The <strong>Devices</strong> tab has a table for each kind of device — <strong>Breakers</strong> (type, In, Ir, tr, Im, Isd, tsd, Ii, breaking capacity and the largest fault through it), <strong>Relays</strong> (curve, pickup, time dial, 50 element, direction), <strong>Fuses</strong>, <strong>Distance relays</strong> and <strong>Damage curves</strong> — with rows from the source to the loads. Click a row, or a curve on the chart, to select it: its curve is highlighted and the panel under the tables shows all of its settings and its callout. The dot at the start of a row is its checks: green all pass, red a pair not graded or a breaking capacity below the fault, amber a note, hollow not checked (hover it for why). The row’s buttons hide the curve, grade from the source to it (⇥), or show only that one.',
+      shot: { file: 'tcc-settings-1.png', alt: 'The Devices tables with a breaker selected and its settings under them',
         setup: 'tcc-select', clip: '#tcc-workspace',
         callouts: [
-          { sel: '.tcc-device-item', text: 'CB-M1', label: 'The selected device' },
-          { sel: '.tcc-inspector', label: 'Its settings — change a value and the curve moves' },
+          { sel: '.tcc-grid tr.tcc-selected', label: 'The selected device — edit its settings in the cells' },
+          { sel: '.tcc-inspector', label: 'All of its settings and its callout' },
         ] } },
     { title: 'Change a setting',
-      html: 'Edit a value in the panel and the curve follows at once. You can also drag a handle on the curve itself (pickup, delay, instantaneous), or with a curve selected, press the arrow keys to move the handle one step. A breaker with a trip unit moves to the next real dial position, not an arbitrary number.' },
+      html: 'Type a new value in a cell (Enter or Tab keeps it, Esc puts it back) or pick a dial position, and the curve follows at once; the change is made to the device on the single line, and Ctrl+Z undoes it. A breaker with a trip unit offers only its real dial positions (hover the cell for the amps it sets); a cell with a dash is a setting that device does not have. You can also drag a handle on the curve itself (pickup, delay, instantaneous), or with a curve selected, press the arrow keys to move the handle one step. A breaker with a trip unit moves to the next real dial position, not an arbitrary number.' },
     { title: 'Try a device that is not on the diagram',
       html: '<strong>+ Add device</strong> opens a small form to add a breaker, fuse or relay curve to the chart from the libraries, or from your own data. It is a way to test grading before you commit a device to the single line.',
       shot: { file: 'tcc-settings-2.png', alt: 'The Add device form',

@@ -533,6 +533,7 @@ const TCC = {
     this._renderDeviceList();
     this._renderSelectedDeviceSettings();
     this.render();
+    this._settingsChanged(dev);
     return true;
   },
 
@@ -802,6 +803,15 @@ const TCC = {
     this._syncDeviceToSLD(dev, drag.mode);
     this._runCoordinationCheck();
     this._renderSelectedDeviceSettings();
+    this._renderDeviceList();
+    this._settingsChanged(dev);
+  },
+
+  // A device setting was committed to the single line: the project is
+  // changed and the edit is an undo step
+  _settingsChanged(dev) {
+    AppState.dirty = true;
+    if (typeof UndoManager !== 'undefined') UndoManager.snapshot(`TCC: ${dev ? dev.name : 'settings'}`);
   },
 
   _syncDeviceToSLD(dev, mode) {
@@ -4980,6 +4990,7 @@ const TCC = {
   _renderDeviceList() {
     const list = document.getElementById('tcc-device-list');
     if (!list) return;
+    if (this._wsMounted) { this._renderDeviceGrid(list); return; }
 
     const tabDevices = this._getVisibleDevicesForTab();
 
@@ -5128,9 +5139,359 @@ const TCC = {
     });
   },
 
+  // ══════════════════════════════════════════════════════════════════════════
+  // ── Devices grid (TCC tab): one table per device type, settings in the cells ──
+  // Rows run source → load. A cell edit goes through _applySelectedDeviceSetting
+  // (the same path as the selected-device card), so the SLD component, the
+  // curve and the coordination check follow; each edit is one undo step.
+  // ══════════════════════════════════════════════════════════════════════════
+  RELAY_CURVES: ['IEC Standard Inverse', 'IEC Very Inverse', 'IEC Extremely Inverse', 'IEC Long Time Inverse',
+    'IEEE Moderately Inverse', 'IEEE Very Inverse', 'IEEE Extremely Inverse', 'Definite Time'],
+  FUSE_RATINGS: [16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630],
+  GRID_SECTIONS: [
+    { key: 'cb', title: 'Breakers' },
+    { key: 'relay', title: 'Relays' },
+    { key: 'fuse', title: 'Fuses' },
+    { key: 'dist', title: 'Distance relays' },
+    { key: 'damage', title: 'Damage curves' },
+    { key: 'other', title: 'Load & imported curves' },
+  ],
+
+  _gridSection(dev) {
+    switch (dev.deviceType) {
+      case 'cb': return 'cb';
+      case 'relay': return 'relay';
+      case 'fuse': return 'fuse';
+      case 'distance_relay': return 'dist';
+      case 'xfmr_thermal': case 'cable_thermal': return 'damage';
+      default: return 'other';
+    }
+  },
+
+  // Breaking capacity (kA) of a breaker or fuse, from its SLD props
+  _devKA(dev) {
+    const p = this._devProps(dev);
+    const v = p ? parseFloat(p.breaking_capacity_ka) : NaN;
+    return v > 0 ? v : null;
+  },
+
+  // Worst check result per device: coordination pairs it is in, and its
+  // breaking capacity against the largest fault it sees.
+  _gridStatus(dev) {
+    const rank = { fail: 3, warn: 2, pass: 1 };
+    let st = null;
+    const why = [];
+    for (const r of this._coordRows || []) {
+      if (r.up !== dev && r.down !== dev) continue;
+      if (!st || rank[r.status] > rank[st]) st = r.status;
+      if (r.status !== 'pass') why.push(`${r.up.name} → ${r.down.name}: ${r.status === 'fail' ? 'not graded' : 'note'}`);
+    }
+    if (dev.deviceType === 'cb' || dev.deviceType === 'fuse') {
+      const kA = this._devKA(dev);
+      const fr = kA ? this._deviceFaultRange(dev) : null;
+      if (fr) {
+        if (fr.iMax > kA * 1000) { st = 'fail'; why.unshift(`Breaking capacity ${kA} kA is below ${this._fmtKA(fr.iMax)} at ${fr.maxBus}`); }
+        else if (!st) st = 'pass';
+      }
+    }
+    if (!st) return { st: 'none', title: 'Not checked — no graded pair and no fault study for this device' };
+    return { st, title: st === 'pass' ? 'All checks pass' : why.join('\n') };
+  },
+
+  // Refresh just the status dots (after a coordination check), keeping focus
+  _refreshGridStatus() {
+    if (!this._wsMounted) return;
+    const list = document.getElementById('tcc-device-list');
+    if (!list) return;
+    list.querySelectorAll('.tcc-grid-dot[data-index]').forEach(dot => {
+      const dev = this.devices[parseInt(dot.dataset.index)];
+      if (!dev) return;
+      const s = this._gridStatus(dev);
+      dot.className = `tcc-grid-dot tcc-grid-dot-${s.st}`;
+      dot.title = s.title;
+    });
+  },
+
+  // Cell HTML helpers
+  _gNum(field, value, opts = {}) {
+    const v = value == null || value === '' ? '' : escHtml(+(+value).toFixed(4));
+    return `<input type="number" class="tcc-cell" data-sel-field="${field}" value="${v}"${opts.min != null ? ` min="${opts.min}"` : ''}${opts.max != null ? ` max="${opts.max}"` : ''} step="${opts.step || 'any'}"${opts.title ? ` title="${escHtml(opts.title)}"` : ''} aria-label="${escHtml(opts.label || field)}">`;
+  },
+  _gSel(field, options, value, opts = {}) {
+    return `<select class="tcc-cell" data-sel-field="${field}"${opts.num ? ' data-num="1"' : ''} aria-label="${escHtml(opts.label || field)}">${options.map(o => {
+      const [val, text] = Array.isArray(o) ? o : [o, o];
+      return `<option value="${escHtml(val)}"${String(val) === String(value) ? ' selected' : ''}>${escHtml(text)}</option>`;
+    }).join('')}</select>`;
+  },
+  _gRO(text, title) {
+    return `<span class="tcc-cell-ro"${title ? ` title="${escHtml(title)}"` : ''}>${escHtml(text)}</span>`;
+  },
+  _gNone() { return '<span class="tcc-cell-na" aria-label="not used">—</span>'; },
+
+  // A breaker dial cell: the trip unit's steps, or a free number on a generic breaker
+  _gDial(dev, key, generic) {
+    const p = dev.cbParams;
+    const comp = typeof TripUnit !== 'undefined' ? TripUnit.targetOfDev(dev) : null;
+    const prof = comp && TripUnit.profile(comp);
+    const label = `${dev.name} ${TRIP_DIALS[key] ? TRIP_DIALS[key].label : key}`;
+    if (prof) {
+      const d = prof.dials[key];
+      if (!d) return this._gNone();
+      if (d.fixed) return this._gRO(TripUnit.fmtVal(key, p[key], d), 'Fixed on this trip unit');
+      // Dial positions as plain numbers (the amps they mean are in the tooltip)
+      const refA = TripUnit.refA(p, key, d), cur = +p[key];
+      const steps = [...d.steps];
+      if (isFinite(cur) && !steps.some(v => Math.abs(v - cur) < 1e-9)) steps.push(cur);
+      steps.sort((x, y) => x - y);
+      const amps = refA > 0 && cur > 0 ? ` = ${TripUnit.fmtA(cur * refA)}` : '';
+      return `<select class="tcc-cell" data-sel-field="cb.${key}" data-num="1" aria-label="${escHtml(label)}" title="${escHtml(TripUnit.labelOf(key, d) + ' ' + TripUnit.fmtVal(key, cur, d) + ' ' + TripUnit.unitOf(key, d) + amps)}">${steps.map(v =>
+        `<option value="${v}"${Math.abs(v - cur) < 1e-9 ? ' selected' : ''}>${escHtml(TripUnit.fmtVal(key, v, d))}</option>`).join('')}</select>`;
+    }
+    if (!generic) return this._gNone();
+    return this._gNum(`cb.${key}`, p[key], { ...generic, label });
+  },
+
+  _gFaultCell(dev) {
+    const fr = this._deviceFaultRange(dev);
+    if (!fr) return this._gNone();
+    const kA = this._devKA(dev);
+    const over = kA && fr.iMax > kA * 1000;
+    return `<span class="tcc-cell-ro${over ? ' tcc-cell-bad' : ''}" title="Largest fault through this device: ${escHtml(this._fmtKA(fr.iMax))} at ${escHtml(fr.maxBus)}${over ? ' — above its breaking capacity' : ''}">${escHtml(this._fmtKA(fr.iMax))}</span>`;
+  },
+
+  // Columns per section: [header, header tooltip, cell(dev)]
+  _gridColumns(key) {
+    const tu = (dev) => typeof TripUnit !== 'undefined' && TripUnit.profile(TripUnit.targetOfDev(dev));
+    if (key === 'cb') return [
+      ['Type', 'Breaker type (a breaker with a trip unit takes it from its library entry)', (d) => tu(d)
+        ? this._gRO((d.cbParams.cb_type || 'mccb').toUpperCase(), TRIP_UNITS[TripUnit.targetOfDev(d).props.trip_unit].label)
+        : this._gSel('cb.cb_type', [['mcb', 'MCB'], ['mccb', 'MCCB'], ['acb', 'ACB']], d.cbParams.cb_type || 'mccb', { label: d.name + ' type' })],
+      ['Curve', 'MCB curve (IEC 60898): B 5×, C 10×, D 20× In', (d) => d.cbParams.cb_type === 'mcb' && !tu(d)
+        ? this._gSel('cb.mcb_curve', ['B', 'C', 'D'], d.cbParams.mcb_curve || 'C', { label: d.name + ' curve' }) : this._gNone()],
+      ['In (A)', 'Trip rating', (d) => tu(d) ? this._gRO(String(d.cbParams.trip_rating_a))
+        : this._gNum('cb.trip_rating_a', d.cbParams.trip_rating_a, { min: 1, step: 1, label: d.name + ' In' })],
+      ['Ir', 'Long-time (thermal) pickup, × In', (d) => this._gDial(d, 'thermal_pickup', { min: 0.4, max: 1, step: 0.05 })],
+      ['tr', 'Long-time delay band', (d) => tu(d) ? this._gDial(d, 'long_time_delay', null)
+        : this._gSel('cb.long_time_delay', [5, 10, 20, 30], d.cbParams.long_time_delay, { num: true, label: d.name + ' tr' })],
+      ['Im', 'Magnetic pickup, × Ir (an MCB’s follows its curve)', (d) => d.cbParams.cb_type === 'mcb' && !tu(d)
+        ? this._gRO(String(d.cbParams.magnetic_pickup))
+        : this._gDial(d, 'magnetic_pickup', { min: 2, max: 20, step: 0.5 })],
+      ['Isd', 'Short-time pickup, × Ir (0 = off)', (d) => this._gDial(d, 'short_time_pickup', d.cbParams.cb_type === 'acb' ? { min: 0, max: 20, step: 0.5 } : null)],
+      ['tsd (s)', 'Short-time delay', (d) => this._gDial(d, 'short_time_delay', d.cbParams.cb_type === 'acb' ? { min: 0, max: 1, step: 0.01 } : null)],
+      ['Ii', 'Instantaneous pickup, × Ir (0 = off)', (d) => this._gDial(d, 'instantaneous_pickup', d.cbParams.cb_type === 'acb' ? { min: 0, max: 25, step: 0.5 } : null)],
+      ['kA', 'Breaking capacity', (d) => this._gNum('prop.breaking_capacity_ka', this._devKA(d), { min: 0, step: 1, label: d.name + ' breaking capacity' })],
+      ['Isc max', 'Largest fault current through the device (fault study); red when above its breaking capacity', (d) => this._gFaultCell(d)],
+    ];
+    if (key === 'relay') return [
+      ['Type', 'Relay function', (d) => this._gRO(d.efParent ? 'E/F release' : (d.relayType || '51'))],
+      ['CT', 'Current transformer the relay measures through', (d) => {
+        const ct = d.associated_ct && AppState.components.get(d.associated_ct);
+        return ct ? this._gRO(ct.props?.name || d.associated_ct, d.ctSat && d.ctSat.iSatPrimary < Infinity ? `${d.ctSat.primary}/${d.ctSat.secondary} — saturates at ${Math.round(d.ctSat.iSatPrimary)} A` : '') : this._gNone();
+      }],
+      ['Curve', 'IDMT characteristic', (d) => d.efParent ? this._gRO('Definite time')
+        : this._gSel('curveName', this.RELAY_CURVES, d.curveName, { label: d.name + ' curve' })],
+      ['Pickup (A)', 'Time-overcurrent (51) pickup, primary amps', (d) => this._gNum('pickup', d.pickup, { min: 1, step: 1, label: d.name + ' pickup' })],
+      ['TDS', 'Time dial (a definite-time element: its delay in s)', (d) => this._gNum('tds', d.tds, { min: 0, max: 10, step: 0.05, label: d.name + ' time dial' })],
+      ['50 (A)', 'Instantaneous (50) pickup, 0 = off', (d) => d.efParent ? this._gNone() : this._gNum('instPickup', d.instPickup || 0, { min: 0, step: 1, label: d.name + ' instantaneous pickup' })],
+      ['50 t (s)', 'Instantaneous delay', (d) => d.efParent ? this._gNone() : this._gNum('instDelay', d.instDelay ?? 0.05, { min: 0, step: 0.01, label: d.name + ' instantaneous delay' })],
+      ['Dir.', 'Direction of a 67 relay', (d) => d.directional
+        ? this._gSel('direction', [['forward', 'Fwd →'], ['reverse', '← Rev']], d.direction, { label: d.name + ' direction' }) : this._gNone()],
+    ];
+    if (key === 'fuse') return [
+      ['Rating (A)', 'Fuse-link rating (gG curve)', (d) => this._gSel('fuseRating', this.FUSE_RATINGS.map(r => [r, r + ' A']), d.fuseRating, { num: true, label: d.name + ' rating' })],
+      ['Curve', 'Curve used', (d) => this._gRO(d.scaledCurve ? 'scaled gG' : 'gG pre-arcing', d.scaledCurve ? 'No standard rating within 20 % — the curve is scaled' : '')],
+      ['kA', 'Breaking capacity', (d) => this._gNum('prop.breaking_capacity_ka', this._devKA(d), { min: 0, step: 1, label: d.name + ' breaking capacity' })],
+      ['Isc max', 'Largest fault current through the fuse (fault study); red when above its breaking capacity', (d) => this._gFaultCell(d)],
+    ];
+    if (key === 'dist') {
+      const cols = [];
+      for (let i = 0; i < 3; i++) {
+        cols.push([`Z${i + 1} (Ω)`, `Zone ${i + 1} reach`, (d) => d.zones[i] ? this._gNum(`zone_reach_${i}`, d.zones[i].reach_ohm, { min: 0.01, step: 0.1, label: `${d.name} zone ${i + 1} reach` }) : this._gNone()]);
+        cols.push([`t${i + 1} (s)`, `Zone ${i + 1} delay`, (d) => d.zones[i] ? this._gNum(`zone_delay_${i}`, d.zones[i].delay_s, { min: 0, step: 0.01, label: `${d.name} zone ${i + 1} delay` }) : this._gNone()]);
+      }
+      return cols;
+    }
+    if (key === 'damage') return [
+      ['Kind', 'Damage curve', (d) => this._gRO(d.deviceType === 'xfmr_thermal' ? 'Transformer' : 'Cable')],
+      ['Rating', 'Transformer MVA or cable size (from the single line)', (d) => this._gRO(d.deviceType === 'xfmr_thermal' ? `${d.mva} MVA` : `${d.sizeMm2} mm²`)],
+      ['Z % / k', 'Transformer impedance, or the cable’s adiabatic k factor', (d) => d.deviceType === 'xfmr_thermal'
+        ? this._gNum('zPercent', d.zPercent || 8, { min: 1, max: 30, step: 0.5, label: d.name + ' impedance' })
+        : this._gNum('kFactor', d.kFactor, { min: 50, max: 250, step: 1, label: d.name + ' k factor' })],
+      ['Ir (A)', 'Rated current', (d) => d.deviceType === 'xfmr_thermal' ? this._gRO(String(Math.round(d.ratedA)))
+        : this._gNum('ratedAmps', d.ratedAmps, { min: 1, step: 1, label: d.name + ' rated current' })],
+    ];
+    return [
+      ['Kind', '', (d) => this._gRO(d.deviceType === 'motor_start' ? 'Motor start' : 'Imported curve')],
+      ['Detail', '', (d) => this._gRO(this._deviceSummary(d))],
+    ];
+  },
+
+  _renderDeviceGrid(list) {
+    const tabDevices = this._getVisibleDevicesForTab();
+    if (tabDevices.length === 0) {
+      list.innerHTML = '<div class="tcc-no-devices">No protection devices, transformers, or cables in the network.<br>Add components to the single line to see their curves.</div>';
+      this._syncDeviceTools();
+      return;
+    }
+    const q = (this._deviceFilter || '').trim().toLowerCase();
+    const matches = (d) => !q || d.name.toLowerCase().includes(q) || this._deviceSummary(d).toLowerCase().includes(q);
+    const rows = tabDevices.filter(matches)
+      .sort((a, b) => (this._depthOf(a) - this._depthOf(b)) || a.name.localeCompare(b.name));
+    if (!rows.length) {
+      list.innerHTML = '<div class="tcc-no-devices">No devices match “' + escHtml(this._deviceFilter) + '”.</div>';
+      this._syncDeviceTools();
+      return;
+    }
+
+    // Keep the focused cell across the re-render (Tab to the next cell commits this one)
+    const act = document.activeElement;
+    let keep = null;
+    if (act && list.contains(act) && act.dataset.selField) {
+      const tr = act.closest('tr[data-index]');
+      keep = tr ? { idx: tr.dataset.index, field: act.dataset.selField } : null;
+    }
+    const scroll = list.scrollTop;
+
+    const eyeOn = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const eyeOff = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 19c-7 0-11-7-11-7a19.8 19.8 0 0 1 5.1-5.9M9.9 5.1A10.4 10.4 0 0 1 12 5c7 0 11 7 11 7a19.9 19.9 0 0 1-3.2 4.2M1 1l22 22"/></svg>';
+    let html = '';
+    for (const sec of this.GRID_SECTIONS) {
+      const devs = rows.filter(d => this._gridSection(d) === sec.key);
+      if (!devs.length) continue;
+      const collapsed = this._collapsedGroups.has(sec.key);
+      const shown = devs.filter(d => d.visible).length;
+      html += `<div class="tcc-grid-section" data-sec="${sec.key}">
+        <div class="tcc-device-group">
+          <button class="tcc-group-toggle" data-sec="${sec.key}" aria-expanded="${!collapsed}">${collapsed ? '▸' : '▾'} ${sec.title} <span class="tcc-group-count">${shown}/${devs.length}</span></button>
+          <span class="tcc-group-actions">
+            <button class="tcc-group-act" data-sec="${sec.key}" data-act="show" title="Show every curve in this table">Show all</button>
+            <button class="tcc-group-act" data-sec="${sec.key}" data-act="hide" title="Hide every curve in this table">Hide all</button>
+          </span>
+        </div>`;
+      if (!collapsed) {
+        // Cells first: a column no row uses (no MCB → no Curve) is left out
+        const none = this._gNone();
+        let cols = this._gridColumns(sec.key);
+        const cells = devs.map(d => cols.map(c => c[2](d)));
+        const used = cols.map((c, j) => cells.some(r => r[j] !== none));
+        cols = cols.filter((c, j) => used[j]);
+        for (let r = 0; r < cells.length; r++) cells[r] = cells[r].filter((c, j) => used[j]);
+        html += `<div class="tcc-grid-scroll"><table class="tcc-grid"><thead><tr>
+          <th class="tcc-grid-lead" scope="col"><span class="sr-only">Status</span></th>
+          <th class="tcc-grid-name" scope="col">Device</th>
+          ${cols.map(c => `<th scope="col"${c[1] ? ` title="${escHtml(c[1])}"` : ''}>${escHtml(c[0])}</th>`).join('')}
+          <th class="tcc-grid-acts" scope="col"><span class="sr-only">Show, grading point, solo</span></th>
+        </tr></thead><tbody>`;
+        devs.forEach((d, r) => {
+          const i = this.devices.indexOf(d);
+          const s = this._gridStatus(d);
+          const sel = i === this.selectedDeviceIndex, ep = i === this._miniSLDEndpointDeviceIdx, solo = i === this._soloIdx;
+          html += `<tr data-index="${i}" class="${sel ? 'tcc-selected' : ''}${d.visible ? '' : ' tcc-hidden'}">
+            <td class="tcc-grid-lead"><span class="tcc-grid-dot tcc-grid-dot-${s.st}" data-index="${i}" title="${escHtml(s.title)}"></span></td>
+            <th class="tcc-grid-name" scope="row"><span class="tcc-grid-swatch" style="background:${escHtml(d.color)}"></span><span class="tcc-grid-label" title="${escHtml(d.name + ' — ' + this._deviceSummary(d))}">${escHtml(d.name)}</span><span class="tcc-grid-kv">${d.voltage_kv ? escHtml(+(+d.voltage_kv).toFixed(3)) + ' kV' : ''}</span></th>
+            ${cells[r].map(c => `<td>${c}</td>`).join('')}
+            <td class="tcc-grid-acts">
+              <button class="tcc-device-toggle" data-index="${i}" aria-pressed="${d.visible}" aria-label="${d.visible ? 'Hide' : 'Show'} ${escHtml(d.name)} curve" title="${d.visible ? 'Hide curve' : 'Show curve'}">${d.visible ? eyeOn : eyeOff}</button>
+              <button class="tcc-device-endpoint ${ep ? 'active' : ''}" data-index="${i}" aria-pressed="${ep}" aria-label="Furthest grading point" title="${ep ? 'Clear path endpoint' : 'Set as furthest grading point'}">⇥</button>
+              <button class="tcc-device-solo ${solo ? 'active' : ''}" data-index="${i}" aria-pressed="${solo}" aria-label="Show only ${escHtml(d.name)}" title="${solo ? 'Restore the other curves' : 'Show only this curve'}">◎</button>
+            </td></tr>`;
+        });
+        html += '</tbody></table></div>';
+      }
+      html += '</div>';
+    }
+    list.innerHTML = html;
+    list.scrollTop = scroll;
+
+    const idxOf = (el) => parseInt(el.closest('[data-index]').dataset.index);
+    list.querySelectorAll('.tcc-device-toggle').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); this._toggleDeviceVisible(idxOf(b)); }));
+    list.querySelectorAll('.tcc-device-endpoint').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); this._toggleEndpoint(idxOf(b)); }));
+    list.querySelectorAll('.tcc-device-solo').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); this._soloDevice(idxOf(b)); }));
+    list.querySelectorAll('.tcc-group-toggle').forEach(b => b.addEventListener('click', () => {
+      const k = b.dataset.sec;
+      if (this._collapsedGroups.has(k)) this._collapsedGroups.delete(k); else this._collapsedGroups.add(k);
+      this._renderDeviceList();
+    }));
+    list.querySelectorAll('.tcc-group-act').forEach(b => b.addEventListener('click', () => {
+      const show = b.dataset.act === 'show';
+      for (const d of rows) if (this._gridSection(d) === b.dataset.sec) d.visible = show;
+      this._afterVisibilityChange();
+    }));
+    // A click on a row (not in a cell control) selects its curve
+    list.querySelectorAll('tr[data-index]').forEach(tr => tr.addEventListener('click', (e) => {
+      if (e.target.closest('input, select, button')) return;
+      this.selectDevice(parseInt(tr.dataset.index));
+    }));
+    list.querySelectorAll('.tcc-cell').forEach(el => {
+      el.addEventListener('focus', () => {
+        const i = idxOf(el);
+        if (i !== this.selectedDeviceIndex) this._selectQuiet(i);
+      });
+      // applied once focus has moved on, so Tab lands in the next cell after the re-render
+      el.addEventListener('change', () => setTimeout(() => this._applyGridCell(el), 0));
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { e.stopPropagation(); if (el.tagName === 'INPUT') el.value = el.defaultValue; el.blur(); }
+        else if (e.key === 'Enter' && el.tagName === 'INPUT') { e.preventDefault(); el.blur(); }
+      });
+    });
+    this._syncDeviceTools();
+
+    if (keep) {
+      const el = list.querySelector(`tr[data-index="${keep.idx}"] [data-sel-field="${keep.field}"]`);
+      if (el) el.focus({ preventScroll: true });
+    } else if (this.selectedDeviceIndex >= 0 && this._scrollToSel) {
+      list.querySelector(`tr[data-index="${this.selectedDeviceIndex}"]`)?.scrollIntoView({ block: 'nearest' });
+    }
+    this._scrollToSel = false;
+  },
+
+  // Focusing a cell selects its device without re-rendering the grid (the
+  // cell keeps focus); the chart and the selected-device card follow.
+  _selectQuiet(idx) {
+    this.selectedDeviceIndex = idx;
+    if (this._pairFocus) { this._pairFocus = null; this._syncPairFocusUI(); }
+    const list = document.getElementById('tcc-device-list');
+    list?.querySelectorAll('tr[data-index]').forEach(tr => tr.classList.toggle('tcc-selected', parseInt(tr.dataset.index) === idx));
+    this._renderSelectedDeviceSettings();
+    this.render();
+    this._renderMiniSLD();
+  },
+
+  _applyGridCell(el) {
+    const tr = el.closest('tr[data-index]');
+    const dev = tr && this.devices[parseInt(tr.dataset.index)];
+    if (!dev) return;
+    if (el.tagName === 'INPUT' && (el.value === '' || !isFinite(parseFloat(el.value)))) { el.value = el.defaultValue; return; }
+    this._applySelectedDeviceSetting(el, dev);
+    this._settingsChanged(dev);
+    if (this.devices.indexOf(dev) === this.selectedDeviceIndex) this._renderSelectedDeviceSettings();
+  },
+
+  // After an undo / redo in the TCC tab: take each device's settings from the
+  // single line again, keeping colours, visibility and the view.
+  reloadSettings() {
+    const keepColor = this.colorIndex;
+    const old = this.devices;
+    this.devices = [];
+    this._loadDevicesFromNetwork();
+    const fresh = new Map(this.devices.map(d => [d.id, d]));
+    this.devices = old;
+    this.colorIndex = keepColor;
+    for (const d of old) {
+      const f = fresh.get(d.id);
+      if (!f) continue;
+      for (const [k, v] of Object.entries(f)) if (k !== 'color' && k !== 'visible') d[k] = v;
+    }
+    this._renderDeviceList();
+    this._renderSelectedDeviceSettings();
+    this.render();
+    this._runCoordinationCheck();
+  },
+
   selectDevice(idx) {
     this.selectedDeviceIndex = (idx === this.selectedDeviceIndex) ? -1 : idx;
     if (this._pairFocus) { this._pairFocus = null; this._syncPairFocusUI(); }
+    this._scrollToSel = true;
     this._renderDeviceList();
     this._renderSelectedDeviceSettings();
     this.render();
@@ -5390,17 +5751,26 @@ const TCC = {
       const handler = () => this._applySelectedDeviceSetting(el);
       el.addEventListener('change', handler);
       if (el.tagName === 'INPUT') el.addEventListener('input', handler);
+      el.addEventListener('change', () => this._settingsChanged(dev)); // one undo step per committed edit
     });
     this._addSteppers(container);
     this._renderCalloutEditor();
   },
 
-  _applySelectedDeviceSetting(el) {
+  _applySelectedDeviceSetting(el, dev = this.devices[this.selectedDeviceIndex]) {
     const field = el.dataset.selField;
-    const dev = this.devices[this.selectedDeviceIndex];
     if (!dev) return;
 
     const val = el.type === 'number' || el.dataset.num ? parseFloat(el.value) : el.value;
+
+    // A prop of the SLD component that draws no curve (breaking capacity)
+    if (field.startsWith('prop.')) {
+      const props = this._devProps(dev);
+      if (props) props[field.slice(5)] = val;
+      this._renderDeviceList();
+      this._refreshGridStatus();
+      return;
+    }
 
     if (field.startsWith('cb.')) {
       const cbField = field.slice(3);
@@ -5505,9 +5875,9 @@ const TCC = {
       }
     }
 
-    this._renderDeviceList();
     this.render();
     this._runCoordinationCheck();
+    this._renderDeviceList();
   },
 
   // ── Add custom device ──
@@ -5943,6 +6313,7 @@ const TCC = {
       this._coordRows = [];
       resultsDiv.innerHTML = preview + '<div class="tcc-coord-info">Add at least 2 visible devices to check coordination.</div>';
       this._bindCoordResults(resultsDiv);
+      this._refreshGridStatus();
       return;
     }
 
@@ -6062,6 +6433,7 @@ const TCC = {
     const rows = [...rowMap.values()].sort((a, b) => order[a.status] - order[b.status] || a.slack - b.slack);
     this._coordRows = rows;
     if (this._pairFocus && !rows.some(r => r.key === this._pairFocus)) this._pairFocus = null;
+    this._refreshGridStatus();
 
     const fmtDt = (t) => t >= 1 ? t.toFixed(2) + ' s' : (t * 1000).toFixed(0) + ' ms';
     const fmtI = (a) => a >= 1000 ? (a / 1000).toFixed(1) + ' kA' : Math.round(a) + ' A';
