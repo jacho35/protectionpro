@@ -387,6 +387,7 @@ const PlanEngine = {
     // z-order: rooms (zones, underneath) → trenches → crossings → routes → …
     for (const rm of (pm.rooms || [])) this._drawRoom(ctx, rm, sel.has(rm.id));
     if (typeof PlanWalls !== 'undefined') PlanWalls.draw(ctx, z);   // walls: the hatched band between the rooms (plan-walls.js)
+    if (typeof PlanFireZones !== 'undefined') PlanFireZones.draw(ctx, z);   // fire zones over the rooms (Building plan only)
     if (typeof WifiWS !== 'undefined' && PlanMarkup.context === 'wifi') WifiWS.draw(ctx, z);   // the WiFi tab's signal heatmap, under the devices
     if (typeof CctvWS !== 'undefined' && PlanMarkup.context === 'cctv') CctvWS.draw(ctx, z);   // the CCTV tab's DORI coverage, under the devices
     if (typeof PlanSolar !== 'undefined') PlanSolar.draw(ctx, z);   // solar roofs (settings.solar.roofs)
@@ -1156,6 +1157,7 @@ const PlanEngine = {
       if (!this._isActive()) return;
       const pt = this.screenToWorld(e.clientX, e.clientY);
       if (typeof PlanTools !== 'undefined' && PlanTools.deleteVertexAt && PlanTools.deleteVertexAt(pt)) return;
+      if (typeof PlanFireZones !== 'undefined' && (!PlanTools.active || PlanTools.active.id === 'select') && PlanFireZones.addNodeAtEdge(pt, this.view.zoom)) return;   // double-click an edge of a selected fire zone: a corner there
       if (typeof PlanSolar !== 'undefined') PlanSolar.addNodeAtEdge(pt, this.view.zoom);   // double-click an edge of a solar roof: add a corner
     });
     // Space-hold pan (guarded to the active workspace)

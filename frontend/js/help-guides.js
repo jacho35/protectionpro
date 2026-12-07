@@ -34,7 +34,7 @@ const HELP_GUIDE_GROUPS = [
 // every other guide stays in its group below).
 const HELP_GUIDES_FOR_TYPE = {
   retic: ['project-types', 'demand-plan', 'plan-dxf', 'auto-layout', 'solar-design', 'plan-select', 'plan-place', 'street-light', 'road-lighting', 'retic-earth-fault', 'overview-issues', 'quoted'],
-  building: ['project-types', 'db-schedule', 'db-single-line', 'db-sections', 'db-ga', 'plan-dxf', 'plan-select', 'plan-place', 'overview-issues', 'quoted'],
+  building: ['project-types', 'db-schedule', 'db-single-line', 'db-sections', 'db-ga', 'plan-dxf', 'plan-select', 'plan-place', 'fire-detection', 'overview-issues', 'quoted'],
   network: ['project-types', 'sld-draw', 'sld-edit', 'study-fault', 'study-loadflow', 'study-cable', 'study-duty', 'study-arcflash', 'tcc-read', 'tcc-coordination', 'results-panel', 'overview-issues'],
   lighting: ['project-types', 'road-lighting', 'street-light', 'plan-dxf', 'plan-select'],
 };
@@ -457,6 +457,25 @@ const HELP_GUIDES = [
         ] } },
   ],
   tips: ['Duplicate makes untagged copies of elements that are not linked to Demand.', 'Delete works on the whole selection.'],
+  related: [{ help: 'design-plan', label: 'Plan markup (site & floor plans)' }] },
+
+// ───────────────────────────────────────────────────────────────────────────
+{ id: 'fire-detection', group: 'retic', title: 'Lay out fire detection on a floor',
+  where: 'Floor plans ▸ Draw ▸ Auto (Building plan)', time: '10 min', phone: 'Works on a phone; the dialog stacks',
+  intro: 'Auto fire detection places the detectors, manual call points and sounders for every room on the floor, proves that each room is covered, and names every device after its fire zone. It follows the design basis you pick: SANS 10139:2021, NFPA 72 (2016), or BS 5839-1 (for now the SANS 10139 values, marked provisional).',
+  steps: [
+    { title: 'Have rooms, walls and doors',
+      html: 'The layout works from the rooms on the floor, so draw or detect them first (<strong>Lighting ▸ Space</strong>, or <strong>Draw ▸ Room</strong>) and set the plan scale. Draw the doors with <strong>Openings</strong>: a door in an outside wall, or into a room whose use is <em>Stairway</em>, is an exit and gets a call point beside it.' },
+    { title: 'Set each room’s use and ceiling height',
+      html: 'Select a room: its panel has a <strong>Fire detection</strong> block with the room’s <strong>Use</strong>, <strong>Ceiling height</strong> (taken from the Lighting design when that has one), <strong>Detection</strong> (Auto picks the type for the use: heat in a kitchen or plant room, smoke elsewhere), the <strong>Background noise</strong> and a <strong>Visual alarm</strong> switch. The dialog also lists every room, so you can set all the uses and heights in one place.' },
+    { title: 'Draw the fire zones',
+      html: 'In <strong>Draw ▸ Auto</strong> pick <strong>Fire zones</strong> and click the corners round the rooms each zone covers. <kbd>Enter</kbd> or a click on the first corner closes it, <kbd>Backspace</kbd> takes a corner back. Pick a zone by its name tag to rename it; drag a corner, <kbd>Shift</kbd>-click an edge to add a corner, <kbd>Alt</kbd>-click a corner to remove one.' },
+    { title: 'Run Auto fire detection',
+      html: 'Pick <strong>Auto fire detection</strong> (also under <strong>Output</strong>). The preview shows each detector with its coverage circle, call points as squares and sounders as triangles; any point of a room a detector does not reach is a red dot. Each detector type covers a set distance (SANS 10139: 7.5 m for smoke, 5.3 m for heat, kept 0.5 m off the walls), and a ceiling too high for the type is a failed check with a fix. Call points go at the exits and then wherever the floor is more than 30 m in a straight line from one. Every room’s sounders reach its level (65 dB(A), 60 dB(A) in stairs and small rooms, 75 dB(A) where people sleep), counting a sounder next door through the door.' },
+    { title: 'Read the Checks, then Create',
+      html: 'Fails come first, then warnings and notes; the passes are folded. A button on a check applies its fix and runs again. <strong>Create</strong> places the devices on the plan with their zone names. Run it again after a change: it replaces what it made before and keeps every fire device you placed by hand. A room with detectors you placed by hand is checked, not laid out again.' },
+  ],
+  tips: ['The detector type per use is a project default, not a rule of the standard: change it under Detector per use.', 'The sound levels use the sounder’s output at 1 m from its data sheet (Call points and sounders).', 'The call-point distance is checked in a straight line; check the walked distance (45 m under SANS 10139) on the final layout.'],
   related: [{ help: 'design-plan', label: 'Plan markup (site & floor plans)' }] },
 
 // ───────────────────────────────────────────────────────────────────────────

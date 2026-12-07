@@ -79,6 +79,12 @@ jobs:
         run: node testing/unit/fixes.test.js
       - name: Building auto circuits (request, preview)
         run: node testing/unit/plan-bdauto.test.js
+      - name: Building auto design — room geometry and detector coverage
+        run: node testing/unit/bdgeom.test.js
+      - name: Building auto design — fire rule tables (SANS 10139, NFPA 72, BS 5839-1)
+        run: node testing/unit/bdrules.test.js
+      - name: Building auto design — fire detection engine
+        run: node testing/unit/bdfire.test.js
       - name: Auto layout routing along the erf boundaries
         run: node testing/unit/blocks.test.js
       - name: Network overview (LV strings, street lights, fibre tree)

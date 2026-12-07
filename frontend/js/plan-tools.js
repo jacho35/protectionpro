@@ -88,6 +88,15 @@ const PlanTools = {
       PlanEngine.requestDraw({ fg: true });
       return true;
     }
+    for (const fz of (typeof PlanFireZones !== 'undefined' && PlanFireZones.shown() ? PlanFireZones.zones() : [])) {   // a selected fire zone keeps at least 3 corners
+      if (!PlanMarkup.selectedIds.has(fz.id) || fz.points.length <= 3) continue;
+      const vi = PlanEngine.findVertexAt(fz.points, pt, 9);
+      if (vi < 0) continue;
+      fz.points.splice(vi, 1);
+      PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps();
+      PlanEngine.requestDraw({ fg: true });
+      return true;
+    }
     for (const t of (AppState.planMarkup.trenches || [])) {
       if (!PlanMarkup.selectedIds.has(t.id) || t.points.length <= 2) continue;
       const vi = PlanEngine.findVertexAt(t.points, pt, 9);
@@ -192,7 +201,8 @@ PlanTools.register({
   // the edge of a room outline within 8 px of the point: { room, i } (edge i runs from point i to i + 1)
   _roomEdgeAt(pt) {
     const tol = 8 / PlanEngine.view.zoom;
-    for (const rm of (AppState.planMarkup.rooms || [])) {
+    const fz = typeof PlanFireZones !== 'undefined' && PlanFireZones.shown() ? PlanFireZones.zones().filter(z => PlanMarkup.selectedIds.has(z.id)) : [];   // a selected fire zone first: it lies over the rooms
+    for (const rm of fz.concat(AppState.planMarkup.rooms || [])) {
       if (rm.wall) continue;   // its outline follows the walls
       const n = rm.points.length, closed = !(rm.kind === 'perimeter' || rm.kind === 'escape' || rm.kind === 'obtrusive');
       for (let i = 0; i < (closed ? n : n - 1); i++) if (PlanEngine._distToSeg(pt, rm.points[i], rm.points[(i + 1) % n]) <= tol) return { room: rm, i };
@@ -246,7 +256,7 @@ PlanTools.register({
     if (typeof PlanWalls !== 'undefined' && !e.shiftKey && !e.altKey) { const rd = PlanWalls.pressRoom(pt, z); if (rd) { this._drag = rd; return; } }
     // 1b) corner / edge midpoint of a selected room: drag to reshape, drag a
     // midpoint to add a corner there. (A room on walls follows its walls instead.)
-    for (const rm of (pm.rooms || [])) {
+    for (const rm of (typeof PlanFireZones !== 'undefined' && PlanFireZones.shown() ? PlanFireZones.zones() : []).concat(pm.rooms || [])) {   // fire zones (plan-firezones.js) reshape the same way
       if (!PlanMarkup.selectedIds.has(rm.id) || rm.wall) continue;
       const vi = PlanEngine.findVertexAt(rm.points, pt, 8);
       if (vi >= 0) { this._drag = { kind: 'roomvertex', room: rm, index: vi, moved: false }; return; }
@@ -518,6 +528,7 @@ PlanTools.register({
     // cycle on repeated clicks); the glyph's forgiving margin comes after, so it
     // never shadows a cable that runs just past its edge.
     const add = (id) => { if (!out.includes(id)) out.push(id); };
+    if (typeof PlanFireZones !== 'undefined') { const tg = PlanFireZones.tagAt(pt); if (tg) add(tg.id); }   // a fire zone's name tag lies on top of everything
     for (const el of PlanEngine.findElementsAt(pt, 0)) add(el.id);
     for (const h of PlanEngine.findRoutesAt(pt)) add(h.route.id);
     for (const el of PlanEngine.findElementsAt(pt)) add(el.id);
@@ -526,6 +537,7 @@ PlanTools.register({
     for (const c of PlanEngine.findCrossingsAt(pt)) add(c.id);
     if (typeof PlanWalls !== 'undefined') { const wh = PlanWalls.wallAt(pt, 4 / PlanEngine.view.zoom); if (wh) add(wh.wall.id); }
     const tx = this._textAt(pt); if (tx) out.push(tx.id);
+    if (typeof PlanFireZones !== 'undefined') { const fz = PlanFireZones.outlineAt(pt, 6 / PlanEngine.view.zoom); if (fz) add(fz.id); }   // a fire zone by its outline
     const rm = PlanEngine.findRoomAt(pt); if (rm) out.push(rm.id);
     return out;
   },
@@ -574,6 +586,7 @@ PlanTools.register({
     for (const tx of pm.texts) if (this._ptIn(tx, r)) ids.push(tx.id);
     for (const m of pm.measurements) if (m.points.some(p => this._ptIn(p, r))) ids.push(m.id);
     for (const rm of (pm.rooms || [])) if (rm.points.some(p => this._ptIn(p, r))) ids.push(rm.id);
+    if (typeof PlanFireZones !== 'undefined' && PlanFireZones.shown()) for (const z of PlanFireZones.zones()) if (z.points.every(p => this._ptIn(p, r))) ids.push(z.id);   // a fire zone only when wholly inside the box
     if (typeof PlanWalls !== 'undefined') for (const w of PlanWalls.walls()) { const a = PlanWalls.node(w.a), b = PlanWalls.node(w.b); if (a && b && this._ptIn(a, r) && this._ptIn(b, r)) ids.push(w.id); }
     return ids;
   },

@@ -439,6 +439,10 @@ const PLAN_DEFS = {
       push('Detect', { type: 'layout', kind: 'layout', name: 'Auto layout', color: '#16a34a', desc: 'Erf markers, kiosks, mini-sub, LV / MV, fibre and shared road crossings from the erven and the road centrelines' });
       push('Detect', { type: 'sllayout', kind: 'sllayout', name: 'Street lighting layout', color: '#f59e0b', desc: 'The street-light cables: poles in circuits from the kiosks you pick or place, sized by the street-light checks, with trenches and crossings; the circuits go to Street lighting' });
     }
+    if (domain === 'building') {
+      push('Detect', { type: 'firezone', kind: 'firezone', name: 'Fire zones', color: '#dc2626', desc: 'Draw each fire zone round the rooms it covers; fire devices take its name' });
+      push('Detect', { type: 'firedesign', kind: 'firedesign', name: 'Auto fire detection', color: '#b91c1c', desc: 'Detectors, call points and sounders for every room on this floor, with the coverage proof and checks' });
+    }
     if (domain === 'retic' || domain === 'building') {
       // The solar tools (Roof, Roof editor, Keep-out, Place array, aisles, Design parameters) live in the Solar mode's toolbar (solar-bar.js).
     }

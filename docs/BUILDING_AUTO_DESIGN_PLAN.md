@@ -2,7 +2,7 @@
 
 Automated placement and checking of fire detection, switches and sockets on the Building floor plan, in the same pattern as the reticulation **Auto layout** (`plan-layout.js` / `plan-layout-ui.js`).
 
-Status: **planning agreed, step 1 built** (room geometry and detector coverage solver, `frontend/js/plan-bdgeom.js`). Everything else below is pending.
+Status: **phase 1 (fire detection) built** — geometry (`plan-bdgeom.js`), rule tables (`plan-bdrules.js`), the fire engine (`plan-bdfire.js`), fire zones (`plan-firezones.js`) and the Auto fire detection dialog (`plan-bdfire-ui.js`). Still open for fire: report section, Issues rows, walked call-point distance, loop / cable checks. Phase 2 (switches and sockets) is pending.
 
 ## 1. Decisions taken
 
@@ -35,9 +35,11 @@ Not there yet: a room-use model for non-lighting purposes, door / opening geomet
 |---|---|---|
 | `frontend/js/plan-bdgeom.js` | Pure room geometry and detector coverage solver (`visible`, `coverage`, `layout`, `zoneOf`) | **Done**, `testing/unit/bdgeom.test.js` (15 tests) |
 | `frontend/js/plan-bdrules.js` | Design-basis rule tables (SANS / BS+EN 54 / NFPA 72), each value with a clause `ref` and a `provisional` flag | **SANS 10139:2021 done** (every value read from the standard, none provisional), `testing/unit/bdrules.test.js` + NFPA 72 (2016) done (22 tests in all; the heat detector's listed spacing is an input, its default is flagged provisional); BS 5839-1 starts from the SANS 10139 values (SANS is based on it), all provisional until checked against the BS text |
-| `frontend/js/plan-bdfire.js` | Pure fire engine: detector type, layout, call points, sounders / strobes, zoning | Pending |
+| `frontend/js/plan-bdfire.js` | Pure fire engine: detector type, layout, call points, sounders / strobes, zoning | **Done**, `testing/unit/bdfire.test.js` (17 tests) |
 | `frontend/js/plan-bdpower.js` | Pure switch and socket engine | Pending (phase 2) |
-| `frontend/js/plan-bdauto-ui.js` | The "Auto design" tool: Fire tab and Power tab | Pending |
+| `frontend/js/plan-bdfire-ui.js` | The Auto fire detection dialog (Draw › Auto, Output) and the room panel's fire fields | **Done** |
+| `frontend/js/plan-firezones.js` | Fire zones: per-floor `fireZones`, the Fire zone tool, drawing, picking and corner editing | **Done** |
+| (Power tab) | Switches and sockets | Pending (phase 2) |
 
 Create writes real plan items tagged `auto: 'fire'` or `auto: 'power'`. The next Create replaces only that family. Hand-placed items are never touched.
 
@@ -50,17 +52,17 @@ Create writes real plan items tagged `auto: 'fire'` or `auto: 'power'`. The next
 - The **radius is an input**. There are no standards values in this file.
 - Measured: 0.15 s to 1.2 s for 30 to 40 m rooms including L and U shapes.
 
-## 4. Data model (pending)
+## 4. Data model (built for fire)
 
-- `room.fire = { use, ceilH, detector: 'auto'|'smoke'|'heat'|'combo'|'none', category }`.
+- `room.fire = { use, ceilH, detector: 'smoke'|'heat'|'combo'|'none' (absent = auto), backgroundDb, visual }` (no `category` yet).
   - `use` is the room use; phase 2 reuses it for the socket schedule.
   - `ceilH` falls back to `room.lighting.ceilH` when empty. A Building project with no lighting design still needs its own height field on the room panel.
-- `planMarkup.fireZones`: `{ id, name, points, floor }`, user-drawn polygons with their own colour.
-- `planMarkup.settings.fire`: design basis, mounting height, wall clearance.
+- `planMarkup.fireZones`: `{ id, name, points, color }`, a per-floor collection (`_PLAN_FLOOR_KEYS`), so floors, undo and Collab carry it without a descriptor of its own.
+- `planMarkup.settings.fire`: `basis`, `useDetector` (detector per use overrides), `reduced` (shorter call-point distances), `sounderDb`, `doorLossDb`, `defaultCeilH`, `defaultBackgroundDb`.
 - Collab descriptors in `collab-data.js` for each new collection. Undo names in `undonames.js`.
 - Check for a collision between `room.use` and `room.lighting.task` before adding.
 
-## 5. Phase 1 — fire detection (pending)
+## 5. Phase 1 — fire detection (built; outputs partly pending)
 
 1. **Rule tables** (`plan-bdrules.js`): detector radius and area per type, reductions for ceiling height and slope, minimum distance from walls and beams, call-point travel distance and mounting height, sounder dB targets by room use. Every value carries a clause reference and a `provisional` flag, and is made non-provisional only once checked against the licensed copy.
 2. **Detector type per room use**: smoke / heat / combo, with a ceiling-height check against the limits.
@@ -98,11 +100,11 @@ Steps 4 and 5 are widened into the **Building circuiting tool** (board assignmen
 |---|---|---|
 | 1 | Supply the standards text (SANS 10139 / 14520 clauses, BS 5839-1 / EN 54, NFPA 72, SANS 10142-1 for sockets) | The user: PDFs or pasted tables, for example in `reviews/standards/` |
 | 2 | `plan-bdrules.js` — SANS 10139 and NFPA 72 tables done; BS 5839-1 uses the SANS values, provisional | Checking them against the BS 5839-1 text |
-| 3 | `room.fire` (use, ceiling height) and its room-panel fields; check against `room.lighting.task` | - |
-| 4 | `fireZones` collection, Fire zone drawing tool, Collab descriptor, undo names | - |
-| 5 | `plan-bdfire.js` engine: detector type, call points, sounders / strobes, zoning, loop / cable limit checks | Items 2-4 |
-| 6 | Auto design tool UI (Fire tab): rules panel, preview with coverage circles, Checks with fixes, Create (`auto: 'fire'`) | Item 5 |
-| 7 | Fire outputs: Issues, BOQ, report, help guide | Item 6 |
+| 3 | ~~`room.fire` and its room-panel fields~~ | Done |
+| 4 | ~~`fireZones` collection, Fire zone tool, undo names~~ | Done |
+| 5 | ~~`plan-bdfire.js` engine~~ (done); loop / cable limit checks still pending | - |
+| 6 | ~~Auto fire detection dialog: rules, preview with coverage circles, Checks with fixes, Create (`auto: 'fire'`)~~ | Done |
+| 7 | Fire outputs: help guide done, BOQ counts the placed devices as plan items; Issues rows and a report section pending | - |
 | 8 | Door / opening geometry and wall-run sampling in `plan-bdgeom.js` | - |
 | 9 | Room-use schedule table (sockets) and its editor | SANS 10142-1 text |
 | 10 | `plan-bdpower.js`: switches, sockets, circuits to ways | Items 8-9, Lighting design |
@@ -110,6 +112,10 @@ Steps 4 and 5 are widened into the **Building circuiting tool** (board assignmen
 | 12 | Power tab UI, outputs, tests, help guide | Items 10-11 |
 
 ## 9. Open questions
+
+- Decided for fire: zones are their own polygon list (`fireZones`), not a room kind — rooms are read by many lighting, WiFi and CCTV paths that would all need to skip them.
+- Call points are placed and checked by straight-line distance (SANS 10139 8.13.2(e) 30 m, for a layout not yet final); the walked 45 m is left as a note until door-to-door routing exists.
+- Sounders: inverse-square from the rated output at 1 m with a fixed loss through a door (default 20 dB, a setting): a planning estimate, not a room-acoustics model.
 
 - Is `room.fire` plus a separate `fireZones` polygon list the right shape, or should rooms and fire zones be one polygon type?
 - Live preview for large floors: layouts take up to about 1.2 s per room today; may need caching or a worker.
