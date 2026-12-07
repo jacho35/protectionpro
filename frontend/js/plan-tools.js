@@ -75,6 +75,7 @@ const PlanTools = {
   // Delete an interior node (bend) of a route under `pt`. Endpoints are the
   // cable's terminals, so they're kept (and a straight 2-point cable has none).
   deleteVertexAt(pt) {
+    if (this.active && this.active.dblAt && this.active.dblAt(pt)) return true;   // the armed tool's own (Envelope › Pick's outline being edited)
     if (typeof PlanSolar !== 'undefined' && PlanSolar.removeNodeAt(pt, PlanEngine.view.zoom)) return true;   // a solar roof's corner
     if (typeof PlanWalls !== 'undefined' && PlanWalls.removeAt(pt, PlanEngine.view.zoom)) return true;     // a wall corner (two walls join; a free end takes its wall)
     if (typeof PlanWalls !== 'undefined' && PlanWalls.roomAltClick(pt, PlanEngine.view.zoom)) return true;  // a selected room's corner: that wall corner
