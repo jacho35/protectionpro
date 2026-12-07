@@ -1286,9 +1286,9 @@ const TCC = {
     this._updateViewBar();
     win.document.write(`<!DOCTYPE html><html><head><title>TCC views</title><style>
       body{font-family:sans-serif;margin:0} section{page-break-after:always;padding:16px}
-      h2{margin:0 0 2px} p{margin:0 0 8px;color:#555;font-size:13px} img{width:100%;max-height:70vh;object-fit:contain}
+      h2{margin:0 0 2px} p{margin:0 0 8px;color:#555;font-size:13px} img{width:100%;max-height:80vh;object-fit:contain}
       table{font-size:12px;border-collapse:collapse;margin-top:8px} td{padding:2px 10px 2px 0}
-      @media print{@page{size:landscape;margin:10mm}}</style></head><body>${pages.join('')}
+      @media print{@page{size:A3 portrait;margin:10mm}}</style></head><body>${pages.join('')}
       </body></html>`);
     win.document.close();
     this._printWhenReady(win, false);
@@ -1592,6 +1592,8 @@ const TCC = {
   // ── Checks drawer (tabs, collapse) ──
 
   _showDrawerTab(tab) {
+    // In the workspace the tables panel's tabs lead: keep them in step
+    if (this._wsMounted && this._sideTab !== tab) { this._showSideTab(tab); return; }
     document.querySelectorAll('.tcc-drawer-tab').forEach(b => {
       const on = b.dataset.drawerTab === tab;
       b.classList.toggle('active', on);
@@ -1763,8 +1765,8 @@ const TCC = {
       this._miniSLDEndpointDeviceIdx = -1;
     }
     this._buildTabs();
-    document.getElementById('tcc-modal').style.display = '';
-    // Defer render to let the modal layout settle
+    this._present();
+    // Defer render to let the layout settle
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         this._renderTabs();
@@ -1822,9 +1824,11 @@ const TCC = {
     if (headerEl) {
       headerEl.textContent = `TCC Grading \u2014 ${comp.props?.name || compId}`;
     }
+    const wsTitle = document.querySelector('#tcc-workspace .tcc-ws-title');
+    if (wsTitle) wsTitle.textContent = `Grading \u2014 ${comp.props?.name || compId}`;
 
     this._buildTabs();
-    document.getElementById('tcc-modal').style.display = '';
+    this._present();
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         this._renderTabs();
@@ -1872,6 +1876,154 @@ const TCC = {
     // Reset header
     const headerEl = document.querySelector('#tcc-modal .modal-header h3');
     if (headerEl) headerEl.textContent = 'Time-Current Curves (TCC)';
+    const wsTitle = document.querySelector('#tcc-workspace .tcc-ws-title');
+    if (wsTitle) wsTitle.textContent = 'Time-current curves';
+  },
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // ── TCC workspace: the TCC tab beside the single line (desktop / tablet) ──
+  // One set of TCC elements: the workspace borrows the modal's content and
+  // rearranges it — the chart toolbar into the workspace toolbar, the checks
+  // drawer into the tables panel's tabs, the chart column sized to an A3 portrait
+  // sheet. Phones (useModal) keep the compact dialog.
+  // ══════════════════════════════════════════════════════════════════════════
+  _wsActive: false,
+  _wsMounted: false,
+  _sideTab: 'devices',
+  A3_PORTRAIT: 297 / 420,
+
+  useModal() {
+    return !!(this._compactMQ && this._compactMQ.matches) || !document.getElementById('tcc-workspace');
+  },
+
+  // Show what open() / openForDevice() loaded: the TCC tab, or the dialog on a phone
+  _present() {
+    if (this.useModal()) {
+      this._unmountWorkspace();
+      document.getElementById('tcc-modal').style.display = '';
+      return;
+    }
+    if (!this._wsActive) {
+      this._presenting = true;   // the tab switch must not reload what was just loaded
+      try { window.switchWorkspace('tcc'); } finally { this._presenting = false; }
+    }
+    this._mountWorkspace();
+  },
+
+  activateWorkspace() {
+    this._wsActive = true;
+    this._mountWorkspace();
+    if (!this._presenting) this.open();
+  },
+
+  deactivateWorkspace() {
+    this.close();
+    this._wsActive = false;
+    if (this._wsRO) { this._wsRO.disconnect(); this._wsRO = null; }
+  },
+
+  _mountWorkspace() {
+    if (this._wsMounted) { this._layoutWorkspace(); return; }
+    const ws = document.getElementById('tcc-workspace');
+    const content = document.querySelector('#tcc-modal .tcc-modal-content');
+    if (!ws || !content) return;
+    this._wsPlaceholders = [];
+    const place = (node, target, before) => {
+      if (!node || !target) return;
+      const ph = document.createComment('tcc-ws-placeholder');
+      node.parentNode.insertBefore(ph, node);
+      if (before) target.insertBefore(node, before); else target.appendChild(node);
+      this._wsPlaceholders.push({ node, ph });
+    };
+    place(content, ws);
+    content.classList.add('tcc-ws');
+    // Chart tools (zoom, Faults, Labels, Cursor, Compare) and the menus that hang off them
+    const chartTools = document.getElementById('tcc-ws-chart-tools');
+    const toolbar = content.querySelector('.tcc-chart-toolbar');
+    place(toolbar, chartTools);
+    place(document.getElementById('tcc-fault-backdrop'), chartTools);
+    place(document.getElementById('tcc-fault-menu'), chartTools);
+    // Plot ref. kV and Export from the dialog header
+    const sheetTools = document.getElementById('tcc-ws-sheet-tools');
+    place(document.getElementById('tcc-voltage-ref'), sheetTools);
+    place(document.getElementById('tcc-export-menu'), sheetTools);
+    // Checks drawer into the tables panel, under its tabs
+    const side = content.querySelector('.tcc-side-panel');
+    place(document.getElementById('tcc-drawer'), side);
+    const tabs = document.getElementById('tcc-side-tabs');
+    if (tabs) {
+      tabs.hidden = false;
+      if (!tabs._bound) {
+        tabs._bound = true;
+        tabs.querySelectorAll('.tcc-side-tab').forEach(b => b.addEventListener('click', () => this._showSideTab(b.dataset.sideTab)));
+      }
+    }
+    this._wsMounted = true;
+    this._setDrawerOpen(true);
+    this._showSideTab(this._sideTab);
+    const body = content.querySelector('.tcc-body');
+    if (body && typeof ResizeObserver !== 'undefined') {
+      this._wsRO = new ResizeObserver(() => this._layoutWorkspace());
+      this._wsRO.observe(body);
+    }
+    this._layoutWorkspace();
+  },
+
+  _unmountWorkspace() {
+    if (!this._wsMounted) return;
+    if (this._wsRO) { this._wsRO.disconnect(); this._wsRO = null; }
+    for (const { node, ph } of (this._wsPlaceholders || []).reverse()) {
+      if (ph.parentNode) { ph.parentNode.insertBefore(node, ph); ph.remove(); }
+    }
+    this._wsPlaceholders = [];
+    const content = document.querySelector('#tcc-modal .tcc-modal-content');
+    if (content) content.classList.remove('tcc-ws');
+    const area = document.querySelector('#tcc-modal .tcc-chart-area');
+    if (area) area.style.width = '';
+    const tabs = document.getElementById('tcc-side-tabs');
+    if (tabs) tabs.hidden = true;
+    for (const id of ['tcc-devices-section', 'tcc-selected-section', 'tcc-drawer']) {
+      const el = document.getElementById(id);
+      if (el) el.hidden = false;
+    }
+    this._wsMounted = false;
+  },
+
+  // Tables panel: Devices (list + selected device) or one of the checks
+  _showSideTab(tab) {
+    this._sideTab = tab;
+    document.querySelectorAll('.tcc-side-tab').forEach(b => {
+      const on = b.dataset.sideTab === tab;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const devices = tab === 'devices';
+    for (const id of ['tcc-devices-section', 'tcc-selected-section']) {
+      const el = document.getElementById(id);
+      if (el) el.hidden = !devices;
+    }
+    const drawer = document.getElementById('tcc-drawer');
+    if (drawer) drawer.hidden = devices;
+    if (!devices) this._showDrawerTab(tab);
+  },
+
+  // The chart column is an A3 portrait sheet: as tall as the space allows, width to match
+  _layoutWorkspace() {
+    if (!this._wsMounted) return;
+    const content = document.querySelector('#tcc-workspace .tcc-modal-content');
+    const body = content && content.querySelector('.tcc-body');
+    const area = content && content.querySelector('.tcc-chart-area');
+    if (!body || !area) return;
+    const h = body.clientHeight;
+    // Fixed columns only (the one-line); the tables panel takes what is left
+    const mini = content.querySelector('.tcc-mini-sld');
+    const others = mini && mini.offsetParent !== null ? mini.offsetWidth : 0;
+    const maxW = Math.max(320, body.clientWidth - others - 360); // leave the tables panel at least 360 px
+    const w = Math.round(Math.max(320, Math.min(maxW, h * this.A3_PORTRAIT)));
+    if (area.style.width !== w + 'px') {
+      area.style.width = w + 'px';
+      requestAnimationFrame(() => this.render());
+    }
   },
 
   // ── Resolve voltage at a component by tracing wires to a bus ──
@@ -2391,7 +2543,7 @@ const TCC = {
 
   // The chart as a printed sheet at a fixed size, whatever the window: exports use it so
   // every PNG / PDF page has the header and title block. Returns a PNG data URL.
-  SHEET_SIZE: { w: 1600, h: 1100 },
+  SHEET_SIZE: { w: 1188, h: 1680 }, // A3 portrait at 4 px/mm
   renderSheetDataURL() {
     if (!this.canvas) return '';
     const real = this.canvas, realCtx = this.ctx;
@@ -2458,7 +2610,8 @@ const TCC = {
   // Wider ones are drawn as a sheet: the "Amps × 10ⁿ … Plot Ref. kV" header above and
   // below, time ticks and "Seconds" on both sides and, with `titleBlock`, a title block.
   _plotMargins(cw, h, titleBlock) {
-    if (cw < 600 || h < 260) return { left: 44, top: 12, right: 10, bottom: 26, narrow: true };
+    // Phones and compare halves keep the plain axes; a portrait sheet column (≥ 440 px) is a sheet
+    if (cw < 440 || h < 260) return { left: 44, top: 12, right: 10, bottom: 26, narrow: true };
     return { left: 66, top: 36, right: 58, bottom: 38 + (titleBlock ? this.TITLE_BLOCK_H + 8 : 0), narrow: false };
   },
 
@@ -7459,7 +7612,7 @@ const TCC = {
     const win = window.open('', '_blank');
     if (!win) return;
     win.document.write(`<!DOCTYPE html><html><head><title>TCC - ${escHtml(tabName)}</title>
-      <style>@media print { body { margin: 0; } img { width: 100%; max-height: 100vh; } }</style>
+      <style>@page { size: A3 portrait; margin: 8mm; } @media print { body { margin: 0; } img { width: 100%; max-height: 100vh; object-fit: contain; } }</style>
       </head><body><img src="${dataUrl}"></body></html>`);
     win.document.close();
     this._printWhenReady(win, true);

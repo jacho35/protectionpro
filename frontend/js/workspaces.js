@@ -5,7 +5,7 @@
  *
  *   Reticulation  1 Site plan › 2 Demand › 3 Street lighting › 4 Single-line
  *   Building      1 Floor plans › 2 Single-line › 3 Schedules › 4 Lighting › 5 Quantities
- *   Network       Single-line · Interlocking
+ *   Network       Single-line · TCC · Interlocking
  *   Lighting      1 Overview › 2 Rooms › 3 Roads › 4 Sports fields (the plan is drawn inside them;
  *                 an Electrical plan tab only once there is electrical work on it)
  *
@@ -69,9 +69,9 @@ const Workspaces = {
   // Workspaces a Lighting project never shows (it has its own Overview).
   NOT_LIGHTING: ['overview'],
   // Canonical order for workspaces outside a type's core set.
-  ORDER: ['overview', 'lightov', 'plan', 'retic', 'streetlight', 'sld', 'schedules', 'lighting', 'wifi', 'cctv', 'sports', 'interlock', 'quantities'],
+  ORDER: ['overview', 'lightov', 'plan', 'retic', 'streetlight', 'sld', 'tcc', 'schedules', 'lighting', 'wifi', 'cctv', 'sports', 'interlock', 'quantities'],
   TAB_IDS: {
-    sld: 'btn-workspace-sld', retic: 'btn-workspace-retic', streetlight: 'btn-workspace-streetlight', plan: 'btn-workspace-plan',
+    sld: 'btn-workspace-sld', tcc: 'btn-workspace-tcc', retic: 'btn-workspace-retic', streetlight: 'btn-workspace-streetlight', plan: 'btn-workspace-plan',
     interlock: 'btn-workspace-interlock', schedules: 'btn-workspace-schedules', quantities: 'btn-workspace-quantities', lighting: 'btn-workspace-lighting', wifi: 'btn-workspace-wifi', cctv: 'btn-workspace-cctv',
     lightov: 'btn-workspace-lightov', sports: 'btn-workspace-sports', overview: 'btn-workspace-overview',
   },
@@ -80,6 +80,7 @@ const Workspaces = {
     retic: 'Reticulation: kiosks, erven and ADMD demand',
     streetlight: 'Street lighting circuits: volt drop per pole, earth loop, phase balance',
     sld: 'The electrical model and every study',
+    tcc: 'Time-current curves: the one-line, the TCC sheet, device settings and the coordination checks',
     schedules: 'Distribution-board circuit schedules and checks',
     interlock: 'Breaker interlocking logic, simulated against the single-line',
     quantities: 'Bill of quantities, cable schedules and the rate library',
@@ -186,9 +187,13 @@ const Workspaces = {
     const extras = Array.isArray(AppState.extraWorkspaces) ? AppState.extraWorkspaces : [];
     const out = core.slice();
     for (const ws of this.ORDER) {
-      if (out.includes(ws) || (t !== 'lighting' && this.LIGHTING_ONLY.includes(ws)) || (t === 'lighting' && this.NOT_LIGHTING.includes(ws))) continue;
+      if (ws === 'tcc' || out.includes(ws) || (t !== 'lighting' && this.LIGHTING_ONLY.includes(ws)) || (t === 'lighting' && this.NOT_LIGHTING.includes(ws))) continue;
       if (extras.includes(ws) || this.hasData(ws)) out.push(ws);
     }
+    // The TCC is the single line's protection view: its tab follows the single line's,
+    // right after it (a Lighting project has no protection to grade)
+    const sldAt = out.indexOf('sld');
+    if (sldAt >= 0 && t !== 'lighting') out.splice(sldAt + 1, 0, 'tcc');
     return out;
   },
   isVisible(ws) { return this.visible().includes(ws); },
@@ -210,7 +215,7 @@ const Workspaces = {
       const d = AppState.planMarkup && AppState.planMarkup.settings && AppState.planMarkup.settings.domain;
       return d === 'building' ? 'Floor plans' : 'Site plan';
     }
-    return { overview: 'Overview', sld: 'Single-line', retic: 'Demand', streetlight: 'Street lighting', schedules: 'Schedules', interlock: 'Interlocking', quantities: 'Quantities', lighting: 'Lighting', wifi: 'WiFi', cctv: 'CCTV' }[ws] || ws;
+    return { overview: 'Overview', sld: 'Single-line', tcc: 'TCC', retic: 'Demand', streetlight: 'Street lighting', schedules: 'Schedules', interlock: 'Interlocking', quantities: 'Quantities', lighting: 'Lighting', wifi: 'WiFi', cctv: 'CCTV' }[ws] || ws;
   },
 
   // ── Plan domain follows the type ────────────────────────────────────
@@ -348,7 +353,7 @@ const Workspaces = {
       if (l) return l;
     }
     if (ws === 'plan') return type === 'building' ? 'Floor plans' : 'Site plan';
-    return { overview: 'Overview', sld: 'Single-line', retic: 'Demand', streetlight: 'Street lighting', schedules: 'Schedules', interlock: 'Interlocking', quantities: 'Quantities', lighting: 'Lighting', wifi: 'WiFi', cctv: 'CCTV' }[ws];
+    return { overview: 'Overview', sld: 'Single-line', tcc: 'TCC', retic: 'Demand', streetlight: 'Street lighting', schedules: 'Schedules', interlock: 'Interlocking', quantities: 'Quantities', lighting: 'Lighting', wifi: 'WiFi', cctv: 'CCTV' }[ws];
   },
 
   // A Lighting project's design picker: the three kinds, the electrical
@@ -465,7 +470,7 @@ const Workspaces = {
     };
     const rows = (type) => {
       if (type !== 'lighting') {
-        return `<div class="ws-dialog-sub">Workspaces</div><div class="ws-rows">${this.ORDER.filter(ws => !this.LIGHTING_ONLY.includes(ws)).map(ws => row(type, ws)).join('')}</div>`;
+        return `<div class="ws-dialog-sub">Workspaces</div><div class="ws-rows">${this.ORDER.filter(ws => !this.LIGHTING_ONLY.includes(ws) && ws !== 'tcc').map(ws => row(type, ws)).join('')}</div>`;
       }
       const kinds = cur === 'lighting' ? this.lightingKinds() : Object.keys(this.KINDS);
       const locked = Object.keys(this.KINDS).filter(k => this.kindHasData(k));
