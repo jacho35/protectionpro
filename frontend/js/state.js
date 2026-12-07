@@ -386,7 +386,7 @@ const AppState = {
   // the active floor's copies are mirrored onto planMarkup.<key> as the live
   // working set the engine + tools read/write directly (see switchFloor).
   _PLAN_FLOOR_KEYS: ['plans', 'scale', 'cropBox', 'workArea', 'dxfs', 'elements', 'routes',
-    'trenches', 'crossings', 'rooms', 'texts', 'measurements', 'walls', 'wallNodes'],
+    'trenches', 'crossings', 'rooms', 'texts', 'measurements', 'walls', 'wallNodes', 'fireZones'],
 
   // A fresh, empty per-floor data bundle.
   _newPlanFloorData() {
@@ -412,6 +412,7 @@ const AppState = {
       measurements: [],   // {id,points:[{x,y}]}
       walls: [],          // {id,a,b,t,fin,kind}  wall centrelines between two wallNodes (plan-walls.js); t / fin in metres
       wallNodes: [],      // {id,x,y}  wall corners and junctions
+      fireZones: [],      // {id,name,points:[{x,y}],color}  user-drawn fire zones (plan-firezones.js); fire devices take the name of the zone holding them
     };
   },
 
@@ -1874,7 +1875,7 @@ const AppState = {
           dxfs: this._planDxfsFrom(d),
           elements: arr(d.elements), routes: arr(d.routes), trenches: arr(d.trenches),
           crossings: arr(d.crossings), rooms: arr(d.rooms), texts: arr(d.texts),
-          measurements: arr(d.measurements), walls: arr(d.walls), wallNodes: arr(d.wallNodes),
+          measurements: arr(d.measurements), walls: arr(d.walls), wallNodes: arr(d.wallNodes), fireZones: arr(d.fireZones),
         };
       };
       // v2+ carries floors[]; older projects had one flat plan → wrap it as the
@@ -1967,7 +1968,7 @@ const AppState = {
         for (const rt of d.routes) if (ROUTE_MIGRATE[rt.type]) rt.type = ROUTE_MIGRATE[rt.type];
         scanSeq(d.plans); scanSeq(d.elements); scanSeq(d.routes);
         scanSeq(d.trenches); scanSeq(d.crossings); scanSeq(d.rooms);
-        scanSeq(d.texts); scanSeq(d.measurements); scanSeq(d.walls); scanSeq(d.wallNodes);
+        scanSeq(d.texts); scanSeq(d.measurements); scanSeq(d.walls); scanSeq(d.wallNodes); scanSeq(d.fireZones || []);
       }
       scanSeq(pm.floors);
       pm._seq = Math.max(pm._seq, maxSeq + 1);

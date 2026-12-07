@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ProtectionPro — Single Line Diagram Builder</title>
-  <link rel="stylesheet" href="css/app.css?v=2.795">
+  <link rel="stylesheet" href="css/app.css?v=2.796">
   <link rel="stylesheet" href="css/sidebar.css?v=3.5.274">
   <link rel="stylesheet" href="css/properties.css?v=2.598">
   <link rel="stylesheet" href="css/toolbar.css?v=2.756">
@@ -27,7 +27,7 @@
   <link rel="stylesheet" href="css/analysemenu.css?v=2.602">
   <link rel="stylesheet" href="css/wshead.css?v=2.602">
   <link rel="stylesheet" href="css/history.css?v=2.602">
-  <link rel="stylesheet" href="css/mobile.css?v=2.768">
+  <link rel="stylesheet" href="css/mobile.css?v=2.796">
   <link rel="stylesheet" href="css/interlocking.css?v=2.659">
   <link rel="stylesheet" href="css/schedules.css?v=2.660">
   <link rel="stylesheet" href="css/quantities.css?v=3.5.274">
@@ -1827,7 +1827,6 @@
               <button id="btn-tcc-export-csv" role="menuitem" title="Export curve data as CSV">Curve data as CSV</button>
             </div>
           </div>
-          <button id="btn-tcc-fullscreen" class="btn-small" aria-pressed="false" title="Full screen">⤢</button>
           <button class="modal-close" id="btn-close-tcc">&times;</button>
         </div>
       </div>
@@ -1880,7 +1879,7 @@
           <div class="tcc-mini-sld-header">
             <span id="tcc-mini-sld-label">Protection Path</span>
             <span class="tcc-ol-tools" id="tcc-ol-tools" hidden><button type="button" class="btn-small" id="btn-tcc-ol-expand" title="Show every branch">Expand all</button><button type="button" class="btn-small" id="btn-tcc-ol-collapse" title="Fold every branch to its first device">Collapse all</button></span>
-            <button class="tcc-mini-sld-toggle" id="btn-tcc-mini-sld-toggle" title="Toggle mini SLD panel">&lsaquo;</button>
+            <button class="tcc-mini-sld-toggle" id="btn-tcc-mini-sld-toggle" title="Hide or show the one-line" aria-label="Hide or show the one-line">&lsaquo;</button>
           </div>
           <div class="tcc-mini-sld-content" id="tcc-mini-sld-content">
             <svg id="tcc-mini-sld-svg" xmlns="http://www.w3.org/2000/svg"></svg>
@@ -1962,7 +1961,6 @@
                 <button id="btn-tcc-verify-seq" class="btn-small btn-primary" data-drawer-for="seq" title="Verify primary&rarr;backup&rarr;final trip sequence at each faulted bus">Verify sequence</button>
                 <button id="btn-tcc-grade-distance" class="btn-small btn-primary" data-drawer-for="dist" title="Compute Z1/Z2/Z3 reaches from line/transformer impedances and infeed, and check every distance relay's configured settings against them">Grade distance zones</button>
               </div>
-              <button id="btn-tcc-drawer-toggle" class="btn-small" aria-expanded="true" aria-controls="tcc-drawer-body" aria-label="Collapse checks panel" title="Collapse or expand the checks panel">&#9662;</button>
             </div>
             <div class="tcc-drawer-body" id="tcc-drawer-body">
               <div class="tcc-drawer-pane" id="tcc-drawer-pane-coord" role="tabpanel">
@@ -3011,7 +3009,7 @@
   <script src="js/lib/xlsx.full.min.js?v=3.5.274"></script>
   <script src="js/lib/pdf.min.js?v=3.5.274"></script>
   <script src="js/iec-60364-data.js?v=3.5.274"></script>
-  <script src="js/constants.js?v=2.795"></script>
+  <script src="js/constants.js?v=2.796"></script>
   <script src="js/vendor-trip-units.js?v=1.0"></script>
   <script src="js/vendor-trip-units-abb.js?v=1.0"></script>
   <script src="js/vendor-trip-units-abb-xt.js?v=3.5.536"></script>
@@ -3074,7 +3072,7 @@
   <script src="js/libraries.js?v=3.5.276"></script>
   <script src="js/sharing.js?v=3.5.274"></script>
   <script src="js/compliance.js?v=2.581"></script>
-  <script src="js/tcc.js?v=2.795"></script>
+  <script src="js/tcc.js?v=2.796"></script>
   <script src="js/project.js?v=2.765"></script>
   <script src="js/vectorpdf.js?v=1.542b"></script>
   <script src="js/sheetprint.js?v=1.542b"></script>
@@ -3231,6 +3229,11 @@
   <script src="js/plan-dd-import.js?v=3.5.313"></script>
   <script src="js/plan-circuits.js?v=2.651"></script>
   <script src="js/plan-bdauto.js?v=2.661"></script>
+  <script src="js/plan-bdgeom.js?v=2.796"></script>
+  <script src="js/plan-bdrules.js?v=2.796"></script>
+  <script src="js/plan-bdfire.js?v=2.796"></script>
+  <script src="js/plan-bdfire-ui.js?v=2.796"></script>
+  <script src="js/plan-firezones.js?v=2.796"></script>
   <script src="js/plan-ui.js?v=2.783"></script>
   <script src="js/plan.js?v=2.786"></script>
   <script src="js/help.js?v=2.593"></script>
@@ -3241,7 +3244,7 @@
   <script src="js/help-cables.js?v=3.5.274"></script>
   <script src="js/help-design.js?v=2.778"></script>
   <script src="js/help-workflow.js?v=2.703"></script>
-  <script src="js/help-guides.js?v=2.795"></script>
+  <script src="js/help-guides.js?v=2.796"></script>
   <script src="js/automation.js?v=2.780"></script>
   <script src="js/app.js?v=2.793"></script>
   <script src="js/mobile.js?v=2.768"></script>

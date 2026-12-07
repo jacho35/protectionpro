@@ -69,7 +69,7 @@ const PlanUI = {
   _toolFor(kind) {
     if (kind === 'draw') return typeof PlanWalls !== 'undefined' ? PlanWalls.drawTool() : 'wall';   // the Draw row: its last mode
     return { element: 'place', route: 'route', spacedetect: 'detect', trench: 'trench',
-      crossing: 'crossing', text: 'text', measurement: 'measurement', room: 'room', wall: 'wall', wallopening: 'wallopening', walldetect: 'walldetect', roomdetect: 'roomdetect', erfdetect: 'erfdetect', roofdetect: 'roofdetect', roofedit: 'roofedit', roofkeepout: 'roofkeepout', solararray: 'solararray', solardesign: 'solardesign', layout: 'layout', sllayout: 'sllayout', roomshape: 'roomshape', roomrect: 'roomrect', perimeter: 'perimeter', sportsfield: 'sportsfield' }[kind];
+      crossing: 'crossing', text: 'text', measurement: 'measurement', room: 'room', wall: 'wall', wallopening: 'wallopening', walldetect: 'walldetect', roomdetect: 'roomdetect', erfdetect: 'erfdetect', roofdetect: 'roofdetect', roofedit: 'roofedit', roofkeepout: 'roofkeepout', solararray: 'solararray', solardesign: 'solardesign', layout: 'layout', sllayout: 'sllayout', firezone: 'firezone', roomshape: 'roomshape', roomrect: 'roomrect', perimeter: 'perimeter', sportsfield: 'sportsfield' }[kind];
   },
 
   // Folded palette groups (session only); the group last used stays open.
@@ -138,7 +138,7 @@ const PlanUI = {
   _verb(kind) { return kind === 'element' ? 'Placing' : (kind === 'route' || kind === 'trench' || kind === 'measurement') ? 'Drawing' : 'Active'; },
   // One part / route / tool as a row (the click hooks are the old palette item's: class plan-pal-item and the data- attributes).
   _pfRow(it, o = {}) {
-    const toolId = this._toolFor(it.kind), ready = typeof PlanTools !== 'undefined' && PlanTools._tools[toolId];
+    const toolId = this._toolFor(it.kind), ready = it.kind === 'firedesign' || (typeof PlanTools !== 'undefined' && PlanTools._tools[toolId]);
     const name = o.hl ? o.hl(it.name) : escHtml(it.name);
     return `<button type="button" class="plan-pal-item pf-row" data-kind="${escHtml(it.kind)}" data-type="${escHtml(it.type)}"${it.loadType ? ` data-loadtype="${escHtml(it.loadType)}"` : ''} data-verb="${this._verb(it.kind)}"${ready ? '' : ' disabled'}${it.desc ? ` title="${escHtml(it.desc)}"` : ''}>${this._glyph(it.kind, it.type, it.color)}<span class="pf-rname">${name}</span>${o.cat ? `<span class="pf-rcat">${escHtml(o.cat)}</span>` : ''}</button>`;
   },
@@ -259,11 +259,15 @@ const PlanUI = {
       } else if (this._tab === 'route') {
         body = `<section aria-label="Routes" class="pf-grp">${groupsHtml(D.route)}</section>`;
       } else {
-        const has = (t) => pm.elements.some(e => e.type === t), steps = [
+        const has = (t) => pm.elements.some(e => e.type === t), rooms = (pm.rooms || []).some(r => (!r.kind || r.kind === 'room') && (r.points || []).length >= 3);
+        const steps = domain === 'building' ? [
+          ['firezone', 1, 'Fire zones', 'Draw each fire zone round the rooms it covers. Every fire device takes the name of the zone it is in.', ''],
+          ['firedesign', 2, 'Auto fire detection', 'Detectors for each room by its use and ceiling height, call points at the exits, sounders to the level each room needs, with the coverage proof and checks.', rooms ? '' : 'Needs rooms: draw or detect them first.']]
+          : [
           ['erfdetect', 1, 'Detect erven', 'Find every closed erf on the DXF or plan image, or click inside one.', ''],
           ['layout', 2, 'Auto layout', 'Erf markers, kiosks, mini-sub, LV and MV, fibre and shared road crossings, from the erven and the road centrelines.', has('erf') ? '' : 'Needs erven from step 1.'],
           ['sllayout', 3, 'Street lighting layout', 'Street-light cables: poles in circuits from the kiosks you pick or place.', has('kiosk') ? '' : 'Needs kiosks from step 2.']];
-        body = `<div class="pf-steps-note">Do these in order. Each one builds on the last and writes real plan items that Demand and the quantities pick up.</div>`
+        body = `<div class="pf-steps-note">${domain === 'building' ? 'Zones first, so the devices take their zone names; the detection writes real plan items the quantities pick up.' : 'Do these in order. Each one builds on the last and writes real plan items that Demand and the quantities pick up.'}</div>`
           + steps.map(([kind, n, name, desc, note]) => { const it = D.auto.find(a => a.kind === kind); if (!it) return '';
             return `<section class="pf-step${n > 1 && note ? ' later' : ''}"><div class="pf-step-head"><span class="pf-step-n">${n}</span><span>${esc(name)}</span></div><p>${esc(desc)}</p>
               <button type="button" class="plan-pal-item pf-btn ${n === 1 ? 'pf-primary' : ''}" data-kind="${esc(it.kind)}" data-type="${esc(it.type)}" data-verb="Active">${n === 1 ? 'Start' : 'Open'}</button>${note ? `<small>${esc(note)}</small>` : ''}</section>`; }).join('');
@@ -278,7 +282,7 @@ const PlanUI = {
     const el = (ty) => (PLAN_DEFS.element(ty) || {}).name || ty, rt = (ty) => (PLAN_DEFS.route(ty) || {}).name || ty;
     const TITLES = { place: () => 'Placing ' + el(opts.type), array: () => 'Placing ' + el(opts.type) + ' as an array', devpath: () => 'Placing ' + el(opts.type) + ' along a path', route: () => 'Drawing ' + rt(opts.type),
       trench: () => 'Drawing a trench', crossing: () => 'Drawing a road crossing', measurement: () => 'Measuring', text: () => 'Adding text', erfdetect: () => 'Detect erven', layout: () => 'Auto layout',
-      sllayout: () => 'Street lighting layout', placeSld: () => 'Placing a linked board', placeRetic: () => 'Placing from Demand' };
+      sllayout: () => 'Street lighting layout', firezone: () => 'Drawing fire zones', placeSld: () => 'Placing a linked board', placeRetic: () => 'Placing from Demand' };
     let html = '';
     if (id && TITLES[id]) {
       const msg = (PlanMarkup._toolMsg || '').replace(/^[^—]*—\s*/, '');
@@ -377,6 +381,7 @@ const PlanUI = {
         ? `<div class="plan-card plan-sync-auto"><b>Kept in sync</b><small>Minisubs, kiosks and erven drawn here are in Demand a moment after each edit, with which kiosk feeds which and the measured cable lengths. A length typed in Demand is kept there, with Reset.</small></div>`
         : (building ? act('push', 'Sync with single line', 'Boards and feeder cables, both directions') : act('push', 'Push to Demand schedules', 'Kiosks, erven and feeders into Reticulation'))}
       ${building ? act('autocircuit', 'Auto circuits…', 'Boards, circuits and routes from the devices on this floor') : ''}
+      ${building ? act('autofire', 'Auto fire detection…', 'Detectors, call points and sounders for the rooms on this floor') : ''}
       ${building && !autoSync ? act('circuits', 'Count circuits into boards', `Loads and routed lengths per way${untagged ? ` · ${untagged} device${untagged > 1 ? 's' : ''} not on a circuit` : ''}`) : ''}
       <div class="plan-sec-head"><span>Print area</span></div>
       <div class="plan-card">
@@ -539,6 +544,7 @@ const PlanUI = {
       PlanTools.set(byMode[this.placeModeFor(type)] || 'place', { type });
     }
     else if (kind === 'solardesign') { Solar.open(); return; }
+    else if (kind === 'firedesign') { if (typeof PlanBdFireUI !== 'undefined') PlanBdFireUI.open(); return; }
     else {
       if ((kind === 'draw' || kind === 'spacedetect' || kind === 'wallopening') && typeof PlanMarkup !== 'undefined' && PlanMarkup.selectedIds.size) PlanMarkup.setSelection([]);   // the Space tools' panel, not the last selection's
       PlanTools.set(this._toolFor(kind), { type });
@@ -795,6 +801,12 @@ const PlanUI = {
       getVal = (k) => item[k];
       if (item.wall && typeof PlanWalls !== 'undefined') this._pendingCrossNote = PlanWalls.roomNote(item);   // its shape comes from the walls
       if (typeof PlanSpace !== 'undefined' && PlanSpace.coversRooms(item)) this._pendingCrossNote = PlanSpace.cutHtml(item, f);   // an outdoor area drawn over the building
+    } else if (kind === 'firezone') {
+      const a = typeof PlanFireZones !== 'undefined' ? PlanFireZones.areaM2(item) : null;
+      title = 'Fire zone' + (a != null ? ` — ${a.toFixed(0)} m²` : '');
+      fields = [{ key: 'name', label: 'Name', type: 'text' }];
+      getVal = (k) => item[k];
+      if (typeof PlanFireZones !== 'undefined') this._pendingCrossNote = PlanFireZones.noteHtml(item);
     } else if (kind === 'text') {
       title = 'Text';
       fields = PLAN_DEFS.annotations.text.fields;
@@ -829,6 +841,7 @@ const PlanUI = {
       }
       else html += `<button type="button" class="plan-btn" data-role="open-lighting">Lighting for this ${({ escape: 'route', perimeter: 'fence', outdoor: 'area', sports: 'field', obtrusive: 'check' })[item.kind] || 'room'}…</button>`;
     }
+    if (kind === 'room' && PlanMarkup.context === 'plan' && AppState.planMarkup.settings.domain === 'building' && typeof PlanBdFireUI !== 'undefined') html += PlanBdFireUI.roomPanelHtml(item);   // use, ceiling height, detection
     if (kind === 'element' && typeof PlanLoads !== 'undefined') html += PlanLoads.summaryHtml(item);
     if (kind === 'element' && typeof PlanReroute !== 'undefined') html += PlanReroute.propsHtml(item);
     html += this._defaultCableButton(item, kind);
@@ -1807,6 +1820,11 @@ const PlanUI = {
       return;
     }
     if (e.target.dataset && e.target.dataset.role === 'delete') return;
+    if (e.target.dataset && e.target.dataset.fire && typeof PlanBdFireUI !== 'undefined') {   // a room's fire detection fields
+      const f = PlanMarkup.selectedIds.size === 1 ? PlanMarkup.findEntityById([...PlanMarkup.selectedIds][0]) : null;
+      if (f && f.kind === 'room') PlanBdFireUI.onRoomField(e, f.item);
+      return;
+    }
     const key = e.target.dataset ? e.target.dataset.key : null;
     if (!key) return;
     const ids = [...PlanMarkup.selectedIds];

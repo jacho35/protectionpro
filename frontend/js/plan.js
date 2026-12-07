@@ -230,6 +230,7 @@ const PlanMarkup = {
       else PlanSync.pushToSchedules();
     }
     else if (action === 'autocircuit' && typeof PlanBdAuto !== 'undefined') PlanBdAuto.open();
+    else if (action === 'autofire' && typeof PlanBdFireUI !== 'undefined') PlanBdFireUI.open();
     else if (action === 'circuits' && typeof PlanCircuits !== 'undefined') {
       // An unlinked board has no schedule to write into: link it first. The
       // SLD sync ends with the same circuit sync, and reports it.
@@ -618,7 +619,7 @@ const PlanMarkup = {
   findEntityById(id) {
     const pm = AppState.planMarkup;
     const tables = [['element', pm.elements], ['route', pm.routes], ['trench', pm.trenches],
-      ['crossing', pm.crossings], ['room', pm.rooms || []], ['text', pm.texts], ['measurement', pm.measurements], ['wall', pm.walls || []]];
+      ['crossing', pm.crossings], ['room', pm.rooms || []], ['text', pm.texts], ['measurement', pm.measurements], ['wall', pm.walls || []], ['firezone', pm.fireZones || []]];
     for (const [kind, arr] of tables) {
       const item = arr.find(x => x.id === id);
       if (item) return { kind, item };
@@ -654,7 +655,7 @@ const PlanMarkup = {
     kill(pm.elements); kill(pm.routes); kill(pm.trenches);
     // a room on walls takes the walls that bound only it (a wall shared with a room that stays, stays)
     const roomWalls = typeof PlanWalls !== 'undefined' ? PlanWalls.wallsOnlyOf((pm.rooms || []).filter(r => r.wall && this.selectedIds.has(r.id)).map(r => r.id)) : [];
-    kill(pm.crossings); if (pm.rooms) kill(pm.rooms); kill(pm.texts); kill(pm.measurements);
+    kill(pm.crossings); if (pm.rooms) kill(pm.rooms); kill(pm.texts); kill(pm.measurements); if (pm.fireZones) kill(pm.fireZones);
     const wallIds = [...new Set((pm.walls || []).filter(w => this.selectedIds.has(w.id)).map(w => w.id).concat(roomWalls))];
     if (wallIds.length && typeof PlanWalls !== 'undefined') { PlanWalls.deleteWalls(wallIds); PlanWalls.rebuild(); }   // rooms whose wall goes join their neighbour, or stay open
     this.selectedIds.clear();
@@ -726,7 +727,7 @@ const PlanMarkup = {
       add('Same excavation type', pm.trenches.filter(t => t.excType === item.excType));
     } else {
       const tables = { crossing: ['All crossings', pm.crossings], room: ['All rooms', pm.rooms || []],
-        text: ['All text labels', pm.texts], measurement: ['All measurements', pm.measurements] };
+        text: ['All text labels', pm.texts], measurement: ['All measurements', pm.measurements], firezone: ['All fire zones', pm.fireZones || []] };
       const t = tables[kind];
       if (t) add(t[0], t[1]);
     }
@@ -918,7 +919,7 @@ const PlanMarkup = {
     } else {
       const pm = AppState.planMarkup;
       const all = () => [...pm.elements, ...pm.routes, ...pm.trenches, ...pm.crossings, ...(pm.rooms || []),
-        ...pm.texts, ...pm.measurements].map(x => x.id);
+        ...pm.texts, ...pm.measurements, ...(pm.fireZones || [])].map(x => x.id);
       items.push({ label: 'Paste here', shortcut: 'Ctrl+V', disabled: !this.canPaste(), action: () => this.paste(pt) });
       items.push('---');
       items.push({ label: 'Select all', action: () => this.setSelection(all()) });
@@ -1052,6 +1053,7 @@ const PlanMarkup = {
       case 'trench': return 'Trench — click points; ✓ Done / Enter finishes. Esc cancels.';
       case 'measurement': return 'Measure — click points; ✓ Done / Enter finishes. Esc cancels.';
       case 'room': return t === 'outdoor' ? 'Outdoor area — click ≥3 points; ✓ Done / Enter closes it. Esc cancels.' : 'Room — click the room’s inside corners (the walls go outside); ✓ Done / Enter closes it. Esc cancels.';
+      case 'firezone': return 'Fire zone — click the corners round the rooms it covers; Enter or the first corner closes it, Backspace takes a corner back. Esc cancels.';
       case 'roomrect': return 'Rectangle room — click two opposite inside corners (or drag); the walls go outside. Esc cancels.';
       case 'detect': return 'Detect — click inside a room to take it with its walls; Shift-click rooms into one; Alt-click a wall drops it. Enter creates, Esc clears.';
       case 'walldetect': return 'Detect walls — from the DXF wall lines (Detect walls on the drawing) or a drawn outline (Pick an outline). Enter creates, Esc clears.';
