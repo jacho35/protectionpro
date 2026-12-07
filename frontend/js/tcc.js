@@ -5544,9 +5544,7 @@ const TCC = {
   // Refresh just the status dots (after a coordination check), keeping focus
   _refreshGridStatus() {
     if (!this._wsMounted) return;
-    const list = document.getElementById('tcc-device-list');
-    if (!list) return;
-    list.querySelectorAll('.tcc-grid-dot[data-index]').forEach(dot => {
+    document.querySelectorAll('#tcc-device-list .tcc-grid-dot[data-index], #tcc-mini-sld-content .tcc-grid-dot[data-index]').forEach(dot => {
       const dev = this.devices[parseInt(dot.dataset.index)];
       if (!dev) return;
       const s = this._gridStatus(dev);
@@ -6896,6 +6894,7 @@ const TCC = {
   _focusPair(key) {
     this._pairFocus = (this._pairFocus === key) ? null : key;
     this._syncPairFocusUI();
+    if (this._wsMounted) this._renderMiniSLD(); // the pair is marked in the one-line tree
     const row = this._focusRow();
     if (row && row.tp) {
       // Bring the pair into view if the current view has scrolled away from it
@@ -8577,8 +8576,13 @@ const TCC = {
       }
     }
     if (!displayPath) {
+      // No grading point: the route holding the most shown curves (then the longest)
+      const shown = (p) => p.filter(n => n.tccDevice && n.tccDevice.visible).length;
       displayPath = paths[0];
-      for (const p of paths) if (p.length > displayPath.length) displayPath = p;
+      for (const p of paths) {
+        const a = shown(p), b = shown(displayPath);
+        if (a > b || (a === b && p.length > displayPath.length)) displayPath = p;
+      }
     }
     const branches = [];
     for (const p of paths) {
@@ -8606,11 +8610,273 @@ const TCC = {
     this._renderMiniSLD();
   },
 
+  // ══════════════════════════════════════════════════════════════════════════
+  // ── One-line tree (TCC tab): the whole network, source → loads ──
+  // Each part is drawn once, under the first route that reaches it from a
+  // source; a part reached again (a ring, two transformers onto one bus) is a
+  // ↗ link row to it. Branch heads fold (Expand all / Collapse all); a large
+  // network starts folded. The source → grading-point route is drawn thick
+  // and the rest fades; selecting a curve unfolds the tree to it. Phones keep
+  // the single path (_renderMiniSLD's SVG).
+  // ══════════════════════════════════════════════════════════════════════════
+  OL_TYPES: new Set(['utility', 'generator', 'bus', 'transformer', 'cb', 'fuse', 'relay', 'cable', 'static_load',
+    'motor_induction', 'motor_synchronous', 'ct', 'solar_pv', 'wind_turbine', 'capacitor_bank', 'battery', 'db',
+    'busduct', 'autotransformer', 'switch', 'vfd', 'ups']),
+  OL_FOLD_OVER: 40,     // a tree with more rows than this starts collapsed
+  _olFolded: null,      // Set of node keys folded by the user (null = not set up yet)
+  _olFoldSig: '',       // network the fold state belongs to
+
+  _buildOneLineTree() {
+    const wires = AppState.wires;
+    if (!wires || !wires.size) return null;
+    const adj = this._pathAdjacency(wires);
+    const sources = [...AppState.components].filter(([, c]) => c.type === 'utility' || c.type === 'generator').map(([id]) => id);
+    if (!sources.length) return null;
+    const devOf = new Map();
+    this.devices.forEach((d, i) => { if (!devOf.has(d.id)) devOf.set(d.id, { dev: d, idx: i }); });
+    // Breadth-first from every source at once: each part belongs to the route
+    // nearest a source (so a second transformer onto a bus is a link, not a
+    // walk back up the other way)
+    const MAX = 5000;
+    const depth = new Map(), bfsParent = new Map(), kids = new Map();
+    const queue = [];
+    for (const src of sources) { depth.set(src, 0); bfsParent.set(src, null); queue.push(src); }
+    for (let qi = 0; qi < queue.length && queue.length < MAX; qi++) {
+      const u = queue[qi];
+      for (const v of adj.get(u) || []) {
+        if (depth.has(v)) continue;
+        depth.set(v, depth.get(u) + 1); bfsParent.set(v, u); queue.push(v);
+        if (!kids.has(u)) kids.set(u, []);
+        kids.get(u).push(v);
+      }
+    }
+    const seen = new Map();      // raw node → tree node (null: passed through, not drawn)
+    const roots = [], all = [];
+    const make = (raw, parent) => {
+      const e = devOf.get(raw);
+      const coParent = e?.dev?.coParent;
+      const par = coParent ? AppState.components.get(coParent) : null;
+      const comp = par ? { type: 'cb', props: { ...par.props, name: e.dev.name } } : AppState.components.get(raw);
+      if (!comp || !this.OL_TYPES.has(comp.type)) return null;
+      const n = { key: raw, compId: coParent || raw, comp, dev: e?.dev || null, idx: e ? e.idx : -1,
+        rating: this._oneLineRating(comp, e?.dev), children: [], parent };
+      (parent ? parent.children : roots).push(n);
+      all.push(n);
+      return n;
+    };
+    // Depth-first over the breadth-first tree, so each branch reads top to bottom
+    for (const src of sources) {
+      const stack = [[src, null]];
+      while (stack.length) {
+        const [raw, parent] = stack.pop();
+        const n = make(raw, parent);
+        seen.set(raw, n);
+        const ch = kids.get(raw) || [];
+        for (let i = ch.length - 1; i >= 0; i--) stack.push([ch[i], n || parent]);
+      }
+    }
+    // Wires off the tree (a ring, a second feed): a link row under the end nearer a source
+    const shownUp = (raw) => { for (let r = raw; r != null; r = bfsParent.get(r)) { const t = seen.get(r); if (t) return t; } return null; };
+    const done = new Set();
+    for (const [u, list] of adj) {
+      for (const v of list) {
+        if (bfsParent.get(v) === u || bfsParent.get(u) === v || !depth.has(u) || !depth.has(v)) continue;
+        const k = u < v ? `${u}|${v}` : `${v}|${u}`;
+        if (done.has(k)) continue;
+        done.add(k);
+        const [near, far] = depth.get(u) <= depth.get(v) ? [u, v] : [v, u];
+        const host = shownUp(near), target = seen.get(far) || shownUp(far);
+        if (!host || !target || host === target || target.parent === host || host.parent === target) continue;
+        const l = { key: `${host.key}>${target.key}`, link: target, children: [], parent: host, rating: [] };
+        host.children.push(l); all.push(l);
+      }
+    }
+    // Relays are wired to nothing: hang each under the breaker it trips, else its CT
+    for (const [i, d] of this.devices.entries()) {
+      if (d.deviceType !== 'relay' && d.deviceType !== 'distance_relay') continue;
+      if (d.efParent || seen.get(d.id)) continue;
+      const comp = AppState.components.get(d.id);
+      const host = seen.get(comp?.props?.trip_cb) || seen.get(d.associated_ct) || seen.get(comp?.props?.associated_ct);
+      if (!comp || !host) continue;
+      const n = { key: d.id, compId: d.id, comp, dev: d, idx: i, rating: this._oneLineRating(comp, d), children: [], parent: host, relay: true };
+      host.children.unshift(n); all.push(n); seen.set(d.id, n);
+    }
+    return { roots, all, byKey: new Map(all.filter(n => !n.link).map(n => [n.key, n])) };
+  },
+
+  // A node folds when it heads a branch (its parent has more than one child)
+  _olMain(n) { return n.children.filter(c => !c.relay); },
+  _olFoldable(n) { return !n.link && !n.relay && n.children.length > 0 && !!n.parent && this._olMain(n.parent).length > 1; },
+
+  _olAncestors(n) { const out = []; for (let p = n && n.parent; p; p = p.parent) out.push(p); return out; },
+
+  _olNodeOfDev(tree, idx) {
+    if (idx < 0 || !this.devices[idx]) return null;
+    const d = this.devices[idx];
+    return tree.byKey.get(d.id) || tree.byKey.get(this._endpointCompId(d)) || null;
+  },
+
+  _olExpandAll() { if (this._olFolded) this._olFolded.clear(); this._renderMiniSLD(); },
+  _olCollapseAll() {
+    const tree = this._olTree;
+    if (!tree) return;
+    this._olFolded = new Set(tree.all.filter(n => this._olFoldable(n)).map(n => n.key));
+    this._renderMiniSLD();
+  },
+
+  _renderOneLineTree(content) {
+    const tree = this._buildOneLineTree();
+    this._olTree = tree;
+    if (!tree || !tree.roots.length) {
+      content.innerHTML = '<div class="tcc-mini-sld-empty">No network to draw.<br>Connect a source to buses, protection devices and loads.</div>';
+      return;
+    }
+    // Fold state: per network; a large one starts with every branch head below the second level folded
+    const sig = `${AppState.components.size}|${AppState.wires.size}`;
+    if (!this._olFolded || this._olFoldSig !== sig) {
+      this._olFoldSig = sig;
+      this._olFolded = new Set();
+      if (tree.all.length > this.OL_FOLD_OVER) {
+        for (const n of tree.all) {
+          if (!this._olFoldable(n)) continue;
+          const heads = this._olAncestors(n).filter(a => this._olFoldable(a)).length;
+          if (heads >= 1) this._olFolded.add(n.key);
+        }
+      }
+    }
+    // The route to the grading point, and what must stay unfolded (selected, endpoint, focused pair)
+    const epNode = this._olNodeOfDev(tree, this._miniSLDEndpointDeviceIdx);
+    const route = new Set(epNode ? [epNode, ...this._olAncestors(epNode)] : []);
+    const pair = this._focusRow ? this._focusRow() : null;
+    const pairNodes = pair ? [pair.up, pair.down].map(d => this._olNodeOfDev(tree, this.devices.indexOf(d))).filter(Boolean) : [];
+    const selNode = this._olNodeOfDev(tree, this.selectedDeviceIndex);
+    for (const n of [selNode, epNode, ...pairNodes]) if (n) for (const a of this._olAncestors(n)) this._olFolded.delete(a.key);
+    const pairSet = new Set(pairNodes);
+    const onTab = new Set(this._getVisibleDevicesForTab());
+    const fade = route.size > 0;
+
+    const sym = (type) => ({
+      utility: '<circle cx="10" cy="10" r="7"/><path d="M6 10c1.3-2 2.7-2 4 0s2.7 2 4 0"/>',
+      generator: '<circle cx="10" cy="10" r="7"/><path d="M7 12V8l3 3 3-3v4"/>',
+      bus: '<path d="M2 10h16" stroke-width="3.2"/>',
+      cb: '<rect x="4" y="4" width="12" height="12"/><path d="M4 4l12 12M16 4L4 16"/>',
+      fuse: '<rect x="6" y="3" width="8" height="14" rx="1"/><path d="M10 1v18"/>',
+      relay: '<rect x="3" y="5" width="14" height="10" rx="2"/><path d="M7 10h6"/>',
+      transformer: '<circle cx="10" cy="7" r="4.5"/><circle cx="10" cy="13" r="4.5"/>',
+      autotransformer: '<circle cx="10" cy="7" r="4.5"/><circle cx="10" cy="13" r="4.5"/>',
+      cable: '<path d="M10 2v16" stroke-dasharray="3 2.5"/>',
+      busduct: '<path d="M7 2v16M13 2v16"/>',
+      ct: '<circle cx="10" cy="10" r="5"/><path d="M10 2v16"/>',
+      link: '<path d="M6 14L14 6M8 6h6v6"/>',
+    }[type] || '<path d="M4 5h12l-6 11z"/>');
+    const rows = [];
+    // Indent only where the network branches: a chain stays one straight line (relays sit to its side)
+    const walk = (n, depth) => {
+      const open = !n.link && !this._olFolded.has(n.key);
+      const main = this._olMain(n);
+      rows.push({ n, depth, end: !(open && main.length === 1) });
+      if (!open) return;
+      for (const c of n.children) walk(c, depth + (c.relay || main.length > 1 ? 1 : 0));
+    };
+    for (const r of tree.roots) walk(r, 0);
+    const count = (n) => n.children.reduce((s, c) => s + 1 + (c.link ? 0 : count(c)), 0);
+
+    const eyeOn = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const eyeOff = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 19c-7 0-11-7-11-7a19.8 19.8 0 0 1 5.1-5.9M9.9 5.1A10.4 10.4 0 0 1 12 5c7 0 11 7 11 7a19.9 19.9 0 0 1-3.2 4.2M1 1l22 22"/></svg>';
+    let html = '<div class="tcc-ol" role="tree" aria-label="One-line of the network">';
+    for (const { n, depth, end } of rows) {
+      const dev = n.dev, onRoute = route.has(n);
+      const folded = this._olFolded.has(n.key), foldable = this._olFoldable(n);
+      const curve = !!dev && !n.link;
+      const tabOff = curve && !onTab.has(dev);
+      const cls = ['tcc-ol-row'];
+      if (onRoute) cls.push('on-route');
+      if (fade && !onRoute) cls.push('faded');
+      if (curve && n.idx === this.selectedDeviceIndex) cls.push('selected');
+      if (pairSet.has(n)) cls.push('pair');
+      if (dev && !dev.visible) cls.push('curve-hidden');
+      if (tabOff) cls.push('tab-off');
+      if (end) cls.push('end');
+      if (!n.parent) cls.push('root');
+      const color = curve && !tabOff ? dev.color : '';
+      const name = n.link ? (n.link.comp.props?.name || n.link.compId) : (n.comp.props?.name || n.compId);
+      const sub = n.link ? 'drawn above — click to go there' : (n.rating.join(' · ') + (folded ? `${n.rating.length ? ' · ' : ''}${count(n)} below` : ''));
+      const st = curve ? this._gridStatus(dev) : null;
+      const ep = curve && n.idx === this._miniSLDEndpointDeviceIdx;
+      html += `<div class="${cls.join(' ')}" role="treeitem" aria-level="${depth + 1}"${foldable ? ` aria-expanded="${!folded}"` : ''} data-ol-key="${escHtml(n.key)}" data-tcc-idx="${curve ? n.idx : -1}" style="--ol-pad:${depth * 16}px${color ? `;--ol-c:${escHtml(color)}` : ''}" title="${escHtml(name + (n.rating.length ? ' — ' + n.rating.join(', ') : ''))}">
+        <span class="tcc-ol-indent" aria-hidden="true"></span>
+        ${foldable ? `<button type="button" class="tcc-ol-fold" data-ol-fold="${escHtml(n.key)}" aria-label="${folded ? 'Expand' : 'Collapse'} ${escHtml(name)}">${folded ? '▸' : '▾'}</button>` : '<span class="tcc-ol-fold-sp"></span>'}
+        <span class="tcc-ol-sym" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke-width="1.6">${sym(n.link ? 'link' : n.comp.type)}</svg></span>
+        <span class="tcc-ol-text"><span class="tcc-ol-name">${escHtml(name)}</span>${sub ? `<span class="tcc-ol-sub">${escHtml(sub)}</span>` : ''}</span>
+        ${st ? `<span class="tcc-grid-dot tcc-grid-dot-${st.st}" data-index="${n.idx}" title="${escHtml(st.title)}"></span>` : ''}
+        ${curve ? `<button type="button" class="tcc-ol-btn" data-ol-eye="${n.idx}" aria-pressed="${dev.visible}" aria-label="${dev.visible ? 'Hide' : 'Show'} ${escHtml(dev.name)} curve" title="${dev.visible ? 'Hide curve' : 'Show curve'}">${dev.visible ? eyeOn : eyeOff}</button>
+        <button type="button" class="tcc-ol-btn${ep ? ' on' : ''}" data-ol-ep="${n.idx}" aria-pressed="${ep}" aria-label="${ep ? 'Clear the grading point' : 'Grade from the source to ' + escHtml(dev.name)}" title="${ep ? 'Clear the grading point' : 'Grade from the source to here'}">⇥</button>` : ''}
+      </div>`;
+    }
+    html += '</div>';
+    const scroll = content.scrollTop;
+    content.innerHTML = html;
+    content.scrollTop = scroll;
+    if (!content._olBound) {
+      content._olBound = true;
+      content.addEventListener('click', (e) => {
+        if (!this._wsMounted) return;
+        const f = e.target.closest('[data-ol-fold]');
+        if (f) { const k = f.dataset.olFold; if (this._olFolded.has(k)) this._olFolded.delete(k); else this._olFolded.add(k); this._renderMiniSLD(); return; }
+        const eye = e.target.closest('[data-ol-eye]');
+        if (eye) { this._toggleDeviceVisible(+eye.dataset.olEye); return; }
+        const epb = e.target.closest('[data-ol-ep]');
+        if (epb) { this._toggleEndpoint(+epb.dataset.olEp); return; }
+        const row = e.target.closest('.tcc-ol-row');
+        if (!row) return;
+        const n = this._olTree && this._olTree.all.find(x => x.key === row.dataset.olKey);
+        if (n && n.link) { this._olReveal(n.link); return; }
+        const idx = +row.dataset.tccIdx;
+        if (idx >= 0) this.selectDevice(idx);
+      });
+    }
+    const sel = content.querySelector('.tcc-ol-row.selected');
+    if (sel && this._olScrollToSel !== false) {
+      const top = sel.offsetTop, bottom = top + sel.offsetHeight;
+      if (top < content.scrollTop || bottom > content.scrollTop + content.clientHeight) content.scrollTop = Math.max(0, top - content.clientHeight / 2);
+    }
+  },
+
+  // A ↗ link row: unfold to the part it stands for, scroll to it and flash it
+  _olReveal(target) {
+    for (const a of this._olAncestors(target)) this._olFolded.delete(a.key);
+    this._renderMiniSLD();
+    const content = document.getElementById('tcc-mini-sld-content');
+    const row = content && content.querySelector(`.tcc-ol-row[data-ol-key="${CSS.escape(target.key)}"]`);
+    if (!row) return;
+    content.scrollTop = Math.max(0, row.offsetTop - content.clientHeight / 3);
+    row.classList.add('flash');
+    setTimeout(() => row.classList.remove('flash'), 1200);
+  },
+
+  // Header of the one-line column: "One-line" + Expand all / Collapse all in the tab, "Protection path" on a phone
+  _syncOneLineHeader() {
+    const label = document.getElementById('tcc-mini-sld-label');
+    if (label) label.textContent = this._wsMounted ? 'One-line' : 'Protection path';
+    const tools = document.getElementById('tcc-ol-tools');
+    if (tools) tools.hidden = !this._wsMounted;
+    if (tools && !tools._bound) {
+      tools._bound = true;
+      document.getElementById('btn-tcc-ol-expand')?.addEventListener('click', () => this._olExpandAll());
+      document.getElementById('btn-tcc-ol-collapse')?.addEventListener('click', () => this._olCollapseAll());
+    }
+  },
+
   /** Render the one-line beside the chart: names in curve colours, ratings, and per device an eye and a ⇥ grading point */
   _renderMiniSLD() {
-    const svg = document.getElementById('tcc-mini-sld-svg');
+    let svg = document.getElementById('tcc-mini-sld-svg');
     const content = document.getElementById('tcc-mini-sld-content');
-    if (!svg || !content) return;
+    if (!content) return;
+    this._syncOneLineHeader();
+    if (svg) this._olSvgEl = svg; // the tree replaces it in the tab; the phone path puts it back
+    if (this._wsMounted) { this._renderOneLineTree(content); this._renderOneLineFooter(); return; }
+    svg = svg || this._olSvgEl;
+    if (!svg) return;
     const ol = this._oneLinePath();
     if (!ol) {
       content.innerHTML = '<div class="tcc-mini-sld-empty">No protection path found.<br>Connect sources to protection devices and loads.</div>';
@@ -8683,6 +8949,10 @@ const TCC = {
       if (top < content.scrollTop || bottom > content.scrollTop + content.clientHeight) content.scrollTop = Math.max(0, top - content.clientHeight / 2);
     }
 
+    this._renderOneLineFooter();
+  },
+
+  _renderOneLineFooter() {
     const footer = document.getElementById('tcc-mini-sld-footer');
     if (footer) {
       if (this._miniSLDEndpointDeviceIdx >= 0 && this._miniSLDEndpointDeviceIdx < this.devices.length) {
