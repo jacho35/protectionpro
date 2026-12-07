@@ -1118,7 +1118,7 @@ const HELP_GUIDES = [
           { sel: '.tcc-voltage-ref', label: 'Reference voltage for scaling' },
         ] } },
     { title: 'Choose which fault levels show',
-      html: '<strong>Faults</strong> shows or hides the fault levels, drawn as dashed vertical lines with a strip along the top. The arrow beside it chooses what is shown: three-phase, single line to ground and peak, for the devices on the path, at this voltage, or everywhere, plus the minimum and maximum range and the maximum and minimum labels.',
+      html: '<strong>Faults</strong> shows or hides the fault levels. Each curve gets two arrows in its own colour: an open arrow down from the top axis at the lowest fault it has to clear, and a solid arrow up from the bottom axis at the highest fault it carries, each labelled with the current. Point at (or tap) an arrow to see the bus, the kind of fault and the trip time there. Two dashed lines, <strong>Isc max</strong> and <strong>If min</strong>, mark the highest and lowest fault at the buses in scope. The arrow beside the button chooses what is shown: three-phase, single line to ground and peak; the devices on the path, at this voltage, or everywhere; and the arrows, the Isc / If lines, the working range on each curve and the trip times at the highest and lowest fault.',
       shot: { file: 'tcc-read-3.png', alt: 'The fault display options menu',
         setup: 'tcc-faults', clip: '#tcc-modal .modal-content',
         callouts: [
