@@ -4105,8 +4105,10 @@ button.link-mark:focus-visible { outline: 2px solid var(--accent, #2563eb); outl
 .tcc-side-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 .tcc-modal-content.tcc-ws #tcc-devices-section,
 .tcc-modal-content.tcc-ws #tcc-selected-section { padding: 10px 12px; overflow-y: auto; }
-.tcc-modal-content.tcc-ws #tcc-devices-section { flex: 1 1 55%; min-height: 0; }
-.tcc-modal-content.tcc-ws #tcc-selected-section { flex: 1 1 45%; min-height: 0; border-top: 1px solid var(--border-color); }
+.tcc-modal-content.tcc-ws #tcc-devices-section { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.tcc-modal-content.tcc-ws #tcc-device-list { display: block; flex: 1 1 auto; min-height: 0; overflow: auto; max-height: none; }
+.tcc-modal-content.tcc-ws #tcc-selected-section { flex: 0 1 auto; max-height: 38%; min-height: 0; border-top: 1px solid var(--border-color); }
+.tcc-modal-content.tcc-ws #tcc-selected-section.tcc-inspector-empty { display: none; }
 .tcc-modal-content.tcc-ws #tcc-devices-section[hidden],
 .tcc-modal-content.tcc-ws #tcc-selected-section[hidden],
 .tcc-modal-content.tcc-ws #tcc-drawer[hidden] { display: none; }
@@ -4115,3 +4117,43 @@ button.link-mark:focus-visible { outline: 2px solid var(--accent, #2563eb); outl
 .tcc-modal-content.tcc-ws #btn-tcc-drawer-toggle { display: none; }
 .tcc-modal-content.tcc-ws .tcc-drawer-bar { padding: 6px 10px; background: var(--bg-secondary); }
 .tcc-modal-content.tcc-ws .tcc-drawer-body { flex: 1; }
+
+/* Devices grid (TCC._renderDeviceGrid): one table per device type, settings in the cells */
+.tcc-grid-section { margin-bottom: 10px; }
+.tcc-grid-section .tcc-device-group { position: sticky; left: 0; }
+.tcc-grid-scroll { overflow-x: auto; border: 1px solid var(--border-color); border-radius: 4px; }
+.tcc-grid { border-collapse: collapse; width: 100%; font-size: 12px; white-space: nowrap; }
+.tcc-grid th, .tcc-grid td { padding: 2px 4px; border-bottom: 1px solid var(--border-color); text-align: left; vertical-align: middle; }
+.tcc-grid thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-secondary); font-weight: 600; font-size: 11px; color: var(--text-secondary); cursor: help; }
+.tcc-grid thead th.tcc-grid-name, .tcc-grid thead th.tcc-grid-lead, .tcc-grid thead th.tcc-grid-acts { cursor: default; }
+.tcc-grid tbody tr { cursor: pointer; }
+.tcc-grid tbody tr:hover { background: var(--bg-secondary); }
+.tcc-grid tbody tr.tcc-selected { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tcc-grid tbody tr.tcc-hidden .tcc-grid-name { opacity: .5; }
+.tcc-grid tbody tr:last-child > * { border-bottom: none; }
+.tcc-grid .tcc-grid-lead { width: 14px; padding-right: 0; }
+.tcc-grid th.tcc-grid-name { font-weight: 500; position: sticky; left: 0; background: var(--bg-primary); z-index: 1; max-width: 170px; }
+.tcc-grid thead th.tcc-grid-name { z-index: 2; background: var(--bg-secondary); }
+.tcc-grid tbody tr.tcc-selected th.tcc-grid-name { background: color-mix(in srgb, var(--accent) 14%, var(--bg-primary)); }
+.tcc-grid-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.tcc-grid-label { display: inline-block; max-width: 110px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.tcc-grid-kv { margin-left: 5px; font-size: 10px; color: var(--text-secondary); font-weight: 400; }
+.tcc-grid-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #9e9e9e; }
+.tcc-grid-dot-pass { background: #2e7d32; }
+.tcc-grid-dot-warn { background: #f9a825; }
+.tcc-grid-dot-fail { background: #c62828; }
+.tcc-grid-dot-none { background: transparent; border: 1px solid #9e9e9e; box-sizing: border-box; }
+.tcc-cell { font: inherit; font-size: 12px; padding: 1px 2px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--text-primary); }
+input.tcc-cell { width: 52px; -moz-appearance: textfield; }
+input.tcc-cell::-webkit-inner-spin-button, input.tcc-cell::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+select.tcc-cell { max-width: 150px; }
+.tcc-grid tr:hover .tcc-cell, .tcc-cell:focus { border-color: var(--border-color); background: var(--bg-primary); }
+.tcc-cell:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.tcc-cell-ro { color: var(--text-secondary); }
+.tcc-cell-bad { color: #c62828; font-weight: 600; }
+body.dark-mode .tcc-cell-bad { color: #ef9a9a; }
+.tcc-cell-na { color: var(--border-color); }
+.tcc-grid .tcc-grid-acts { width: 1%; text-align: right; }
+.tcc-grid .tcc-grid-acts button { background: none; border: none; padding: 1px 3px; color: var(--text-secondary); cursor: pointer; border-radius: 3px; font-size: 12px; line-height: 1; }
+.tcc-grid .tcc-grid-acts button:hover { background: var(--bg-secondary); color: var(--text-primary); }
+.tcc-grid .tcc-grid-acts button.active { color: var(--accent); }

@@ -330,6 +330,15 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    // In the TCC tab the single line is hidden too: only undo / redo (of the
+    // settings edited in the grid), Escape and Ctrl+S stay live.
+    if (typeof TCC !== 'undefined' && TCC._wsActive && !modalIsOpen) {
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (ctrl && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); if (e.shiftKey) UndoManager.redo(); else UndoManager.undo(); return; }
+      if (ctrl && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); UndoManager.redo(); return; }
+      if (e.key !== 'Escape' && !(ctrl && (e.key === 's' || e.key === 'S'))) return;
+    }
+
     // While the Reticulation workspace is active the SLD canvas is hidden —
     // suspend its shortcuts so Delete/Ctrl+A/arrows can't silently edit the
     // hidden diagram. Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y map to the reticulation

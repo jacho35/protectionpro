@@ -186,6 +186,8 @@ const UndoManager = {
     Canvas.render();
     Properties.clear();
     this._paused = false;
+    // The TCC tab holds copies of the settings: take them from the restored network
+    if (typeof TCC !== 'undefined' && TCC._wsActive) TCC.reloadSettings();
   },
 
   _updateUI(said) {
