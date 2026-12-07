@@ -1689,7 +1689,6 @@ body.dark-mode {
 .tcc-sheet .tcc-drawer-bar { padding: 0; }
 .tcc-sheet .tcc-drawer-tab { min-height: 44px; }
 .tcc-sheet .tcc-drawer-actions { flex-wrap: wrap; }
-.tcc-sheet #btn-tcc-drawer-toggle { display: none; }
 .tcc-sheet .tcc-drawer-body { overflow: visible; padding: 8px 0 0; }
 .tcc-sheet .tcc-mini-sld,
 .tcc-sheet .tcc-mini-sld.collapsed { width: auto; min-width: 0; border-right: none; background: transparent; }

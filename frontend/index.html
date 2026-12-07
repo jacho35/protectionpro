@@ -1827,7 +1827,6 @@
               <button id="btn-tcc-export-csv" role="menuitem" title="Export curve data as CSV">Curve data as CSV</button>
             </div>
           </div>
-          <button id="btn-tcc-fullscreen" class="btn-small" aria-pressed="false" title="Full screen">⤢</button>
           <button class="modal-close" id="btn-close-tcc">&times;</button>
         </div>
       </div>
@@ -1880,7 +1879,7 @@
           <div class="tcc-mini-sld-header">
             <span id="tcc-mini-sld-label">Protection Path</span>
             <span class="tcc-ol-tools" id="tcc-ol-tools" hidden><button type="button" class="btn-small" id="btn-tcc-ol-expand" title="Show every branch">Expand all</button><button type="button" class="btn-small" id="btn-tcc-ol-collapse" title="Fold every branch to its first device">Collapse all</button></span>
-            <button class="tcc-mini-sld-toggle" id="btn-tcc-mini-sld-toggle" title="Toggle mini SLD panel">&lsaquo;</button>
+            <button class="tcc-mini-sld-toggle" id="btn-tcc-mini-sld-toggle" title="Hide or show the one-line" aria-label="Hide or show the one-line">&lsaquo;</button>
           </div>
           <div class="tcc-mini-sld-content" id="tcc-mini-sld-content">
             <svg id="tcc-mini-sld-svg" xmlns="http://www.w3.org/2000/svg"></svg>
@@ -1962,7 +1961,6 @@
                 <button id="btn-tcc-verify-seq" class="btn-small btn-primary" data-drawer-for="seq" title="Verify primary&rarr;backup&rarr;final trip sequence at each faulted bus">Verify sequence</button>
                 <button id="btn-tcc-grade-distance" class="btn-small btn-primary" data-drawer-for="dist" title="Compute Z1/Z2/Z3 reaches from line/transformer impedances and infeed, and check every distance relay's configured settings against them">Grade distance zones</button>
               </div>
-              <button id="btn-tcc-drawer-toggle" class="btn-small" aria-expanded="true" aria-controls="tcc-drawer-body" aria-label="Collapse checks panel" title="Collapse or expand the checks panel">&#9662;</button>
             </div>
             <div class="tcc-drawer-body" id="tcc-drawer-body">
               <div class="tcc-drawer-pane" id="tcc-drawer-pane-coord" role="tabpanel">

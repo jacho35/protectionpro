@@ -143,6 +143,11 @@ const TCC = {
     if (!modal) return;
     const compact = this._compactMQ.matches;
     const landscape = compact && this._landscapeMQ.matches;
+    // The window crossed the phone size with the TCC open: the tab becomes the dialog, or the dialog the tab
+    const toDialog = compact && this._wsActive;
+    const toTab = !compact && this._compactOn && modal.style.display !== 'none' && !!document.getElementById('tcc-workspace');
+    if (toDialog && typeof window.switchWorkspace === 'function') window.switchWorkspace('sld');
+    if (compact) this._unmountWorkspace();
     modal.classList.toggle('tcc-compact', compact);
     modal.classList.toggle('tcc-compact-landscape', landscape);
     if (compact && !this._compactOn) this._moveIntoSheet();
@@ -160,6 +165,13 @@ const TCC = {
     }
     if (compact) this._showSheetTab(this._sheetTab);
     else modal.classList.remove('tcc-sheet-tall');
+    if (toDialog) { modal.style.display = ''; this._afterOpenCompact(false); }
+    if (toTab) {
+      modal.style.display = 'none';
+      if (this._cursorForTouch && this._cursor != null) this._setCursorMode(false); // the phone's own cursor, not the user's
+      this._cursorForTouch = false;
+      this._present();
+    }
     requestAnimationFrame(() => this.render());
   },
 
@@ -178,7 +190,6 @@ const TCC = {
       if (node && pane) this._movePlaced(node, pane);
     }
     if (cursor && chartArea) this._movePlaced(cursor, chartArea);
-    this._setDrawerOpen(true);
     document.getElementById('tcc-sheet').hidden = false;
   },
 
@@ -216,7 +227,7 @@ const TCC = {
   // After a (re)open: start the touch cursor, and land on the right sheet tab
   _afterOpenCompact(fromDevice) {
     if (!this._compactOn) return;
-    if (this._cursor == null) this._setCursorMode(true);
+    if (this._cursor == null) { this._setCursorMode(true); this._cursorForTouch = true; }
     this._showSheetTab(fromDevice ? 'settings' : (this._sheetTab || 'devices'));
     this.render();
   },
@@ -378,8 +389,6 @@ const TCC = {
     bind('btn-tcc-view-saveas', () => this._openSaveDialog());
     bind('btn-tcc-sv-cancel', () => { document.getElementById('tcc-save-view').hidden = true; });
     bind('btn-tcc-sv-new', () => this._submitSaveDialog(false));
-    bind('btn-tcc-fullscreen', () => this._setFullscreen(!document.getElementById('tcc-modal').classList.contains('tcc-fullscreen')));
-    try { if (localStorage.getItem('protectionpro-tcc-fullscreen') === '1') this._setFullscreen(true); } catch (e) { /* ignore */ }
     bind('btn-tcc-sv-replace', () => this._submitSaveDialog(true));
     document.getElementById('tcc-sv-name')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') this._submitSaveDialog(false); });
     document.addEventListener('click', (e) => {
@@ -388,9 +397,6 @@ const TCC = {
     });
     document.getElementById('tcc-modal').addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
-      const modalEl = document.getElementById('tcc-modal');
-      const anyOpen = ['tcc-save-view', 'tcc-view-menu', 'tcc-fault-menu'].some(id => { const el = document.getElementById(id); return el && !el.hidden; });
-      if (!anyOpen && modalEl.classList.contains('tcc-fullscreen')) { this._setFullscreen(false); e.stopPropagation(); return; }
       const dlg = document.getElementById('tcc-save-view');
       const menu = document.getElementById('tcc-view-menu');
       const fm = document.getElementById('tcc-fault-menu');
@@ -406,12 +412,8 @@ const TCC = {
     });
     bind('btn-tcc-path-only', () => this._setPathOnly(!this._pathOnly));
 
-    // Checks drawer: tabs + collapse
+    // Checks drawer tabs
     document.querySelectorAll('.tcc-drawer-tab').forEach(b => b.addEventListener('click', () => this._showDrawerTab(b.dataset.drawerTab)));
-    bind('btn-tcc-drawer-toggle', () => {
-      const drawer = document.getElementById('tcc-drawer');
-      this._setDrawerOpen(drawer.classList.contains('tcc-drawer-collapsed'));
-    });
     this._showDrawerTab('coord');
 
     // Labels: settings boxes / short names / off
@@ -1616,20 +1618,8 @@ const TCC = {
     }
     if (tab === 'fault') this._renderFaultPane();
     document.querySelectorAll('[data-drawer-for]').forEach(b => { b.style.display = b.dataset.drawerFor === tab ? '' : 'none'; });
-    this._setDrawerOpen(true);
   },
 
-  _setDrawerOpen(open) {
-    const drawer = document.getElementById('tcc-drawer');
-    const btn = document.getElementById('btn-tcc-drawer-toggle');
-    if (!drawer) return;
-    drawer.classList.toggle('tcc-drawer-collapsed', !open);
-    if (btn) {
-      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      btn.setAttribute('aria-label', open ? 'Collapse checks panel' : 'Expand checks panel');
-      btn.innerHTML = open ? '&#9662;' : '&#9652;';
-    }
-  },
 
   // ── Auto-coordinate preview: apply on the chart, then Keep or Revert ──
 
@@ -1855,19 +1845,6 @@ const TCC = {
     });
   },
 
-  _setFullscreen(on) {
-    const modal = document.getElementById('tcc-modal');
-    if (!modal) return;
-    modal.classList.toggle('tcc-fullscreen', !!on);
-    const btn = document.getElementById('btn-tcc-fullscreen');
-    if (btn) {
-      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      btn.title = on ? 'Exit full screen (Esc)' : 'Full screen';
-      btn.textContent = on ? '\u2922 Exit' : '\u2922';
-    }
-    try { localStorage.setItem('protectionpro-tcc-fullscreen', on ? '1' : '0'); } catch (e) { /* ignore */ }
-    requestAnimationFrame(() => { this.render(); });
-  },
 
   close() {
     this._openViewMenu(false);
@@ -1971,12 +1948,13 @@ const TCC = {
     }
     this._wsMounted = true;
     this._bindChartResize(content.querySelector('.tcc-chart-area'));
-    this._setDrawerOpen(true);
     this._showSideTab(this._sideTab);
     const body = content.querySelector('.tcc-body');
     if (body && typeof ResizeObserver !== 'undefined') {
       this._wsRO = new ResizeObserver(() => this._layoutWorkspace());
       this._wsRO.observe(body);
+      const mini = content.querySelector('.tcc-mini-sld');
+      if (mini) this._wsRO.observe(mini); // hiding the one-line gives its width to the tables
     }
     this._layoutWorkspace();
   },
@@ -8488,7 +8466,7 @@ const TCC = {
         if (panel) panel.classList.toggle('collapsed', this._miniSLDCollapsed);
         toggle.textContent = this._miniSLDCollapsed ? '\u203A' : '\u2039';
         localStorage.setItem('protectionpro-tcc-mini-sld-collapsed', this._miniSLDCollapsed ? '1' : '0');
-        // Re-render TCC chart since chart area size changed
+        // Re-render TCC chart since chart area size changed (the tab re-lays its columns as the width animates)
         requestAnimationFrame(() => this.render());
       });
       // Restore collapsed state

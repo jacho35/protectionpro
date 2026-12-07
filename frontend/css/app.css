@@ -3176,8 +3176,6 @@ input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin
 }
 .tcc-drawer-actions { display: flex; gap: 6px; }
 .tcc-drawer-body { overflow-y: auto; min-height: 0; padding: 8px 10px 10px; }
-.tcc-drawer.tcc-drawer-collapsed .tcc-drawer-body { display: none; }
-.tcc-drawer.tcc-drawer-collapsed .tcc-drawer-bar { border-bottom: none; }
 .tcc-drawer-pane[hidden] { display: none; }
 .tcc-drawer .tcc-coord-results { margin-top: 0; }
 .tcc-drawer .tcc-coord-table { font-size: 12px; }
@@ -4000,11 +3998,6 @@ body:not(.dark-mode) .eg-warn { color: #c25e00; }
 .lib-dock-flow { flex: none; }
 .lib-screen .lib-card { flex: none; overflow: visible; }
 
-/* TCC full screen */
-#tcc-modal.tcc-fullscreen { padding: 0; }
-#tcc-modal.tcc-fullscreen .tcc-modal-content {
-  width: 100vw; max-width: none; height: 100vh; max-height: none; border-radius: 0;
-}
 
 /* Live co-editing presence chips (collab.js) */
 .collab-peers { display: inline-flex; gap: 3px; margin-left: 8px; vertical-align: middle; }
@@ -4093,6 +4086,7 @@ button.link-mark:focus-visible { outline: 2px solid var(--accent, #2563eb); outl
 .tcc-modal-content.tcc-ws > .modal-header { display: none; }
 .tcc-modal-content.tcc-ws .tcc-body { flex: 1; min-height: 0; }
 .tcc-modal-content.tcc-ws .tcc-mini-sld { width: 290px; }
+.tcc-modal-content.tcc-ws .tcc-mini-sld.collapsed { width: 28px; }
 .tcc-modal-content.tcc-ws .tcc-chart-area { flex: 0 0 auto; border-left: 1px solid var(--border-color); }
 .tcc-modal-content.tcc-ws .tcc-side-panel { flex: 1; width: auto; min-width: 360px; padding: 0; gap: 0; overflow: hidden; }
 .tcc-side-tabs {
@@ -4116,8 +4110,7 @@ button.link-mark:focus-visible { outline: 2px solid var(--accent, #2563eb); outl
 .tcc-modal-content.tcc-ws #tcc-selected-section[hidden],
 .tcc-modal-content.tcc-ws #tcc-drawer[hidden] { display: none; }
 .tcc-modal-content.tcc-ws #tcc-drawer { flex: 1; min-height: 0; max-height: none; border-top: none; background: var(--bg-primary); }
-.tcc-modal-content.tcc-ws .tcc-drawer-tabs,
-.tcc-modal-content.tcc-ws #btn-tcc-drawer-toggle { display: none; }
+.tcc-modal-content.tcc-ws .tcc-drawer-tabs { display: none; }
 .tcc-modal-content.tcc-ws .tcc-drawer-bar { padding: 6px 10px; background: var(--bg-secondary); }
 .tcc-modal-content.tcc-ws .tcc-drawer-body { flex: 1; }
 
