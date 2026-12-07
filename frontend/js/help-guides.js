@@ -1098,7 +1098,7 @@ const HELP_GUIDES = [
   intro: 'The TCC plots how long each protective device takes to operate at each current, so you can see whether the device nearest a fault clears it first. This guide covers finding your way around the chart; the next two cover changing settings and checking coordination.',
   steps: [
     { title: 'Open the chart',
-      html: 'Run a short-circuit study first so the chart can mark fault levels, then open <strong>Analyse ▸ Protection &amp; safety ▸ Time-Current Curves (TCC)</strong>. The tabs across the top show every device, or one voltage level at a time. <strong>Protection path</strong> on the left is the chain of devices from the source to the load. The chart is time against current on log scales, and the list on the right has one row per device.',
+      html: 'Run a short-circuit study first so the chart can mark fault levels, then open <strong>Analyse ▸ Protection &amp; safety ▸ Time-Current Curves (TCC)</strong>. The tabs across the top show every device, or one voltage level at a time. <strong>Protection path</strong> on the left is a one-line of the chain from the source to the load: each device\u2019s name in its curve\u2019s colour with its ratings under it. Click a device there to select its curve (selecting a curve highlights it there too), use its eye to hide or show the curve, and its <strong>\u21E5</strong> to grade from the source to that device. An exported sheet carries the same one-line beside the plot. The chart is time against current on log scales, and the list on the right has one row per device.',
       shot: { file: 'tcc-read-1.png', alt: 'The TCC with voltage tabs, protection path, chart and device list',
         setup: 'tcc-open', clip: '#tcc-modal .modal-content',
         callouts: [
