@@ -4045,3 +4045,12 @@ button.link-mark:focus-visible { outline: 2px solid var(--accent, #2563eb); outl
 .cm-diff { border-collapse: collapse; width: 100%; font-size: 11.5px; }
 .cm-diff th, .cm-diff td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border-color); }
 .cm-diff th { position: sticky; top: 0; background: var(--bg-secondary); }
+
+/* TCC labels control and callout editor */
+.tcc-labels-ctl { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-secondary); }
+.tcc-labels-ctl select { padding: 3px 6px; font-size: 11px; border: 1px solid var(--border-color); border-radius: 3px; background: var(--bg-primary); color: var(--text-primary); }
+.tcc-callout-edit { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 4px; }
+.tcc-callout-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); }
+.tcc-callout-line { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.tcc-callout-note { width: 100%; box-sizing: border-box; font: inherit; font-size: 12px; padding: 4px 6px; border: 1px solid var(--border-color); border-radius: 3px; background: var(--bg-primary); color: var(--text-primary); resize: vertical; }
+.tcc-callout-edit .btn-small { align-self: flex-start; }

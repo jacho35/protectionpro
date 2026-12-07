@@ -1359,6 +1359,7 @@ const AppState = {
     this.tccCustomDevices = [];
     this.tccGradingMargin = null;
     this.tccFaultOpts = null;      // fault-level display options (kinds, scope, extra buses)
+    this.tccLabels = null;         // TCC labels: { mode: boxes|short|off, dev: { id: { hide, note } } }
     this.harmonicsLimits = null;   // harmonics limit basis: null/'ieee519' (IEEE 519-2014) or 'iec'
     this.cascading = true;         // breaking-capacity checks credit tested back-up combinations (cascading.js)
     // Keep workspaces in sync (sync.js): on for a new project.
@@ -1642,6 +1643,7 @@ const AppState = {
       tccCustomDevices: (this.tccCustomDevices && this.tccCustomDevices.length) ? this.tccCustomDevices : undefined,
       tccGradingMargin: (typeof this.tccGradingMargin === 'number') ? this.tccGradingMargin : undefined,
       tccFaultOpts: this.tccFaultOpts || undefined,
+      tccLabels: this.tccLabels || undefined,
       harmonicsLimits: this.harmonicsLimits === 'iec' ? 'iec' : undefined,
       cascading: this.cascading === false ? false : undefined,
       // Always written, so a project saved from now on is never taken for one
@@ -2026,6 +2028,7 @@ const AppState = {
     this.tccCustomDevices = Array.isArray(data.tccCustomDevices) ? data.tccCustomDevices.filter(d => d && d.id && d.deviceType) : [];
     this.tccGradingMargin = (typeof data.tccGradingMargin === 'number' && data.tccGradingMargin > 0) ? data.tccGradingMargin : null;
     this.tccFaultOpts = (data.tccFaultOpts && typeof data.tccFaultOpts === 'object') ? data.tccFaultOpts : null;
+    this.tccLabels = (data.tccLabels && typeof data.tccLabels === 'object') ? data.tccLabels : null;
     this.harmonicsLimits = data.harmonicsLimits === 'iec' ? 'iec' : null;
     this.cascading = data.cascading !== false;
     // Keep workspaces in sync. A project saved before the setting existed has

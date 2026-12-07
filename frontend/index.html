@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ProtectionPro — Single Line Diagram Builder</title>
-  <link rel="stylesheet" href="css/app.css?v=2.603">
+  <link rel="stylesheet" href="css/app.css?v=2.790">
   <link rel="stylesheet" href="css/sidebar.css?v=3.5.274">
   <link rel="stylesheet" href="css/properties.css?v=2.598">
   <link rel="stylesheet" href="css/toolbar.css?v=2.756">
@@ -1851,7 +1851,7 @@
           <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-path"><span><strong>Path and grading point</strong><small id="tcc-sv-path-note"></small></span></label>
           <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-curves"><span><strong>Which curves are shown</strong><small id="tcc-sv-curves-note"></small></span></label>
           <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-zoom"><span><strong>Zoom, time range and plot ref. kV</strong><small id="tcc-sv-zoom-note"></small></span></label>
-          <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-style"><span><strong>Colours and label positions</strong><small id="tcc-sv-style-note"></small></span></label>
+          <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-style"><span><strong>Colours, labels and callouts</strong><small id="tcc-sv-style-note"></small></span></label>
           <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-faults"><span><strong>Fault display</strong><small id="tcc-sv-faults-note"></small></span></label>
           <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-cursor"><span><strong>Cursor</strong><small id="tcc-sv-cursor-note"></small></span></label>
           <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-margin"><span><strong>Grading margin</strong><small id="tcc-sv-margin-note"></small></span></label>
@@ -1891,6 +1891,13 @@
               <button id="btn-tcc-fault-markers" class="btn-small active" aria-pressed="true" title="Show or hide fault levels">Faults</button>
               <button id="btn-tcc-fault-menu" class="btn-small" aria-haspopup="dialog" aria-expanded="false" aria-label="Fault display options" title="Choose which fault levels show and how">&#9662;</button>
             </span>
+            <label class="tcc-labels-ctl" title="Device labels on the chart: settings boxes with a leader to the curve, short names, or none">Labels
+              <select id="tcc-labels-mode" aria-label="Device labels">
+                <option value="boxes">Boxes</option>
+                <option value="short">Short</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
             <button id="btn-tcc-cursor" class="btn-small" aria-pressed="false" title="Pin a current on the chart and read every device's trip time at it (click empty plot to move it)">Cursor</button>
             <button id="btn-tcc-compare" class="btn-small" aria-pressed="false" title="Show two tabs side by side">Compare</button>
             <span id="tcc-compare-section" class="tcc-compare-with" style="display:none">
@@ -1982,6 +1989,7 @@
             <div id="tcc-selected-settings">
               <!-- Populated by JS -->
             </div>
+            <div id="tcc-callout-edit" class="tcc-callout-edit" hidden><!-- Populated by JS --></div>
           </div>
         </div>
         <!-- Phone / short-landscape layout: one sheet, one task at a time (populated by TCC._applyCompact) -->
@@ -2984,7 +2992,7 @@
   <script src="js/lib/xlsx.full.min.js?v=3.5.274"></script>
   <script src="js/lib/pdf.min.js?v=3.5.274"></script>
   <script src="js/iec-60364-data.js?v=3.5.274"></script>
-  <script src="js/constants.js?v=2.789"></script>
+  <script src="js/constants.js?v=2.790"></script>
   <script src="js/vendor-trip-units.js?v=1.0"></script>
   <script src="js/vendor-trip-units-abb.js?v=1.0"></script>
   <script src="js/vendor-trip-units-abb-xt.js?v=3.5.536"></script>
@@ -3015,7 +3023,7 @@
   <script src="js/cases.js?v=2.602"></script>
   <script src="js/casesmanager.js?v=2.602"></script>
   <script src="js/caseruns.js?v=2.602"></script>
-  <script src="js/state.js?v=2.769"></script>
+  <script src="js/state.js?v=2.790"></script>
   <script src="js/grid.js?v=2.729"></script>
   <script src="js/components.js?v=3.5.552"></script>
   <script src="js/voltage.js?v=3.5.274"></script>
@@ -3047,7 +3055,7 @@
   <script src="js/libraries.js?v=3.5.276"></script>
   <script src="js/sharing.js?v=3.5.274"></script>
   <script src="js/compliance.js?v=2.581"></script>
-  <script src="js/tcc.js?v=2.789"></script>
+  <script src="js/tcc.js?v=2.790"></script>
   <script src="js/project.js?v=2.765"></script>
   <script src="js/vectorpdf.js?v=1.542b"></script>
   <script src="js/sheetprint.js?v=1.542b"></script>
@@ -3214,7 +3222,7 @@
   <script src="js/help-cables.js?v=3.5.274"></script>
   <script src="js/help-design.js?v=2.778"></script>
   <script src="js/help-workflow.js?v=2.703"></script>
-  <script src="js/help-guides.js?v=2.789"></script>
+  <script src="js/help-guides.js?v=2.790"></script>
   <script src="js/automation.js?v=2.780"></script>
   <script src="js/app.js?v=2.783"></script>
   <script src="js/mobile.js?v=2.768"></script>
