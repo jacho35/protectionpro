@@ -920,7 +920,7 @@ const TCC = {
     if (inc.margin && typeof d.gradingMargin === 'number') this.setGradingMargin(d.gradingMargin, false);
     if (inc.faults && d.faults) {
       const { show, ...opts } = d.faults;
-      this.faultOpts = { ...this._faultOptsDefault(), ...opts, extra: [...(opts.extra || [])] };
+      this.faultOpts = this._faultOptsFrom(opts);
       this.showFaultMarkers = show !== false;
       const fb = document.getElementById('btn-tcc-fault-markers');
       if (fb) { fb.classList.toggle('active', this.showFaultMarkers); fb.setAttribute('aria-pressed', this.showFaultMarkers); }
@@ -1451,7 +1451,7 @@ const TCC = {
 
   _syncFaultMenu() {
     const o = this._fo();
-    for (const k of ['ik3', 'ik1', 'ip', 'strip', 'lines', 'range', 'tmax', 'tmin']) {
+    for (const k of ['ik3', 'ik1', 'ip', 'arrows', 'lines', 'range', 'tmax', 'tmin']) {
       const el = document.getElementById('tcc-fo-' + k);
       if (el) el.checked = !!o[k];
     }
@@ -1474,7 +1474,7 @@ const TCC = {
 
   _readFaultMenu() {
     const o = this._fo();
-    for (const k of ['ik3', 'ik1', 'ip', 'strip', 'lines', 'range', 'tmax', 'tmin']) {
+    for (const k of ['ik3', 'ik1', 'ip', 'arrows', 'lines', 'range', 'tmax', 'tmin']) {
       const el = document.getElementById('tcc-fo-' + k);
       if (el) o[k] = el.checked;
     }
@@ -2515,10 +2515,8 @@ const TCC = {
     const m = this._plotMargins(cw, h, titleBlock);
     this._narrowPlot = m.narrow;
     this._faultEntries = this._faultEntriesNow();
-    const stripOn = this._fo().strip && this._faultEntries.length > 0 && this._faultStripKinds().length > 0;
-    this._stripH = stripOn ? 30 : 0;
     this.plotLeft = ox + m.left;
-    this.plotTop = m.top + this._stripH;
+    this.plotTop = m.top;
     this.plotRight = ox + cw - m.right;
     this.plotBottom = h - m.bottom;
     this.plotWidth = this.plotRight - this.plotLeft;
@@ -2583,7 +2581,7 @@ const TCC = {
       this._drawCursor(ctx, tabDevices);
     }
     ctx.restore();
-    if (single) this._drawFaultStrip(ctx); else this._faultTicks = [];
+    if (single) this._drawFaultArrows(ctx); else this._faultTicks = [];
     if (single && this._cursor) this._drawCursorLabel(ctx);
 
     // Draw mho characteristic inset for distance relays
@@ -2702,7 +2700,7 @@ const TCC = {
     // them top and bottom, scaled by the "Amps X 10ⁿ" multiplier in its header.
     const sheet = !this._narrowPlot;
     const n = this._ampsExp();
-    const topY = this.plotTop - (this._stripH || 0) - 4;
+    const topY = this.plotTop - 4;
     ctx.textAlign = 'center';
     const cSpan = Math.log10(this.currentMax / this.currentMin);
     const subs = this._labelSubs(cSpan);
@@ -3709,15 +3707,23 @@ const TCC = {
   ],
 
   _faultOptsDefault() {
-    return { ik3: true, ik1: true, ip: false, scope: 'path', strip: true, lines: true, range: true, tmax: true, tmin: true, extra: [] };
+    return { ik3: true, ik1: true, ip: false, scope: 'path', arrows: true, lines: true, range: true, tmax: true, tmin: true, extra: [] };
+  },
+  // Options saved before the fault arrows replaced the strip carry `strip`: it becomes `arrows`
+  _faultOptsFrom(saved) {
+    saved = saved || {};
+    const o = { ...this._faultOptsDefault(), ...saved, extra: [...(saved.extra || [])] };
+    if (!('arrows' in saved) && 'strip' in saved) o.arrows = !!saved.strip;
+    delete o.strip;
+    return o;
   },
   faultOpts: null,       // set in init / from the project
   _faultEntries: [],     // buses in scope for the current render
-  _faultTicks: [],       // strip hit-rects for the hover / tap readout
+  _faultTicks: [],       // fault-arrow hit-rects for the hover / tap readout
   _faultTip: null,
   _faultPaneAll: false,  // Fault levels tab: list every bus, not just those in scope
 
-  _fo() { return this.faultOpts || (this.faultOpts = { ...this._faultOptsDefault(), ...(AppState.tccFaultOpts || {}) }); },
+  _fo() { return this.faultOpts || (this.faultOpts = this._faultOptsFrom(AppState.tccFaultOpts)); },
   _saveFaultOpts() { AppState.tccFaultOpts = { ...this._fo(), extra: [...this._fo().extra] }; AppState.dirty = true; },
 
   // Every component id on any source → endpoint path (all types, so distribution boards count)
@@ -3995,7 +4001,7 @@ const TCC = {
       ctx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif';
       const w = ctx.measureText(text).width + 10;
       const right = x + 6 + w <= this.plotRight;
-      const bx = right ? x + 4 : x - 4 - w, by = this.plotTop + 4 + yOff;
+      const bx = right ? x + 4 : x - 4 - w, by = this.plotTop + 4 + yOff + (o.arrows ? 44 : 0);
       ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fillRect(bx, by, w, 17);
       ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.strokeRect(bx, by, w, 17);
       ctx.fillStyle = color; ctx.textAlign = 'left'; ctx.fillText(text, bx + 5, by + 12.5);
@@ -4003,11 +4009,11 @@ const TCC = {
     };
     if (o.lines) {
       let xHi = null;
-      if (hi) xHi = drawLine(hi.amps, '#b71c1c', `Ik″ max ${this._fmtKA(hi.amps)} · ${hi.name}`, 0);
+      if (hi) xHi = drawLine(hi.amps, '#b71c1c', `Isc max ${this._fmtKA(hi.amps)} · ${hi.name} ${hi.kind}`, 0);
       if (lo && (!hi || Math.abs(lo.amps - hi.amps) > 1)) {
         const xLo = inX(lo.amps);
         const close = xHi != null && xLo != null && Math.abs(xLo - xHi) < 230;
-        drawLine(lo.amps, '#0d47a1', `Ik min ${this._fmtKA(lo.amps)} · ${lo.name} ${lo.kind}${lo.fromMin ? '' : ' (est.)'}`, close ? 22 : 0);
+        drawLine(lo.amps, '#0d47a1', `If min ${this._fmtKA(lo.amps)} · ${lo.name} ${lo.kind}${lo.fromMin ? '' : ' (est.)'}`, close ? 22 : 0);
       }
     }
     // Buses ticked in the Fault levels tab get their own line
@@ -4021,66 +4027,87 @@ const TCC = {
     ctx.restore();
   },
 
-  // Strip above the plot: one tick per fault level; levels within a few pixels merge into a counted group
-  _drawFaultStrip(ctx) {
+  // ETAP-style fault arrows: each visible curve's lowest fault (the minimum it must still
+  // clear) as an arrow down from the top axis, its highest fault as an arrow up from the
+  // bottom axis, in the curve's colour. Currents are the device's own through-currents
+  // (`_deviceFaultRange`); hover / tap an arrow for the bus, the kind and the trip time.
+  _drawFaultArrows(ctx) {
     this._faultTicks = [];
-    const entries = this._faultEntries;
     const o = this._fo();
-    if (!this.showFaultMarkers || !o.strip || !entries.length) return;
-    const kinds = this._faultStripKinds();
-    if (!kinds.length) return;
-    const laneTop = this.plotTop - 28, laneH = 24;
-    const rowH = laneH / kinds.length;
+    if (!this.showFaultMarkers || !o.arrows) return;
+    const selIdx = this.selectedDeviceIndex;
+    const arrows = { top: [], bottom: [] };
+    for (const dev of this._getVisibleDevicesForTab()) {
+      if (!dev.visible || dev.deviceType === 'motor_start' || dev.deviceType === 'custom_curve') continue;
+      const r = this._deviceFaultRange(dev);
+      if (!r) continue;
+      const idx = this.devices.indexOf(dev);
+      const dim = selIdx >= 0 && idx !== selIdx;
+      const mk = (i, tag) => ({ dev, i, tag, dim, x: this._currentToX(this._scaleCurrent(i, dev)) });
+      arrows.bottom.push({ ...mk(r.iMax, 'max'), bus: r.maxBus, kind: o.ik3 ? '3\u03A6' : 'SLG' });
+      arrows.top.push({ ...mk(r.iMin, 'min'), bus: r.minBus, kind: r.minKind, est: !r.usedMin });
+    }
+    const limitDev = (d) => d.deviceType === 'cable_thermal' || d.deviceType === 'xfmr_thermal';
+    const L = 16, HW = 4.5;
     ctx.save();
-    ctx.fillStyle = 'rgba(120,120,120,0.07)'; ctx.fillRect(this.plotLeft, laneTop, this.plotWidth, laneH);
-    ctx.strokeStyle = 'rgba(0,0,0,0.12)'; ctx.lineWidth = 1; ctx.strokeRect(this.plotLeft + 0.5, laneTop + 0.5, this.plotWidth - 1, laneH - 1);
-    ctx.font = '9px -apple-system, BlinkMacSystemFont, sans-serif';
-    kinds.forEach((k, ki) => {
-      const y0 = laneTop + ki * rowH;
-      ctx.fillStyle = k.color; ctx.textAlign = 'right';
-      ctx.fillText(k.label, this.plotLeft - 6, y0 + rowH / 2 + 3);
-      const pts = [];
-      for (const e of entries) {
-        if (!e[k.key]) continue;
-        const x = this._currentToX(this._faultAmps(e[k.key], e.kv));
-        if (x < this.plotLeft || x > this.plotRight) continue;
-        pts.push({ x, name: e.name, kA: e[k.key] });
+    ctx.font = '600 10px -apple-system, BlinkMacSystemFont, sans-serif';
+    for (const edge of ['top', 'bottom']) {
+      const list = arrows[edge].filter(a => a.x >= this.plotLeft - 0.5 && a.x <= this.plotRight + 0.5).sort((a, b) => a.x - b.x);
+      const rowsEnd = [-Infinity, -Infinity, -Infinity];
+      // Selected curve last, so its arrow and label sit on top
+      for (const a of [...list.filter(a => a.dim), ...list.filter(a => !a.dim)]) {
+        const y0 = edge === 'top' ? this.plotTop : this.plotBottom;
+        const dir = edge === 'top' ? 1 : -1;
+        const tipY = y0 + dir * L;
+        ctx.globalAlpha = a.dim ? 0.3 : 1;
+        ctx.strokeStyle = a.dev.color; ctx.fillStyle = a.dev.color; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(a.x, y0); ctx.lineTo(a.x, tipY - dir * 6); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(a.x, tipY); ctx.lineTo(a.x - HW, tipY - dir * 7); ctx.lineTo(a.x + HW, tipY - dir * 7); ctx.closePath();
+        if (a.tag === 'min') { ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 1.5; ctx.stroke(); } else ctx.fill();
+        this._faultTicks.push({ x: a.x - 6, y: Math.min(y0, tipY) - 2, w: 12, h: L + 4, a });
       }
-      pts.sort((a, b) => a.x - b.x);
-      const groups = [];
-      for (const p of pts) {
-        const g = groups[groups.length - 1];
-        if (g && p.x - g.xMax < 6) { g.items.push(p); g.xMax = p.x; } else groups.push({ xMin: p.x, xMax: p.x, items: [p] });
-      }
-      for (const g of groups) {
-        const cx = (g.xMin + g.xMax) / 2;
-        ctx.globalAlpha = 0.28; ctx.fillStyle = k.color;
-        if (g.xMax - g.xMin > 2) ctx.fillRect(g.xMin, y0 + rowH / 2 - 2.5, g.xMax - g.xMin, 5);
+      // Labels: current beside the arrow, staggered over three rows, dropped when none fits;
+      // arrows on the same spot with the same current share one label
+      let prev = null;
+      for (const a of list) {
+        if (a.dim) continue;
+        const txt = `${this._fmtKA(a.i)}${a.tag === 'min' ? ' min' : ''}`;
+        if (prev && prev.txt === txt && Math.abs(prev.x - a.x) < 2) continue;
+        prev = { txt, x: a.x };
+        const w = ctx.measureText(txt).width + 6;
+        const lx = a.x + 6;
+        if (lx + w > this.plotRight) continue;
+        const row = rowsEnd.findIndex(end => lx > end + 3);
+        if (row < 0) continue;
+        rowsEnd[row] = lx + w;
+        const ly = edge === 'top' ? this.plotTop + 3 + row * 13 : this.plotBottom - 16 - row * 13;
         ctx.globalAlpha = 1;
-        ctx.strokeStyle = k.color; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(g.xMin, y0 + 2); ctx.lineTo(g.xMin, y0 + rowH - 2);
-        if (g.xMax > g.xMin) { ctx.moveTo(g.xMax, y0 + 2); ctx.lineTo(g.xMax, y0 + rowH - 2); }
-        ctx.stroke();
-        if (g.items.length > 1) {
-          ctx.beginPath(); ctx.arc(cx, y0 + rowH / 2, 6.5, 0, Math.PI * 2); ctx.fillStyle = k.color; ctx.fill();
-          ctx.fillStyle = '#fff'; ctx.font = '600 9px -apple-system, BlinkMacSystemFont, sans-serif'; ctx.textAlign = 'center';
-          ctx.fillText(String(g.items.length), cx, y0 + rowH / 2 + 3.2);
-        }
-        this._faultTicks.push({ x: g.xMin - 5, y: y0, w: g.xMax - g.xMin + 10, h: rowH, kind: k, items: g.items });
+        ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fillRect(lx, ly, w, 13);
+        ctx.fillStyle = a.dev.color; ctx.textAlign = 'left'; ctx.fillText(txt, lx + 3, ly + 10);
       }
-    });
+    }
     ctx.restore();
+    // Readout text for each hit-rect
+    for (const t of this._faultTicks) {
+      const a = t.a;
+      const tt = this._deviceTripTime(a.dev, a.i);
+      const timeTxt = limitDev(a.dev)
+        ? `Withstand ${tt == null || !isFinite(tt) ? 'ok' : this._fmtTime(tt)}`
+        : `Trip ${!isFinite(tt) || tt <= 0 ? 'no trip' : this._fmtTime(tt)}`;
+      t.title = `${a.dev.name} \u00B7 ${a.tag === 'max' ? 'highest' : 'lowest'} fault`;
+      t.lines = [`${this._fmtKA(a.i)} ${a.kind} at ${a.bus}`, timeTxt];
+      if (a.est) t.lines.push('Estimate: no minimum-fault study');
+      t.more = 0; t.color = '#ffd54f'; // device colours can be too dark on the black readout
+    }
   },
 
   _faultTipAt(mx, my) {
-    for (const t of this._faultTicks) {
-      if (mx >= t.x && mx <= t.x + t.w && my >= t.y - 2 && my <= t.y + t.h + 2) {
-        const items = [...t.items].sort((a, b) => b.kA - a.kA);
-        return { x: mx, y: my, title: `${t.kind.name} · ${items.length} bus${items.length === 1 ? '' : 'es'}`,
-          lines: items.slice(0, 10).map(i => `${i.name}  ${i.kA.toFixed(2)} kA`), more: Math.max(0, items.length - 10), color: t.kind.color };
-      }
-    }
-    return null;
+    const hits = this._faultTicks.filter(t => mx >= t.x && mx <= t.x + t.w && my >= t.y && my <= t.y + t.h);
+    if (!hits.length) return null;
+    if (hits.length === 1) { const t = hits[0]; return { x: mx, y: my, title: t.title, lines: t.lines, more: t.more, color: t.color }; }
+    // Several arrows on one spot: one line per device
+    const lines = hits.slice(0, 10).map(t => `${t.a.dev.name}: ${t.lines[0]} \u00B7 ${t.lines[1]}`);
+    return { x: mx, y: my, title: `${hits.length} devices \u00B7 ${hits[0].a.tag === 'max' ? 'highest' : 'lowest'} fault`, lines, more: Math.max(0, hits.length - 10), color: hits[hits.length - 1].color };
   },
 
   _drawFaultTip(ctx, tip) {
@@ -4291,10 +4318,11 @@ const TCC = {
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
 
-    if (mx < this.plotLeft || mx > this.plotRight || my < this.plotTop || my > this.plotBottom) {
+    const arrowTip = this._faultTipAt(mx, my);
+    if (arrowTip || mx < this.plotLeft || mx > this.plotRight || my < this.plotTop || my > this.plotBottom) {
       this._tooltip = null;
       this._hoverDevIdx = -1;
-      this._faultTip = this._faultTipAt(mx, my);
+      this._faultTip = arrowTip;
       this.render();
       return;
     }
