@@ -2401,10 +2401,12 @@ const TCC = {
     this.ctx = off.getContext('2d');
     const tip = this._tooltip, ftip = this._faultTip;
     this._tooltip = null; this._faultTip = null;
+    this._sheetExport = true;
     try {
       this.render({ w, h, dpr: 1.5 });
       return off.toDataURL('image/png');
     } finally {
+      this._sheetExport = false;
       this.canvas = real; this.ctx = realCtx;
       this._tooltip = tip; this._faultTip = ftip;
       this.render(); // put the on-screen plot geometry (hit-testing) back
@@ -2534,6 +2536,9 @@ const TCC = {
     const titleBlock = !(this.compareMode && this.compareTabId) && h >= 380;
     const m = this._plotMargins(cw, h, titleBlock);
     this._narrowPlot = m.narrow;
+    // An exported sheet carries the one-line left of the plot, as the screen has it beside the chart
+    const oneLineW = this._sheetExport && !m.narrow && !(this.compareMode && this.compareTabId) ? this.ONE_LINE_W : 0;
+    m.left += oneLineW;
     this._faultEntries = this._faultEntriesNow();
     this.plotLeft = ox + m.left;
     this.plotTop = m.top;
@@ -2632,6 +2637,7 @@ const TCC = {
     if (titleBlock) {
       this._drawTitleBlock(ctx, ox + 8, this.plotBottom + 40, cw - 16, this.TITLE_BLOCK_H, tabId);
     }
+    if (oneLineW) this._drawOneLineCanvas(ctx, ox + 8, this.plotTop, oneLineW - 16, this.plotHeight);
   },
 
   _renderCompareMode(ctx, w, h) {
@@ -4922,12 +4928,7 @@ const TCC = {
     list.querySelectorAll('.tcc-device-toggle').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const idx = parseInt(e.currentTarget.dataset.index);
-        this.devices[idx].visible = !this.devices[idx].visible;
-        this._renderDeviceList();
-        this.render();
-        this._runCoordinationCheck();
-        this._renderMiniSLD();
+        this._toggleDeviceVisible(parseInt(e.currentTarget.dataset.index));
       });
     });
 
@@ -4936,10 +4937,7 @@ const TCC = {
     list.querySelectorAll('.tcc-device-endpoint').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const idx = parseInt(e.currentTarget.dataset.index);
-        this._miniSLDEndpointDeviceIdx = (this._miniSLDEndpointDeviceIdx === idx) ? -1 : idx;
-        this._setPathOnly(this._miniSLDEndpointDeviceIdx >= 0);
-        this._renderMiniSLD();
+        this._toggleEndpoint(parseInt(e.currentTarget.dataset.index));
       });
     });
 
@@ -7597,7 +7595,7 @@ const TCC = {
             tccDevice: tccEntry?.dev || null,
             tccDevIndex: tccEntry?.idx ?? -1,
             voltage_kv: vkv,
-            rating: this._getMiniSLDRating(comp, tccEntry?.dev),
+            rating: this._oneLineRating(comp, tccEntry?.dev),
           });
         }
 
@@ -7621,224 +7619,280 @@ const TCC = {
     return allPaths;
   },
 
-  /** Get a concise rating string for a component */
-  _getMiniSLDRating(comp, tccDev) {
+  /** Ratings for the one-line, as up to two short lines (the TCC device's own values when it has one) */
+  _oneLineRating(comp, dev) {
     const p = comp.props || {};
+    const n = (v, d = 3) => (v == null || v === '' || !isFinite(+v)) ? '' : String(+(+v).toPrecision(d));
+    const kv = (v) => (n(v) ? `${n(v)} kV` : '');
+    const L = [];
+    const add = (...parts) => { const t = parts.filter(Boolean).join(' · '); if (t) L.push(t); };
     switch (comp.type) {
-      case 'utility':
-        return p.fault_mva ? `${p.fault_mva} MVA` : '';
-      case 'generator':
-        return p.rated_mva ? `${p.rated_mva} MVA` : '';
-      case 'bus':
-        return p.voltage_kv ? `${p.voltage_kv} kV` : '';
+      case 'utility': add(p.fault_mva ? `${n(p.fault_mva, 4)} MVAsc` : '', kv(p.voltage_kv)); break;
+      case 'generator': add(p.rated_mva ? `${n(p.rated_mva)} MVA` : '', kv(p.voltage_kv)); break;
+      case 'solar_pv': add(p.rated_kw ? `${n(p.rated_kw, 4)} kWp` : ''); break;
+      case 'wind_turbine': add(p.rated_mva ? `${n(p.rated_mva)} MVA` : ''); break;
+      case 'bus': add(kv(p.voltage_kv)); break;
       case 'transformer':
-        return p.rated_mva ? `${p.rated_mva} MVA` : '';
-      case 'cb':
-        return p.rated_current_a ? `${p.rated_current_a} A` : '';
-      case 'fuse':
-        return p.rated_current_a ? `${p.rated_current_a} A` : '';
-      case 'relay': {
-        if (tccDev) return `${tccDev.pickup || ''}A, TDS ${tccDev.tds || ''}`;
-        return p.pickup_a ? `${p.pickup_a} A` : '';
+        add(p.rated_mva ? `${n(p.rated_mva)} MVA` : '', p.z_percent ? `Z ${n(p.z_percent)} %` : '');
+        if (p.voltage_hv_kv && p.voltage_lv_kv) add(`${n(p.voltage_hv_kv)}/${n(p.voltage_lv_kv)} kV`, p.vector_group || '');
+        break;
+      case 'cb': {
+        const cp = dev && dev.cbParams;
+        const type = cp ? (cp.cb_type === 'mcb' ? `MCB ${cp.mcb_curve || 'C'}` : (cp.cb_type || 'mccb').toUpperCase()) : (p.cb_type ? String(p.cb_type).toUpperCase() : '');
+        const amps = cp ? cp.trip_rating_a : (p.trip_rating_a || p.rated_current_a);
+        add(type, amps ? `${n(amps, 4)} A` : '');
+        add(p.breaking_capacity_ka ? `${n(p.breaking_capacity_ka)} kA` : '');
+        break;
       }
-      case 'cable':
-        return p.size_mm2 ? `${p.size_mm2} mm\u00B2` : '';
-      case 'static_load':
-        return p.rated_kva ? `${p.rated_kva} kVA` : '';
-      case 'motor_induction':
-      case 'motor_synchronous':
-        return p.rated_kw ? `${p.rated_kw} kW` : '';
-      case 'ct':
-        return p.ratio ? `${p.ratio}` : '';
-      case 'solar_pv':
-        return p.rated_kw ? `${p.rated_kw} kWp` : '';
-      case 'wind_turbine':
-        return p.rated_mva ? `${p.rated_mva} MVA` : '';
-      default:
-        return '';
+      case 'fuse':
+        add(p.rated_current_a ? `${n(p.rated_current_a, 4)} A` : '', p.fuse_type || '');
+        add(p.breaking_capacity_ka ? `${n(p.breaking_capacity_ka)} kA` : '');
+        break;
+      case 'relay':
+        if (dev && dev.deviceType === 'relay') { add(dev.relayType || '', `${n(dev.pickup, 4)} A`); add(dev.curveName === 'Definite Time' ? `${n(dev.tds)} s` : `TD ${n(dev.tds)}`); }
+        else add(p.relay_type || '', p.pickup_a ? `${n(p.pickup_a, 4)} A` : '');
+        break;
+      case 'cable': {
+        const std = p.standard_type && typeof STANDARD_CABLES !== 'undefined' ? STANDARD_CABLES.find(c => c.id === p.standard_type) : null;
+        const size = std ? std.size_mm2 : p.size_mm2;
+        const par = +p.num_parallel > 1 ? `${p.num_parallel}×` : '';
+        add(size ? `${par}${n(size)} mm²${std && std.conductor ? ' ' + std.conductor : ''}` : '', p.length_km ? `${n(p.length_km * 1000, 4)} m` : '');
+        const amp = (dev && dev.ratedAmps) || p.rated_amps || (std && std.rated_amps);
+        add(amp ? `${n(amp, 4)} A` : '');
+        break;
+      }
+      case 'ct': add(p.ratio ? `CT ${p.ratio}` : ''); break;
+      case 'static_load': add(p.rated_kva ? `${n(p.rated_kva, 4)} kVA` : '', kv(p.voltage_kv)); break;
+      case 'motor_induction': add(p.rated_kw ? `${n(p.rated_kw, 4)} kW` : '', kv(p.voltage_kv)); break;
+      case 'motor_synchronous': add(p.rated_kva ? `${n(p.rated_kva, 4)} kVA` : '', kv(p.voltage_kv)); break;
+      case 'capacitor_bank': add(p.rated_kvar ? `${n(p.rated_kvar, 4)} kvar` : ''); break;
     }
+    return L.slice(0, 2);
   },
 
-  /** Render the mini-SLD panel with vertical component strip */
+  // The path the one-line shows: the one through the grading endpoint (cut there), else the
+  // longest on the active tab's voltage; plus where other paths branch off it
+  _oneLinePath() {
+    const allPaths = this._buildMiniSLDPaths();
+    if (allPaths.length === 0) return null;
+    let paths = allPaths;
+    const activeTab = this.tabs.find(t => t.id === this.activeTabId);
+    if (activeTab && activeTab.isVoltageTab && activeTab.voltage_kv) {
+      paths = allPaths.filter(path => path.some(n => n.tccDevice && Math.abs((n.voltage_kv || 0) - activeTab.voltage_kv) < 0.01));
+      if (paths.length === 0) paths = allPaths;
+    }
+    let displayPath = null;
+    if (this._miniSLDEndpointDeviceIdx >= 0 && this._miniSLDEndpointDeviceIdx < this.devices.length) {
+      const endpointId = this._endpointCompId(this.devices[this._miniSLDEndpointDeviceIdx]);
+      for (const p of paths) {
+        const endIdx = p.findIndex(n => n.compId === endpointId);
+        if (endIdx >= 0) { displayPath = p.slice(0, endIdx + 1); break; }
+      }
+    }
+    if (!displayPath) {
+      displayPath = paths[0];
+      for (const p of paths) if (p.length > displayPath.length) displayPath = p;
+    }
+    const branches = [];
+    for (const p of paths) {
+      if (p === displayPath) continue;
+      let d = 0;
+      while (d < Math.min(p.length, displayPath.length) && p[d].compId === displayPath[d].compId) d++;
+      if (d > 0 && d < p.length) branches.push({ fromIdx: d - 1, branchNodes: p.slice(d) });
+    }
+    return { displayPath, branches };
+  },
+
+  _toggleDeviceVisible(idx) {
+    const dev = this.devices[idx];
+    if (!dev) return;
+    dev.visible = !dev.visible;
+    this._renderDeviceList();
+    this.render();
+    this._runCoordinationCheck();
+    this._renderMiniSLD();
+  },
+
+  _toggleEndpoint(idx) {
+    this._miniSLDEndpointDeviceIdx = (this._miniSLDEndpointDeviceIdx === idx) ? -1 : idx;
+    this._setPathOnly(this._miniSLDEndpointDeviceIdx >= 0);
+    this._renderMiniSLD();
+  },
+
+  /** Render the one-line beside the chart: names in curve colours, ratings, and per device an eye and a ⇥ grading point */
   _renderMiniSLD() {
     const svg = document.getElementById('tcc-mini-sld-svg');
     const content = document.getElementById('tcc-mini-sld-content');
     if (!svg || !content) return;
-
-    const allPaths = this._buildMiniSLDPaths();
-    if (allPaths.length === 0) {
+    const ol = this._oneLinePath();
+    if (!ol) {
       content.innerHTML = '<div class="tcc-mini-sld-empty">No protection path found.<br>Connect sources to protection devices and loads.</div>';
       return;
     }
-
-    // Filter paths by active tab
-    let paths = allPaths;
-    const activeTab = this.tabs.find(t => t.id === this.activeTabId);
-    if (activeTab && activeTab.isVoltageTab && activeTab.voltage_kv) {
-      // Filter to paths that contain at least one device at this voltage
-      paths = allPaths.filter(path =>
-        path.some(n => n.tccDevice && Math.abs((n.voltage_kv || 0) - activeTab.voltage_kv) < 0.01)
-      );
-      if (paths.length === 0) paths = allPaths;
-    }
-
-    // Pick the best path for display
-    let displayPath = paths[0];
-
-    if (this._miniSLDEndpointDeviceIdx >= 0 && this._miniSLDEndpointDeviceIdx < this.devices.length) {
-      // Grading endpoint set — find path containing that device and truncate to it
-      const endpointId = this._endpointCompId(this.devices[this._miniSLDEndpointDeviceIdx]);
-      for (const p of paths) {
-        const endIdx = p.findIndex(n => n.compId === endpointId);
-        if (endIdx >= 0) {
-          displayPath = p.slice(0, endIdx + 1);
-          break;
-        }
-      }
-      // If no path contains it, fall through to longest
-      if (displayPath === paths[0] && !paths[0].some(n => n.compId === endpointId)) {
-        for (const p of paths) {
-          if (p.length > displayPath.length) displayPath = p;
-        }
-      }
-    } else {
-      // No endpoint — pick longest path
-      for (const p of paths) {
-        if (p.length > displayPath.length) displayPath = p;
-      }
-    }
-
-    // Merge branch points: if other paths share a prefix, note branch-off points
-    const branches = [];
-    for (const p of paths) {
-      if (p === displayPath) continue;
-      // Find where this path diverges from the display path
-      let divergeIdx = 0;
-      while (divergeIdx < Math.min(p.length, displayPath.length) &&
-             p[divergeIdx].compId === displayPath[divergeIdx].compId) {
-        divergeIdx++;
-      }
-      if (divergeIdx > 0 && divergeIdx < p.length) {
-        branches.push({ fromIdx: divergeIdx - 1, branchNodes: p.slice(divergeIdx) });
-      }
-    }
-
-    // Layout constants
-    const nodeSpacing = 65;
-    const nodeSize = 28;
-    const centerX = 90;
-    const startY = 25;
-    const svgWidth = 180;
-    const mainHeight = startY + displayPath.length * nodeSpacing + 10;
-
-    // Also render up to 2 branch arms
-    let branchSvg = '';
-    const maxBranches = Math.min(branches.length, 2);
-
-    const totalHeight = mainHeight;
-
+    const { displayPath, branches } = ol;
+    const nodeSpacing = 62, nodeSize = 26, cx = 32, startY = 26, svgWidth = 230;
+    const textX = cx + nodeSize / 2 + 12;
+    const totalHeight = startY + displayPath.length * nodeSpacing;
     svg.setAttribute('viewBox', `0 0 ${svgWidth} ${totalHeight}`);
     svg.setAttribute('width', svgWidth);
     svg.setAttribute('height', totalHeight);
     content.innerHTML = '';
     content.appendChild(svg);
-
-    let svgContent = '';
-
-    // Draw main path
-    for (let i = 0; i < displayPath.length; i++) {
-      const node = displayPath[i];
+    const trunc = (t, k) => (t.length > k ? t.substring(0, k - 1) + '…' : t);
+    let out = '';
+    displayPath.forEach((node, i) => {
       const y = startY + i * nodeSpacing;
-
-      // Connecting wire to next node
       if (i < displayPath.length - 1) {
-        const ny = startY + (i + 1) * nodeSpacing;
-        svgContent += `<line x1="${centerX}" y1="${y + nodeSize / 2 + 2}" x2="${centerX}" y2="${ny - nodeSize / 2 - 2}" stroke="var(--text-muted)" stroke-width="1.5"/>`;
+        out += `<line x1="${cx}" y1="${y + nodeSize / 2 + 2}" x2="${cx}" y2="${y + nodeSpacing - nodeSize / 2 - 2}" stroke="var(--text-muted)" stroke-width="1.5"/>`;
       }
-
-      // Branch indicators
-      for (let bi = 0; bi < maxBranches; bi++) {
-        const b = branches[bi];
-        if (b.fromIdx === i) {
-          const bx = centerX + 40;
-          svgContent += `<line x1="${centerX + nodeSize / 2}" y1="${y}" x2="${bx}" y2="${y}" stroke="var(--text-muted)" stroke-width="1" stroke-dasharray="3,2"/>`;
-          svgContent += `<text x="${bx + 3}" y="${y + 3}" font-size="8" fill="var(--text-muted)">+${b.branchNodes.length}</text>`;
-        }
+      const br = branches.filter(b => b.fromIdx === i).length;
+      if (br) {
+        out += `<line x1="${cx + nodeSize / 2}" y1="${y}" x2="${cx + nodeSize / 2 + 8}" y2="${y + 10}" stroke="var(--text-muted)" stroke-width="1" stroke-dasharray="3,2"/>` +
+          `<text x="${cx + nodeSize / 2 - 2}" y="${y + 22}" font-size="8" fill="var(--text-muted)">+${br}</text>`;
       }
-
-      // Node group
-      const isSelected = node.tccDevIndex >= 0 && node.tccDevIndex === this.selectedDeviceIndex;
-      const isHidden = node.tccDevice && !node.tccDevice.visible;
-      const curveColor = node.tccDevice ? node.tccDevice.color : null;
+      const dev = node.tccDevice;
+      const idx = node.tccDevIndex;
       const classes = ['tcc-mini-sld-node'];
-      if (isSelected) classes.push('mini-sld-selected');
-      if (isHidden) classes.push('mini-sld-hidden');
-
-      svgContent += `<g class="${classes.join(' ')}" data-comp-id="${escHtml(node.compId)}" data-tcc-idx="${escHtml(node.tccDevIndex)}">`;
-
-      // Highlight rect for selected state
-      if (isSelected) {
-        svgContent += `<rect class="mini-sld-highlight" x="${centerX - nodeSize / 2 - 4}" y="${y - nodeSize / 2 - 4}" width="${nodeSize + 8}" height="${nodeSize + 8}" rx="4"/>`;
-      }
-
-      // Color accent bar for TCC devices
-      if (curveColor) {
-        svgContent += `<rect x="${centerX - nodeSize / 2 - 6}" y="${y - nodeSize / 2 + 2}" width="3" height="${nodeSize - 4}" rx="1" fill="${curveColor}"/>`;
-      }
-
-      // Symbol
-      svgContent += this._miniSLDSymbol(node.comp.type, centerX, y, nodeSize, node.comp);
-
-      // Name label (left)
+      if (idx >= 0 && idx === this.selectedDeviceIndex) classes.push('mini-sld-selected');
+      if (dev && !dev.visible) classes.push('mini-sld-hidden');
       const name = node.comp.props?.name || node.compId;
-      const truncName = name.length > 12 ? name.substring(0, 11) + '\u2026' : name;
-      svgContent += `<text x="${centerX - nodeSize / 2 - 10}" y="${y + 1}" font-size="9" fill="var(--text-primary)" text-anchor="end" font-weight="500">${this._escSvg(truncName)}</text>`;
-
-      // Rating label (right)
-      if (node.rating) {
-        const truncRating = node.rating.length > 14 ? node.rating.substring(0, 13) + '\u2026' : node.rating;
-        svgContent += `<text x="${centerX + nodeSize / 2 + 10}" y="${y + 1}" font-size="8" fill="var(--text-muted)" font-weight="400">${this._escSvg(truncRating)}</text>`;
+      const tip = `${name}${node.rating.length ? ' — ' + node.rating.join(', ') : ''}${dev ? '. Click to select its curve.' : ''}`;
+      out += `<g class="${classes.join(' ')}" data-comp-id="${escHtml(node.compId)}" data-tcc-idx="${escHtml(idx)}"><title>${this._escSvg(tip)}</title>`;
+      out += `<rect class="mini-sld-highlight" x="4" y="${y - nodeSpacing / 2 + 3}" width="${svgWidth - 8}" height="${nodeSpacing - 6}" rx="4" fill="transparent"/>`;
+      if (dev) out += `<rect x="${cx - nodeSize / 2 - 8}" y="${y - nodeSize / 2 + 2}" width="3" height="${nodeSize - 4}" rx="1" fill="${escHtml(dev.color)}"/>`;
+      out += this._miniSLDSymbol(node.comp.type, cx, y, nodeSize, node.comp);
+      const nameY = node.rating.length ? y - 6 : y + 3;
+      out += `<text x="${textX}" y="${nameY}" font-size="10" font-weight="600" fill="${dev ? escHtml(dev.color) : 'var(--text-primary)'}">${this._escSvg(trunc(name, dev ? 16 : 22))}</text>`;
+      node.rating.forEach((r, k) => {
+        out += `<text x="${textX}" y="${nameY + 11 + k * 10}" font-size="8.5" fill="var(--text-muted)">${this._escSvg(trunc(r, 26))}</text>`;
+      });
+      if (dev) {
+        const ep = idx === this._miniSLDEndpointDeviceIdx;
+        out += `<g class="mini-sld-btn mini-sld-eye" data-idx="${idx}" role="button" aria-label="${dev.visible ? 'Hide' : 'Show'} ${escHtml(dev.name)}"><title>${dev.visible ? 'Hide' : 'Show'} this curve</title>` +
+          `<rect x="${svgWidth - 46}" y="${y - 19}" width="18" height="16" rx="3"/>` +
+          `<path d="M${svgWidth - 43} ${y - 11} q6 -6 12 0 q-6 6 -12 0 z" fill="none" stroke-width="1.2"/>` +
+          (dev.visible ? `<circle cx="${svgWidth - 37}" cy="${y - 11}" r="1.8"/>` : `<line x1="${svgWidth - 43}" y1="${y - 6}" x2="${svgWidth - 31}" y2="${y - 16}" stroke-width="1.2"/>`) + `</g>`;
+        out += `<g class="mini-sld-btn mini-sld-ep${ep ? ' on' : ''}" data-idx="${idx}" role="button" aria-label="${ep ? 'Clear' : 'Set'} the grading point at ${escHtml(dev.name)}"><title>${ep ? 'Clear the grading point' : 'Grade from the source to here'}</title>` +
+          `<rect x="${svgWidth - 24}" y="${y - 19}" width="18" height="16" rx="3"/>` +
+          `<text x="${svgWidth - 15}" y="${y - 7}" font-size="11" text-anchor="middle">⇥</text></g>`;
       }
+      out += '</g>';
+    });
+    svg.innerHTML = out;
 
-      // Invisible hit area for click
-      svgContent += `<rect x="0" y="${y - nodeSpacing / 2}" width="${svgWidth}" height="${nodeSpacing}" fill="transparent" style="cursor:pointer"/>`;
-
-      svgContent += '</g>';
-    }
-
-    svg.innerHTML = svgContent;
-
-    // Bind click events
     svg.querySelectorAll('.tcc-mini-sld-node').forEach(g => {
-      g.addEventListener('click', (e) => {
+      g.addEventListener('click', () => {
         const tccIdx = parseInt(g.dataset.tccIdx);
-        if (tccIdx >= 0) {
-          this.selectDevice(tccIdx);
-          this._renderMiniSLD();
-        }
+        if (tccIdx >= 0) this.selectDevice(tccIdx);
       });
     });
+    svg.querySelectorAll('.mini-sld-eye').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); this._toggleDeviceVisible(+b.dataset.idx); }));
+    svg.querySelectorAll('.mini-sld-ep').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); this._toggleEndpoint(+b.dataset.idx); }));
+    // Selected on the chart or in the list: bring it into view here
+    const selNode = svg.querySelector('.mini-sld-selected');
+    if (selNode && content.scrollHeight > content.clientHeight) {
+      const box = selNode.getBBox();
+      const top = box.y, bottom = box.y + box.height;
+      if (top < content.scrollTop || bottom > content.scrollTop + content.clientHeight) content.scrollTop = Math.max(0, top - content.clientHeight / 2);
+    }
 
-    // Update footer with endpoint info
     const footer = document.getElementById('tcc-mini-sld-footer');
     if (footer) {
       if (this._miniSLDEndpointDeviceIdx >= 0 && this._miniSLDEndpointDeviceIdx < this.devices.length) {
         const epDev = this.devices[this._miniSLDEndpointDeviceIdx];
         footer.innerHTML = `<div class="mini-sld-endpoint-label">
-          <span>\u21E5 ${this._escSvg(epDev.name)}</span>
-          <button class="mini-sld-endpoint-clear" title="Clear endpoint">\u2715</button>
+          <span>⇥ ${this._escSvg(epDev.name)}</span>
+          <button class="mini-sld-endpoint-clear" title="Clear endpoint">✕</button>
         </div>`;
-        footer.querySelector('.mini-sld-endpoint-clear').addEventListener('click', () => {
-          this._miniSLDEndpointDeviceIdx = -1;
-          this._renderDeviceList();
-          this._renderMiniSLD();
-        });
+        footer.querySelector('.mini-sld-endpoint-clear').addEventListener('click', () => this._toggleEndpoint(this._miniSLDEndpointDeviceIdx));
         footer.style.display = '';
       } else {
         footer.innerHTML = '';
         footer.style.display = 'none';
       }
     }
+  },
+
+  // The one-line on an exported sheet, left of the plot (same path, names in curve colours)
+  ONE_LINE_W: 230,
+  _drawOneLineCanvas(ctx, x0, y0, w, h) {
+    const ol = this._oneLinePath();
+    ctx.save();
+    ctx.strokeStyle = '#999'; ctx.lineWidth = 1;
+    ctx.strokeRect(x0 + 0.5, y0 + 0.5, w - 1, h - 1);
+    ctx.fillStyle = '#555'; ctx.font = '600 10px -apple-system, BlinkMacSystemFont, sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText('ONE-LINE', x0 + 8, y0 + 14);
+    if (!ol) { ctx.restore(); return; }
+    const path = ol.displayPath;
+    const top = y0 + 34, avail = h - 48;
+    const sp = Math.min(72, avail / Math.max(1, path.length - 1 || 1));
+    const size = Math.max(14, Math.min(26, sp * 0.45));
+    const cx = x0 + 28, textX = cx + size / 2 + 10;
+    const fit = (t, maxW) => { if (ctx.measureText(t).width <= maxW) return t; while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1); return t + '…'; };
+    path.forEach((node, i) => {
+      const y = top + i * sp;
+      if (i < path.length - 1) {
+        ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(cx, y + size / 2 + 2); ctx.lineTo(cx, y + sp - size / 2 - 2); ctx.stroke();
+      }
+      this._oneLineSymbolCanvas(ctx, node.comp.type, cx, y, size);
+      const dev = node.tccDevice;
+      const lines = sp >= 30 ? node.rating : node.rating.slice(0, sp >= 20 ? 1 : 0);
+      const nameY = lines.length ? y - 4 : y + 4;
+      ctx.globalAlpha = dev && !dev.visible ? 0.45 : 1;
+      ctx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.fillStyle = dev ? dev.color : '#222';
+      ctx.fillText(fit(node.comp.props?.name || node.compId, w - (textX - x0) - 6), textX, nameY);
+      ctx.font = '9.5px -apple-system, BlinkMacSystemFont, sans-serif'; ctx.fillStyle = '#555';
+      lines.forEach((r, k) => ctx.fillText(fit(r, w - (textX - x0) - 6), textX, nameY + 12 + k * 11));
+      ctx.globalAlpha = 1;
+      if (dev) { ctx.fillStyle = dev.color; ctx.fillRect(cx - size / 2 - 8, y - size / 2 + 2, 3, size - 4); }
+    });
+    ctx.restore();
+  },
+
+  _oneLineSymbolCanvas(ctx, type, cx, cy, size) {
+    const s = size / 2, r = s * 0.8;
+    ctx.save();
+    ctx.strokeStyle = '#222'; ctx.fillStyle = '#222'; ctx.lineWidth = 1.4;
+    ctx.font = `600 ${Math.round(size * 0.36)}px -apple-system, BlinkMacSystemFont, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const circle = (rad, txt) => { ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke(); if (txt) ctx.fillText(txt, cx, cy + 0.5); };
+    switch (type) {
+      case 'utility': circle(r, '~'); break;
+      case 'generator': circle(r, 'G'); break;
+      case 'solar_pv': circle(r, 'PV'); break;
+      case 'wind_turbine': circle(r, 'WT'); break;
+      case 'motor_induction': case 'motor_synchronous': circle(r, 'M'); break;
+      case 'bus': ctx.fillRect(cx - s * 1.2, cy - 2, s * 2.4, 4); break;
+      case 'transformer': {
+        const ro = r * 0.7;
+        ctx.beginPath(); ctx.arc(cx, cy - ro * 0.45, ro, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy + ro * 0.45, ro, 0, Math.PI * 2); ctx.stroke();
+        break;
+      }
+      case 'cb':
+        ctx.strokeRect(cx - s * 0.6, cy - s * 0.6, s * 1.2, s * 1.2);
+        ctx.beginPath(); ctx.moveTo(cx - s * 0.35, cy - s * 0.35); ctx.lineTo(cx + s * 0.35, cy + s * 0.35);
+        ctx.moveTo(cx + s * 0.35, cy - s * 0.35); ctx.lineTo(cx - s * 0.35, cy + s * 0.35); ctx.stroke();
+        break;
+      case 'fuse':
+        ctx.strokeRect(cx - s * 0.35, cy - s * 0.7, s * 0.7, s * 1.4);
+        ctx.beginPath(); ctx.moveTo(cx, cy - s * 0.4); ctx.lineTo(cx, cy + s * 0.4); ctx.stroke();
+        break;
+      case 'relay': ctx.strokeRect(cx - s * 0.6, cy - s * 0.6, s * 1.2, s * 1.2); ctx.fillText('R', cx, cy + 0.5); break;
+      case 'cable':
+        ctx.setLineDash([4, 2]); ctx.beginPath(); ctx.moveTo(cx, cy - s * 0.8); ctx.lineTo(cx, cy + s * 0.8); ctx.stroke(); ctx.setLineDash([]);
+        break;
+      case 'ct': circle(r * 0.5); ctx.beginPath(); ctx.arc(cx, cy, r * 0.3, 0, Math.PI * 2); ctx.fill(); break;
+      case 'static_load':
+        ctx.beginPath(); ctx.moveTo(cx, cy - r * 0.8); ctx.lineTo(cx + r * 0.7, cy + r * 0.5); ctx.lineTo(cx - r * 0.7, cy + r * 0.5); ctx.closePath(); ctx.stroke();
+        break;
+      case 'capacitor_bank':
+        ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx - s * 0.5, cy - 3); ctx.lineTo(cx + s * 0.5, cy - 3); ctx.moveTo(cx - s * 0.5, cy + 3); ctx.lineTo(cx + s * 0.5, cy + 3); ctx.stroke();
+        break;
+      default: ctx.beginPath(); ctx.arc(cx, cy, r * 0.5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
   },
 
   /** Generate a simplified IEC symbol SVG for the mini-SLD */
