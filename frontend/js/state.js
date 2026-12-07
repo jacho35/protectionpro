@@ -1975,6 +1975,7 @@ const AppState = {
       // Mirror the active floor's collections onto the live working set.
       const active = pm.floors.find(f => f.id === pm.activeFloorId) || pm.floors[0];
       for (const k of this._PLAN_FLOOR_KEYS) pm[k] = active.data[k];
+      if (typeof RoomUses !== 'undefined') RoomUses.migrate(pm);   // the shared room use / ceiling height from the old per-tool fields
     }
     this._repairWayIds();
     // Restore annotation badge positions

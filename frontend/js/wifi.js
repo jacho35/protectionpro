@@ -11,6 +11,8 @@
 const WifiWS = {
   _active: false, _built: false, view: 'plan', _sig: '', _calc: null, _img: null, _imgSig: '', _timer: null,
   USES: ['general', 'video', 'low', 'none'],
+  // The target when none is set here: from the room's shared use (RoomUses), else General.
+  defaultUse(r) { return typeof RoomUses !== 'undefined' && r ? RoomUses.wifiUse(r) : 'general'; },
 
   S() {
     const st = AppState.planMarkup.settings;
@@ -152,7 +154,7 @@ const WifiWS = {
     }
     if (t.dataset.wfRoom) {                                    // a room's use / persons
       const id = t.dataset.wfRoom, f = t.dataset.f;
-      if (f === 'use') S.uses[id] = t.value;
+      if (f === 'use') { if (t.value) S.uses[id] = t.value; else delete S.uses[id]; }
       else if (f === 'persons') { if (t.value === '') delete S.persons[id]; else S.persons[id] = Math.max(0, parseFloat(t.value) || 0); }
       this._changed(); this.refresh(); return;
     }
@@ -177,7 +179,7 @@ const WifiWS = {
     const f = this.scale(), pm = AppState.planMarkup, S = this.S();
     if (!f) return { error: 'Set the plan scale first (Underlays › calibrate from two points, or import a DXF with units): lengths and signal need metres.' };
     const rooms = (pm.rooms || []).filter(r => (!r.kind || r.kind === 'room') && (r.points || []).length >= 3)
-      .map(r => ({ id: r.id, name: r.name || r.id, points: r.points.map(p => [p.x * f, p.y * f]), use: S.uses[r.id] || 'general', wall: !!r.wall }));
+      .map(r => ({ id: r.id, name: r.name || r.id, points: r.points.map(p => [p.x * f, p.y * f]), use: S.uses[r.id] || this.defaultUse(r), wall: !!r.wall }));
     const aps = (pm.elements || []).filter(e => e.type === 'bd_wap').map(e => {
       const p = e.props || {}, ch = parseInt(p.channel, 10), sp = this.apSpec(p, S.band);
       return { id: e.id, name: e.name || (e.props && e.props.name) || e.id, x: e.x * f, y: e.y * f, tx: sp.tx, gain: sp.gain, streams: sp.streams, off: sp.off,
@@ -399,11 +401,11 @@ const WifiWS = {
     body += `<div class="wf-h">Rooms</div>`;
     const rooms = (pm.rooms || []).filter(r => (!r.kind || r.kind === 'room') && (r.points || []).length >= 3);
     body += rooms.length ? rooms.map(r => {
-      const use = S.uses[r.id] || 'general', rs = c.error ? null : c.rooms.find(x => x.id === r.id);
+      const rs = c.error ? null : c.rooms.find(x => x.id === r.id);
       const walls = (r.points || []).map((p, i) => { const q = r.points[(i + 1) % r.points.length], f = this.scale(), len = f ? Math.hypot(q.x - p.x, q.y - p.y) * f : 0, key = r.id + ':' + i, cur = S.wallMats[key] || '';
         return `<label class="wf-wall">Wall ${i + 1}${f ? ` · ${len.toFixed(1)} m` : ''}<select data-wf-wall="${esc(key)}">${opt('', 'Default (' + E.MATERIALS[S.defaultWall].name + ')', cur)}${Object.keys(E.MATERIALS).map(k => opt(k, E.MATERIALS[k].name, cur)).join('')}</select></label>`; }).join('');
       return `<details class="wf-room"><summary><span class="wf-rn">${esc(r.name || r.id)}</span>${rs && rs.pass != null ? `<span class="${rs.pass ? 'wf-ok' : 'wf-bad'}">${rs.pass ? 'Pass' : 'Fail'}</span>` : ''}</summary>
-        <label class="wf-wall">Use <select data-wf-room="${esc(r.id)}" data-f="use">${this.USES.map(u => opt(u, (E.DEFAULTS.uses[u] || {}).name + ((E.DEFAULTS.uses[u] || {}).rssi != null ? ` (≥ ${E.DEFAULTS.uses[u].rssi} dBm)` : ''), use)).join('')}</select></label>
+        <label class="wf-wall">Use <select data-wf-room="${esc(r.id)}" data-f="use">${opt('', `From the room\u2019s use (${(E.DEFAULTS.uses[this.defaultUse(r)] || {}).name || this.defaultUse(r)})`, S.uses[r.id] || '')}${this.USES.map(u => opt(u, (E.DEFAULTS.uses[u] || {}).name + ((E.DEFAULTS.uses[u] || {}).rssi != null ? ` (≥ ${E.DEFAULTS.uses[u].rssi} dBm)` : ''), S.uses[r.id] || '')).join('')}</select></label>
         <label class="wf-wall">People (blank = from area) <input type="number" min="0" step="1" data-wf-room="${esc(r.id)}" data-f="persons" value="${esc(S.persons[r.id] != null ? S.persons[r.id] : '')}"></label>
         <label class="wf-wall">All walls <select data-wf-room-walls="${esc(r.id)}"><option value="">Set every wall…</option>${Object.keys(E.MATERIALS).map(k => opt(k, E.MATERIALS[k].name, '')).join('')}</select></label>${r.wall ? `<button type="button" class="wf-btn" data-wf="roomwalls" data-id="${esc(r.id)}" title="Each wall's material is set on the wall itself (its Properties)">Select its walls</button>` : walls}</details>`;
     }).join('') : `<div class="wf-note">No rooms on this floor. Draw them with the Room tool: they hold the walls the signal passes through.</div>`;

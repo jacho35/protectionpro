@@ -465,8 +465,8 @@ const PLAN_DEFS = {
       }
       push('Other', { type: 'crossing', kind: 'crossing', name: 'Road Crossing', color: this.crossings.color });
     }
-    // Rooms, areas, fences and escape routes are drawn on the Lighting tab
-    // (lightingTools below); the Plan shows them but does not offer them.
+    // Rooms and walls: the Space group of a Building plan (PlanSpace.paletteHtml, in plan-ui.js); areas, fences and
+    // escape routes are drawn on the Lighting tab (lightingTools below).
     push('Annotate', { type: 'text', kind: 'text', name: 'Text', color: '#111827' });
     push('Annotate', { type: 'measurement', kind: 'measurement', name: 'Measure', color: this.annotations.measurement.color });
     return [...groups.entries()].map(([label, items]) => ({ label, items }));
@@ -483,6 +483,7 @@ const PLAN_DEFS = {
       { type: 'sportsfield', kind: 'sportsfield', name: 'Sports field', color: '#15803d', desc: 'Click the centre spot' },
       { type: 'obtrusive', kind: 'perimeter', name: 'Obtrusive light check', color: '#b45309', desc: 'Property line, windows or a road' },
       { type: 'escape', kind: 'perimeter', name: 'Escape route', color: '#dc2626', desc: 'Emergency lux along the route' },
+      { kind: 'roomschedule', type: 'roomschedule', name: 'Room schedule', color: '#0f766e', desc: 'Every room in one table: use, ceiling and escape route, one room or many at once; CSV' },
     ];
   },
 

@@ -94,7 +94,9 @@ const RoomLighting = {
   read(room) {
     const L = (room && room.lighting && typeof room.lighting === 'object') ? room.lighting : {};
     const D = this.DEFAULTS;
-    const task = (L.task === 'custom' || ROOM_TASKS[L.task]) ? L.task : D.task;
+    // No task of its own: the room's use gives it (RoomUses), else the old default.
+    const fromUse = typeof RoomUses !== 'undefined' && room && room.use ? RoomUses.lightTask(room) : null;
+    const task = (L.task === 'custom' || ROOM_TASKS[L.task]) ? L.task : (ROOM_TASKS[fromUse] ? fromUse : D.task);
     const T = this.task(task) || this.task(D.task);
     // A table task that has not been edited follows the table (so a change of standard moves it);
     // an edited or custom room keeps what was entered.
@@ -105,7 +107,7 @@ const RoomLighting = {
       ugr: this._num(S.ugr, T.ugr, 10, 40), ra: this._num(S.ra, T.ra, 0, 100),
       ez: this._num(S.ez, T.ez, 0, 5000),
       wallE: this._num(S.wallE, task === 'custom' ? D.wallE : T.wall, 0, 5000), ceilE: this._num(S.ceilE, task === 'custom' ? D.ceilE : T.ceil, 0, 5000),
-      ceilH: this._num(L.ceilH, D.ceilH, 1.5, 30), workH: this._num(L.workH, D.workH, 0, 5),
+      ceilH: this._num(room && Number(room.ceilH) > 0 ? room.ceilH : L.ceilH, D.ceilH, 1.5, 30), workH: this._num(L.workH, D.workH, 0, 5),
       wallZone: this._num(L.wallZone, D.wallZone, 0, 2),
       rhoC: this._num(L.rhoC, D.rhoC, 0, 1), rhoW: this._num(L.rhoW, D.rhoW, 0, 1), rhoF: this._num(L.rhoF, D.rhoF, 0, 1),
       mf: this._num(L.mf, D.mf, 0.3, 1),
@@ -133,6 +135,7 @@ const RoomLighting = {
     const L = Object.assign({}, cur, { [field]: value });
     L.edited = ['em', 'uo', 'ugr', 'ra', 'ez', 'wallE', 'ceilE'].includes(field) ? true : cur.edited;
     room.lighting = this.read({ lighting: L });
+    if (field === 'ceilH' && typeof RoomUses !== 'undefined') RoomUses.setCeil(room, room.lighting.ceilH);   // one height for every tool
     room.lighting.edited = L.edited;
   },
 

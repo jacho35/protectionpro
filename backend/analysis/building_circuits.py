@@ -33,6 +33,7 @@ DEFAULT_RULES = {
     "way_order": ["light", "socket", "dedicated", "other"],
     "slack_pct": 10.0,           # cable allowance on every route
     "ceil_h": 2.7,               # m, when a room has none
+    "cable_above_ceil": 0.0,     # m the cable runs above the ceiling (in the void), added to every ceiling-route drop
     "board_mount_h": 1.8,        # m
     "device_mount_h": {"light": 2.7, "socket": 0.3, "dedicated": 1.2, "other": 1.2},
     "max_drop": 3.0,             # m from a device or board to drawn containment
@@ -318,7 +319,7 @@ def design_circuits(req):
             cm = overrides.get(f"{c['room_id']}:{c['group']}") or by_group.get(c["group"]) or mode
             if cm not in MODES:
                 cm = mode
-            ceil = float(room.get("ceil_h") or rules["ceil_h"])
+            ceil = float(room.get("ceil_h") or rules["ceil_h"]) + max(0.0, float(rules.get("cable_above_ceil") or 0.0))
             mh = rules["device_mount_h"]
             cur = b["_pos"]
             cur_h = float(b.get("mount_h") or rules["board_mount_h"])

@@ -16,13 +16,16 @@
  *               door, loses `doorLossDb`) against the room's target (sounderTarget); short of it, the room gets its
  *               own sounders. A room that needs a visual alarm gets sounder / strobes.
  *   zones       each device takes the name of the smallest fire zone holding it; zone area limits; devices in no zone.
+ *   category    the system category (settings.category: M, L1–L5, P1, P2; coverRooms) decides which rooms get detectors;
+ *               call points and sounders go in every category.
  *
  * model: {
  *   basis: 'sans' | 'bs5839' | 'nfpa72',
  *   settings: { useDetector: {use: type}, reduced (call points for limited mobility / rapid fire development),
  *               sounderDb (rated output at 1 m, dB(A)), doorLossDb, defaultCeilH, defaultBackgroundDb (NFPA) },
  *   rooms: [{ id, name, poly: [[x, y]…], use, ceilH, detector: 'auto'|'smoke'|'heat'|'combo'|'none', slopeDeg,
- *             backgroundDb, visual (a visual alarm is wanted whatever the noise) }],
+ *             backgroundDb, visual (a visual alarm is wanted whatever the noise), escape (on an escape route; absent =
+ *             a corridor or stair use), cover (picked for detectors in L2 / L3 / L4 / L5 / P2) }],
  *   doors: [{ x, y, ux, uy, w, t, rooms: [room ids on either side], exit }]   (u = along the wall, t = its thickness)
  *   zones: [{ id, name, points: [[x, y]…] }],
  *   hand:  [{ type, x, y }]   fire devices placed by hand (kept, and counted)
@@ -39,7 +42,53 @@ const PlanBdFire = (() => {
   const DETECTOR_ELEMENTS = ['bd_smoke', 'bd_heat', 'bd_firecombo', 'bd_firedetector'];
   const SOUNDER_ELEMENTS = ['bd_sounder', 'bd_soundersstrobe'];
   const CIRCULATION = new Set(['corridor', 'stair']);
-  const DEFAULTS = { useDetector: {}, reduced: false, sounderDb: 100, doorLossDb: 20, defaultCeilH: 3.0, defaultBackgroundDb: 50 };
+  const DEFAULTS = { category: 'L1', useDetector: {}, reduced: false, sounderDb: 100, doorLossDb: 20, defaultCeilH: 3.0, defaultBackgroundDb: 50 };
+  // System categories (SANS 10139 / BS 5839-1 clause 5): which rooms get automatic detectors. Call points and sounders
+  // go in every category. NFPA 72 has total coverage (L1) or selective coverage (L5: the rooms picked).
+  const CATEGORIES = {
+    M:  { name: 'M: manual only', desc: 'Call points and sounders; no automatic detectors' },
+    L1: { name: 'L1: throughout', desc: 'Every room' },
+    L2: { name: 'L2: escape routes, rooms onto them and high-risk rooms', desc: 'As L3, plus kitchens, plant, IT and sleeping rooms, and rooms picked' },
+    L3: { name: 'L3: escape routes and rooms onto them', desc: 'Escape routes and every room with a door onto one' },
+    L4: { name: 'L4: escape routes', desc: 'Corridors, stairs and lobbies on the escape routes' },
+    L5: { name: 'L5: rooms picked', desc: 'Only the rooms picked (from the fire risk assessment)' },
+    P1: { name: 'P1: throughout (property)', desc: 'Every room' },
+    P2: { name: 'P2: high-risk parts (property)', desc: 'Kitchens, plant, IT and sleeping rooms, and rooms picked' },
+  };
+  const NFPA_CATEGORIES = { M: 'Manual only', L1: 'Total coverage', L5: 'Selective coverage (rooms picked)' };
+  const HIGH_RISK = new Set(['kitchen', 'plant', 'it', 'sleeping']);
+  function categoriesFor(basis) {
+    return basis === 'nfpa72' ? Object.entries(NFPA_CATEGORIES).map(([id, name]) => ({ id, name, desc: CATEGORIES[id].desc }))
+      : Object.entries(CATEGORIES).map(([id, c]) => ({ id, name: c.name, desc: c.desc }));
+  }
+  /**
+   * The rooms with `covered` (true / false) and `coverWhy` set by the system category: escape routes (room.escape, else a
+   * corridor or stair use), the rooms with a door onto one (model.doors), high-risk uses and the rooms picked (room.cover).
+   */
+  function coverRooms(model) {
+    const st = settingsOf(model.settings), basis = model.basis || 'sans';
+    let cat = CATEGORIES[st.category] ? st.category : 'L1';
+    if (basis === 'nfpa72' && !NFPA_CATEGORIES[cat]) cat = 'L1';
+    const rooms = model.rooms || [];
+    const isEsc = r => typeof r.escape === 'boolean' ? r.escape : CIRCULATION.has(r.use);
+    const esc = new Set(rooms.filter(isEsc).map(r => r.id)), onto = new Set();
+    const byId = new Map(rooms.filter(r => (r.poly || []).length >= 3).map(r => [r.id, Object.assign({}, r, { poly: r.poly.map(pt) })]));
+    for (const d of model.doors || []) {
+      const ids = (d.rooms && d.rooms.length) ? d.rooms : doorSides(d, byId).map(x => x.room && x.room.id).filter(Boolean);   // the rooms either side of it
+      if (ids.some(id => esc.has(id))) for (const id of ids) if (!esc.has(id)) onto.add(id);
+    }
+    return rooms.map(r => {
+      const picked = r.cover === true, high = HIGH_RISK.has(r.use);
+      let need = true, why = 'every room';
+      if (cat === 'M') { need = false; why = 'manual system'; }
+      else if (cat === 'L5') { need = picked; why = picked ? 'picked' : 'not picked'; }
+      else if (cat === 'L4') { need = esc.has(r.id) || picked; why = esc.has(r.id) ? 'escape route' : picked ? 'picked' : 'not an escape route'; }
+      else if (cat === 'L3') { need = esc.has(r.id) || onto.has(r.id) || picked; why = esc.has(r.id) ? 'escape route' : onto.has(r.id) ? 'opens onto an escape route' : picked ? 'picked' : 'not on or onto an escape route'; }
+      else if (cat === 'L2') { need = esc.has(r.id) || onto.has(r.id) || high || picked; why = esc.has(r.id) ? 'escape route' : onto.has(r.id) ? 'opens onto an escape route' : high ? 'high-risk use' : picked ? 'picked' : 'not on or onto an escape route, not high-risk'; }
+      else if (cat === 'P2') { need = high || picked; why = high ? 'high-risk use' : picked ? 'picked' : 'not high-risk'; }
+      return Object.assign({}, r, { covered: need, coverWhy: why });
+    });
+  }
   const NAME = { smoke: 'smoke', heat: 'heat', combo: 'multi-sensor', co: 'CO' };
 
   const hyp = (x, y) => Math.sqrt(x * x + y * y);
@@ -77,6 +126,7 @@ const PlanBdFire = (() => {
     const out = { id: room.id, name: room.name || 'Room', use: room.use || null, area: r2(area), detectors: [], checks: [], hand: (hand || []).length > 0 };
     const chk = (severity, text, extra) => out.checks.push(Object.assign({ severity, text, roomId: room.id }, extra || {}));
     if (poly.length < 3 || area < 0.05) { out.skipped = 'no area'; return out; }
+    if (room.covered === false) { out.skipped = 'not in category'; out.coverWhy = room.coverWhy || ''; return out; }   // coverRooms: the system category leaves it out
     const t = typeFor(room, st);
     out.type = t.type; out.why = t.why;
     if (t.type === 'none') { out.skipped = 'no detection'; chk('info', `${out.name}: no automatic detection (set on the room).`); return out; }
@@ -295,7 +345,10 @@ const PlanBdFire = (() => {
     const sd = sounders(basis, rooms, model.doors || [], st, hand.filter(h => SOUNDER_ELEMENTS.includes(h.type)).map(h => [h.x, h.y]));
     for (const s of sd.sounders) devices.push({ kind: 'sounder', type: s.visual ? ELEMENT.soundervisual : ELEMENT.sounder, x: s.p[0], y: s.p[1], roomId: s.roomId });
     const zc = zoning(basis, model.zones || [], devices, rooms);
-    const unset = rooms.filter(r => !r.use).length;
+    const cat = CATEGORIES[st.category] ? st.category : 'L1', off = roomResults.filter(r => r.skipped === 'not in category');
+    if (cat === 'M') checks.push({ severity: 'info', text: 'Category M: a manual system, so call points and sounders only.' });
+    else if (off.length) checks.push({ severity: 'info', text: `Category ${cat}: ${off.length === 1 ? off[0].name + ' needs' : off.length + ' rooms need'} no automatic detectors (${off.length === 1 ? off[0].coverWhy : off.slice(0, 6).map(r => r.name).join(', ') + (off.length > 6 ? ', …' : '')}).` });
+    const unset = rooms.filter(r => !r.use && r.covered !== false).length;
     if (unset) checks.push({ severity: 'info', text: `${unset} room${unset === 1 ? ' has' : 's have'} no use set: treated as Other (smoke detection). Set each room's use on its panel.` });
     const prov = roomResults.filter(r => r.provisional).length;
     if (prov) checks.push({ severity: 'warn', text: `${prov} room${prov === 1 ? ' uses' : 's use'} a provisional spacing (a heat detector's listed spacing is on its data sheet).` });
@@ -318,14 +371,14 @@ const PlanBdFire = (() => {
   /** The whole floor in one go. */
   function design(model) {
     const basis = model.basis || 'sans', st = settingsOf(model.settings);
-    const rooms = (model.rooms || []).filter(r => (r.poly || []).length >= 3);
+    const rooms = coverRooms(model).filter(r => (r.poly || []).length >= 3);
     const hb = handByRoom(rooms.map(r => Object.assign({}, r, { poly: r.poly.map(pt) })), model.hand);
     const fa = floorArea(rooms);
     const rr = R.ready(basis) ? rooms.map(r => designRoom(basis, r, st, hb.get(r.id), fa)) : [];
     return finish(model, rr);
   }
 
-  return { design, designRoom, finish, handByRoom, floorArea, typeFor, doorSides, settingsOf, DEFAULTS, ELEMENT, DETECTOR_ELEMENTS, SOUNDER_ELEMENTS, DETECTOR_TYPES };
+  return { design, designRoom, finish, handByRoom, floorArea, typeFor, doorSides, settingsOf, coverRooms, categoriesFor, CATEGORIES, HIGH_RISK, DEFAULTS, ELEMENT, DETECTOR_ELEMENTS, SOUNDER_ELEMENTS, DETECTOR_TYPES };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = PlanBdFire;

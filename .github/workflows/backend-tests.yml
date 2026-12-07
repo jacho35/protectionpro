@@ -85,6 +85,10 @@ jobs:
         run: node testing/unit/bdrules.test.js
       - name: Building auto design — fire detection engine
         run: node testing/unit/bdfire.test.js
+      - name: Shared room facts (use, ceiling, escape; migration)
+        run: node testing/unit/roomuses.test.js
+      - name: Room schedule CSV
+        run: node testing/unit/roomschedule.test.js
       - name: Auto layout routing along the erf boundaries
         run: node testing/unit/blocks.test.js
       - name: Network overview (LV strings, street lights, fibre tree)

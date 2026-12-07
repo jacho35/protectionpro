@@ -13,7 +13,7 @@
  * Settings live in `planMarkup.settings.fire`. `buildModel` / `previewSvg` are pure (node-testable).
  */
 const PlanBdFireUI = {
-  DEFAULTS: { basis: 'sans', useDetector: {}, reduced: false, sounderDb: 100, doorLossDb: 20, defaultCeilH: 3.0, defaultBackgroundDb: 50 },
+  DEFAULTS: { basis: 'sans', category: 'L1', useDetector: {}, reduced: false, sounderDb: 100, doorLossDb: 20, defaultCeilH: 3.0, defaultBackgroundDb: 50 },
   DETECTORS: [['smoke', 'Smoke'], ['heat', 'Heat'], ['combo', 'Multi-sensor'], ['none', 'None']],
   FIRE_TYPES: ['bd_smoke', 'bd_heat', 'bd_firecombo', 'bd_firedetector', 'bd_call', 'bd_strobe', 'bd_sounder', 'bd_soundersstrobe'],
   COLORS: { bd_smoke: '#dc2626', bd_heat: '#b91c1c', bd_firecombo: '#c2410c', bd_firedetector: '#ea580c', bd_call: '#7f1d1d', bd_sounder: '#f97316', bd_soundersstrobe: '#d97706', bd_strobe: '#f59e0b' },
@@ -28,12 +28,10 @@ const PlanBdFireUI = {
   },
   isIndoor(rm) { return (!rm.kind || rm.kind === 'room') && (rm.points || []).length >= 3; },
   fireOf(rm) { return rm.fire || {}; },
-  ceilOf(rm) {
-    const f = this.fireOf(rm);
-    if (Number(f.ceilH) > 0) return Number(f.ceilH);
-    if (rm.lighting && Number(rm.lighting.ceilH) > 0) return Number(rm.lighting.ceilH);
-    return null;
-  },
+  /** The room's ceiling height (shared: RoomUses), null when none is set. */
+  ceilOf(rm) { return typeof RoomUses !== 'undefined' ? RoomUses.ceilOf(rm) : (Number(this.fireOf(rm).ceilH) > 0 ? Number(this.fireOf(rm).ceilH) : null); },
+  /** The room's fire use (PlanBdRules.ROOM_USES id) from its shared use, else an older file's own fire use. */
+  useOf(rm) { return (typeof RoomUses !== 'undefined' && RoomUses.fireUse(rm)) || this.fireOf(rm).use || null; },
   useName(id) { const u = PlanBdRules.ROOM_USES.find(x => x.id === id); return u ? u.name : 'Not set'; },
   _detName(t) { return (this.DETECTORS.find(d => d[0] === t) || [t, t])[1]; },
   _useOptions(v) {
@@ -45,17 +43,15 @@ const PlanBdFireUI = {
       + this.DETECTORS.map(([id, name]) => `<option value="${id}"${id === v ? ' selected' : ''}>${name}</option>`).join('');
   },
 
-  /** The Fire detection block on a room's panel (Building plan, indoor rooms). */
+  /** The Fire detection block on a room's panel (Building plan, indoor rooms). Use and ceiling height are the shared room fields above it. */
   roomPanelHtml(rm) {
     if (!this.isIndoor(rm)) return '';
-    const f = this.fireOf(rm), lit = rm.lighting && Number(rm.lighting.ceilH) > 0 ? Number(rm.lighting.ceilH) : null;
-    const ph = lit ? `${lit} (from Lighting)` : `${this.settings().defaultCeilH} assumed`;
+    const f = this.fireOf(rm), use = this.useOf(rm);
     return `<div class="plan-props-sec">Fire detection</div>
-      <div class="plan-field"><label class="plan-field-label">Use</label><select data-fire="use">${this._useOptions(f.use || '')}</select></div>
-      <div class="plan-field"><label class="plan-field-label">Ceiling height <span class="plan-field-unit">(m)</span></label><input type="number" min="1" max="40" step="0.1" data-fire="ceilH" value="${escHtml(f.ceilH != null ? f.ceilH : '')}" placeholder="${escHtml(ph)}"></div>
-      <div class="plan-field"><label class="plan-field-label">Detection</label><select data-fire="detector">${this._detOptions(f.detector, f.use)}</select></div>
+      <div class="plan-field"><label class="plan-field-label">Detection</label><select data-fire="detector">${this._detOptions(f.detector, use)}</select></div>
       <div class="plan-field"><label class="plan-field-label">Background noise <span class="plan-field-unit">(dB(A))</span></label><input type="number" min="0" max="130" step="1" data-fire="backgroundDb" value="${escHtml(f.backgroundDb != null ? f.backgroundDb : '')}" placeholder="normal"></div>
-      <div class="plan-field plan-field-check"><label><input type="checkbox" data-fire="visual"${f.visual ? ' checked' : ''}> Visual alarm (people who may not hear the sounders)</label></div>`;
+      <div class="plan-field plan-field-check"><label><input type="checkbox" data-fire="visual"${f.visual ? ' checked' : ''}> Visual alarm (people who may not hear the sounders)</label></div>
+      <div class="plan-field plan-field-check"><label title="For categories L2–L5 and P2: this room gets detectors even where the category would leave it out"><input type="checkbox" data-fire="cover"${f.cover ? ' checked' : ''}> Detectors in this room (picked, for L2–L5 and P2)</label></div>`;
   },
   /** A change in that block: true when it was one of its fields. */
   onRoomField(e, rm) {
@@ -71,9 +67,15 @@ const PlanBdFireUI = {
     return true;
   },
   setRoomFire(rm, k, v) {
+    if (typeof RoomUses !== 'undefined' && (k === 'use' || k === 'ceilH')) {   // shared room facts
+      if (k === 'ceilH') RoomUses.setCeil(rm, v);
+      else RoomUses.setUse(rm, RoomUses.byId(v) ? v : (RoomUses.FROM_FIRE[v] || ''), typeof RoomLighting !== 'undefined' ? RoomLighting.applyTask.bind(RoomLighting) : null);
+      if (rm.fire && !Object.keys(rm.fire).length) delete rm.fire;
+      return;
+    }
     const f = rm.fire = rm.fire || {};
     if (k === 'ceilH' || k === 'backgroundDb') { const n = parseFloat(v); if (n > 0) f[k] = n; else delete f[k]; }
-    else if (k === 'visual') { if (v) f.visual = true; else delete f.visual; }
+    else if (k === 'visual' || k === 'cover') { if (v) f[k] = true; else delete f[k]; }
     else if (k === 'detector') { if (v && v !== 'auto') f.detector = v; else delete f.detector; }
     else if (k === 'use') { if (v) f.use = v; else delete f.use; }
     if (!Object.keys(f).length) delete rm.fire;
@@ -87,14 +89,16 @@ const PlanBdFireUI = {
     const m = v => +(v * f).toFixed(4);
     const rooms = (pm.rooms || []).filter(r => this.isIndoor(r)).map(r => {
       const fi = this.fireOf(r);
-      return { id: r.id, name: r.name || 'Room', poly: r.points.map(p => [m(p.x), m(p.y)]), use: fi.use || null, ceilH: this.ceilOf(r),
-        detector: fi.detector || 'auto', backgroundDb: fi.backgroundDb != null ? fi.backgroundDb : null, visual: !!fi.visual };
+      return { id: r.id, name: r.name || 'Room', poly: r.points.map(p => [m(p.x), m(p.y)]), use: this.useOf(r), ceilH: this.ceilOf(r),
+        detector: fi.detector || 'auto', backgroundDb: fi.backgroundDb != null ? fi.backgroundDb : null, visual: !!fi.visual,
+        escape: typeof RoomUses !== 'undefined' ? RoomUses.escapeOf(r) : undefined, cover: !!fi.cover };
     });
     const zones = (pm.fireZones || []).filter(z => (z.points || []).length >= 3).map(z => ({ id: z.id, name: z.name || '', points: z.points.map(p => [m(p.x), m(p.y)]) }));
     const hand = (pm.elements || []).filter(e => this.FIRE_TYPES.includes(e.type) && e.auto !== 'fire').map(e => ({ id: e.id, type: e.type, x: m(e.x), y: m(e.y) }));
-    const model = { basis: st.basis, settings: { useDetector: st.useDetector, reduced: !!st.reduced, sounderDb: st.sounderDb, doorLossDb: st.doorLossDb, defaultCeilH: st.defaultCeilH, defaultBackgroundDb: st.defaultBackgroundDb },
+    const model = { basis: st.basis, settings: { category: st.category, useDetector: st.useDetector, reduced: !!st.reduced, sounderDb: st.sounderDb, doorLossDb: st.doorLossDb, defaultCeilH: st.defaultCeilH, defaultBackgroundDb: st.defaultBackgroundDb },
       rooms, doors: input.doors || [], zones, hand };
-    if (!rooms.length) return { model, error: 'No rooms on this floor. Draw or detect the rooms first (Lighting › Space, or Draw › Room).' };
+    if (!rooms.length) return { model, error: 'No rooms on this floor. Draw or detect the rooms first.', noRooms: true };
+    model.rooms = PlanBdFire.coverRooms(model);   // the system category: which rooms get detectors
     return { model };
   },
   // The doors and openings in the walls, in metres; a door in an outside wall is an exit.
@@ -187,7 +191,7 @@ const PlanBdFireUI = {
     if (t.dataset.pbfSet) {
       const k = t.dataset.pbfSet;
       if (t.type === 'checkbox') st[k] = t.checked;
-      else if (k === 'basis') st.basis = t.value;
+      else if (k === 'basis' || k === 'category') st[k] = t.value;
       else { const v = parseFloat(t.value); if (!(v >= 0)) return; st[k] = v; }
     } else if (t.dataset.pbfUse) {
       if (t.value) st.useDetector[t.dataset.pbfUse] = t.value; else delete st.useDetector[t.dataset.pbfUse];
@@ -201,10 +205,13 @@ const PlanBdFireUI = {
     this.run();
   },
   _onClick(e) {
+    const sg = e.target.closest('[data-space-go]');
+    if (sg) { this.close(); PlanSpace.arm(sg.dataset.spaceGo); return; }
     const fx = e.target.closest('[data-pbf-fix]');
     if (fx) { this._applyFix(JSON.parse(fx.dataset.pbfFix)); return; }
     const go = e.target.closest('[data-pbf-room-go]');
     if (go) { const id = go.dataset.pbfRoomGo; this.close(); PlanMarkup.selectOnly(id); if (PlanMarkup.zoomToSelection) PlanMarkup.zoomToSelection(); return; }
+    if (e.target.closest('[data-pbf="schedule"]') && typeof RoomSchedule !== 'undefined') { RoomSchedule.open({ onClose: () => { if (this._m) { this._renderPanel(); this.run(); } } }); return; }
     if (e.target.closest('[data-pbf="create"]')) this._create();
   },
   _applyFix(fix) {
@@ -229,7 +236,9 @@ const PlanBdFireUI = {
     const built = this.buildModel(this._input());
     const out = m.querySelector('#pbf-result'), view = m.querySelector('#pbf-view');
     this._result = null; this._model = built.model || null;
-    if (built.error) { view.innerHTML = built.model ? this.previewSvg(built.model, null) : ''; out.innerHTML = `<div class="pba-empty">${escHtml(built.error)}</div>`; this._syncCreate(); return; }
+    if (built.error) { view.innerHTML = built.model ? this.previewSvg(built.model, null) : '';
+      out.innerHTML = built.noRooms && typeof PlanSpace !== 'undefined' ? PlanSpace.emptyHtml('Detectors are laid out room by room: draw the rooms (their walls and doors too), or detect them from the architect’s DXF.') : `<div class="pba-empty">${escHtml(built.error)}</div>`;
+      this._syncCreate(); return; }
     const model = built.model, st = PlanBdFire.settingsOf(model.settings), basis = model.basis;
     view.innerHTML = this.previewSvg(model, null);
     if (!PlanBdRules.ready(basis)) { out.innerHTML = '<div class="pba-empty">This design basis has no rule tables yet.</div>'; this._syncCreate(); return; }
@@ -262,14 +271,18 @@ const PlanBdFireUI = {
   _renderPanel() {
     const m = this._m; if (!m) return;
     const st = this.settings(), pm = AppState.planMarkup;
-    const rooms = (pm.rooms || []).filter(r => this.isIndoor(r)), unset = rooms.filter(r => !this.fireOf(r).use).length;
+    const rooms = (pm.rooms || []).filter(r => this.isIndoor(r)), unset = rooms.filter(r => !this.useOf(r)).length;
     const num = (k, label, step = 1, unit = '') => `<label class="pba-num">${label}${unit ? ` <small>${unit}</small>` : ''}<input type="number" min="0" step="${step}" value="${escHtml(st[k])}" data-pbf-set="${k}"></label>`;
+    const catList = PlanBdFire.categoriesFor(st.basis), cat = catList.some(c => c.id === st.category) ? st.category : 'L1';
+    const cats = catList.map(c => `<option value="${c.id}"${c.id === cat ? ' selected' : ''}>${escHtml(c.name)}</option>`).join(''), catDesc = (catList.find(c => c.id === cat) || {}).desc || '';
     const basis = PlanBdRules.bases().map(b => `<option value="${b.id}"${b.id === st.basis ? ' selected' : ''}>${escHtml(b.name)}</option>`).join('');
+    const covModel = rooms.length ? this.buildModel(this._input()).model : null;   // which rooms the category gives detectors
     const roomRows = rooms.map(r => {
-      const f = this.fireOf(r), lit = r.lighting && Number(r.lighting.ceilH) > 0 ? Number(r.lighting.ceilH) : null;
+      const shared = typeof RoomUses !== 'undefined', h = this.ceilOf(r), cov = covModel && (covModel.rooms || []).find(x => x.id === r.id);
       return `<tr><td><button type="button" class="pba-link" data-pbf-room-go="${escHtml(r.id)}" title="Close and select this room">${escHtml(r.name || 'Room')}</button></td>
-        <td><select data-pbf-room="${escHtml(r.id)}" data-pbf-field="use" aria-label="Use of ${escHtml(r.name || 'room')}">${this._useOptions(f.use || '')}</select></td>
-        <td><input type="number" min="1" max="40" step="0.1" value="${escHtml(f.ceilH != null ? f.ceilH : '')}" placeholder="${lit != null ? lit : st.defaultCeilH}" data-pbf-room="${escHtml(r.id)}" data-pbf-field="ceilH" aria-label="Ceiling height of ${escHtml(r.name || 'room')} (m)"></td></tr>`;
+        <td>${escHtml(shared ? RoomUses.nameOf(r.use || (RoomUses.rowOf(r) || {}).id) : this.useName(this.fireOf(r).use))}</td>
+        <td>${h ? escHtml(h) : `<span class="rsch-from">${escHtml(st.defaultCeilH)} assumed</span>`}</td>
+        <td>${cov && cov.covered === false ? '<span class="rsch-from">No</span>' : 'Yes'}</td></tr>`;
     }).join('');
     const uses = PlanBdRules.ROOM_USES.map(u => {
       const cur = st.useDetector[u.id] || '';
@@ -277,9 +290,11 @@ const PlanBdFireUI = {
     }).join('');
     m.querySelector('#pbf-panel').innerHTML = `
       <section><h4>Design basis</h4><select data-pbf-set="basis" aria-label="Design basis" style="width:100%">${basis}</select></section>
+      <section><h4>System category</h4><select data-pbf-set="category" aria-label="System category" style="width:100%">${cats}</select><small class="pba-note">${escHtml(catDesc)}. Call points and sounders go in every category.${['L2', 'L3', 'L4', 'L5', 'P2'].includes(cat) ? ' Pick more rooms with “Detectors in this room” on a room’s panel.' : ''}</small></section>
       <details class="pba-rules"${unset ? ' open' : ''}><summary>Rooms <small>${rooms.length}${unset ? ` · ${unset} without a use` : ''}</small></summary>
-        <div class="pbf-scroll"><table class="pbf-table"><thead><tr><th>Room</th><th>Use</th><th>Ceiling (m)</th></tr></thead><tbody>${roomRows || '<tr><td colspan="3">No rooms on this floor.</td></tr>'}</tbody></table></div>
-        <small class="pba-note">A grey ceiling height comes from the Lighting design or is the default below. Detection type, background noise and the visual alarm are on each room's panel.</small>
+        <div class="pbf-scroll"><table class="pbf-table"><thead><tr><th>Room</th><th>Use</th><th>Ceiling (m)</th><th>Detectors</th></tr></thead><tbody>${roomRows || '<tr><td colspan="4">No rooms on this floor.</td></tr>'}</tbody></table></div>
+        <button type="button" class="plan-btn" data-pbf="schedule" style="margin-top:6px">Edit use, ceiling and escape routes in the room schedule…</button>
+        <small class="pba-note">Use, ceiling height and escape route are shared with Lighting, WiFi, CCTV and Auto circuits. Detection type, background noise, the visual alarm and picking a room for detectors are on each room's panel.</small>
       </details>
       <details class="pba-rules"><summary>Detector per use</summary>
         <table class="pbf-table"><tbody>${uses}</tbody></table>

@@ -108,7 +108,7 @@ const PlanUI = {
 
   _palItem(it) {
     const toolId = this._toolFor(it.kind);
-    const ready = it.kind === 'solardesign' || (typeof PlanTools !== 'undefined' && PlanTools._tools[toolId]);
+    const ready = it.kind === 'solardesign' || it.kind === 'roomschedule' || (typeof PlanTools !== 'undefined' && PlanTools._tools[toolId]);
     return `<button type="button" class="plan-pal-item${ready ? '' : ' disabled'}" data-kind="${escHtml(it.kind)}" data-type="${escHtml(it.type)}"${it.loadType ? ` data-loadtype="${escHtml(it.loadType)}"` : ''}${ready ? '' : ' disabled'}${it.desc ? ` title="${escHtml(it.desc)}"` : ''}>
       <span class="plan-pal-swatch" style="background:${escHtml(it.color)}"></span><span class="plan-pal-name">${escHtml(it.name)}</span>${it.desc ? `<small>${escHtml(it.desc)}</small>` : ''}</button>`;
   },
@@ -129,6 +129,7 @@ const PlanUI = {
     else if (kind === 'crossing') g = `<path d="M3 4 V14 M15 4 V14 M3 9 H15" stroke="${c}" stroke-width="2" stroke-linecap="round" fill="none"/>`;
     else if (kind === 'text') g = `<path d="M4 4 H14 M9 4 V14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/>`;
     else if (kind === 'measurement') g = `<path d="M3 12 L12 3 L15 6 L6 15 Z M6 9 L8 11 M9 6 L11 8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/>`;
+    else if (kind === 'roomschedule') g = `<path d="M3 3.5 H15 V14.5 H3 Z M3 7 H15 M3 10.5 H15 M7.5 3.5 V14.5" stroke="${c}" stroke-width="1.4" fill="none" stroke-linejoin="round"/>`;
     else if (kind === 'erfdetect' || kind === 'layout' || kind === 'sllayout') g = `<path d="M3 3 H8 V8 H3 Z M10 3 H15 V8 H10 Z M3 10 H8 V15 H3 Z M12.5 10 V15 M10 12.5 H15" stroke="${c}" stroke-width="1.5" fill="none" stroke-linecap="round"/>`;
     else if (sym === 'x') g = `<path d="M4 4 L14 14 M14 4 L4 14" stroke="${c}" stroke-width="1.8" stroke-linecap="round"/>`;
     else if (sym === 'circle' || kind === 'element' && !sym) g = `<circle cx="9" cy="9" r="6" fill="${c}" fill-opacity=".2" stroke="${c}" stroke-width="1.6"/>`;
@@ -138,7 +139,7 @@ const PlanUI = {
   _verb(kind) { return kind === 'element' ? 'Placing' : (kind === 'route' || kind === 'trench' || kind === 'measurement') ? 'Drawing' : 'Active'; },
   // One part / route / tool as a row (the click hooks are the old palette item's: class plan-pal-item and the data- attributes).
   _pfRow(it, o = {}) {
-    const toolId = this._toolFor(it.kind), ready = it.kind === 'firedesign' || (typeof PlanTools !== 'undefined' && PlanTools._tools[toolId]);
+    const toolId = this._toolFor(it.kind), ready = it.kind === 'firedesign' || it.kind === 'roomschedule' || (typeof PlanTools !== 'undefined' && PlanTools._tools[toolId]);
     const name = o.hl ? o.hl(it.name) : escHtml(it.name);
     return `<button type="button" class="plan-pal-item pf-row" data-kind="${escHtml(it.kind)}" data-type="${escHtml(it.type)}"${it.loadType ? ` data-loadtype="${escHtml(it.loadType)}"` : ''} data-verb="${this._verb(it.kind)}"${ready ? '' : ' disabled'}${it.desc ? ` title="${escHtml(it.desc)}"` : ''}>${this._glyph(it.kind, it.type, it.color)}<span class="pf-rname">${name}</span>${o.cat ? `<span class="pf-rcat">${escHtml(o.cat)}</span>` : ''}</button>`;
   },
@@ -229,6 +230,7 @@ const PlanUI = {
     if (!tabs.some(t => t[0] === this._tab)) this._tab = 'place';
     if (!this._folded || this._foldedDomain !== domain) {                      // the first group of each tab is open, the rest folded
       this._folded = new Set(D.place.slice(1).map(g => g.label).concat(D.route.slice(1).map(g => g.label)));
+      if (domain === 'building' && typeof PlanSpace !== 'undefined' && PlanSpace.roomCount()) this._folded.add('__space');   // Space open until the floor has rooms
       this._foldedDomain = domain;
     }
     const domainLocked = typeof Workspaces !== 'undefined' && Workspaces.planDomainLocked && Workspaces.planDomainLocked();
@@ -255,22 +257,27 @@ const PlanUI = {
         const rec = this._recent(domain).map(r => all.concat(routes).find(it => it.kind === r.kind && it.type === r.type && (it.loadType || '') === (r.loadType || ''))).filter(Boolean);
         body = this._toPlaceHtml(domain)
           + (rec.length ? `<section aria-label="Recent parts"><div class="pf-cap">Recent</div><div class="pf-chips">${rec.map(it => `<button type="button" class="plan-pal-item pf-ichip" data-kind="${esc(it.kind)}" data-type="${esc(it.type)}"${it.loadType ? ` data-loadtype="${esc(it.loadType)}"` : ''} aria-label="${esc(it.name)}" title="${esc(it.name)}">${this._glyph(it.kind, it.type, it.color)}</button>`).join('')}</div></section>` : '')
+          + (domain === 'building' && typeof PlanSpace !== 'undefined' ? PlanSpace.paletteHtml('building', !this._folded.has('__space')) : '')
           + `<section aria-label="Parts" class="pf-grp">${groupsHtml(D.place)}</section>`;
       } else if (this._tab === 'route') {
         body = `<section aria-label="Routes" class="pf-grp">${groupsHtml(D.route)}</section>`;
       } else {
         const has = (t) => pm.elements.some(e => e.type === t), rooms = (pm.rooms || []).some(r => (!r.kind || r.kind === 'room') && (r.points || []).length >= 3);
         const steps = domain === 'building' ? [
-          ['firezone', 1, 'Fire zones', 'Draw each fire zone round the rooms it covers. Every fire device takes the name of the zone it is in.', ''],
-          ['firedesign', 2, 'Auto fire detection', 'Detectors for each room by its use and ceiling height, call points at the exits, sounders to the level each room needs, with the coverage proof and checks.', rooms ? '' : 'Needs rooms: draw or detect them first.']]
+          ['space', 1, 'Rooms and walls', 'Draw or detect the rooms. Fire detection, Auto circuits, Lighting, WiFi and CCTV all use these same rooms.', ''],
+          ['firezone', 2, 'Fire zones', 'Draw each fire zone round the rooms it covers. Every fire device takes the name of the zone it is in.', ''],
+          ['firedesign', 3, 'Auto fire detection', 'Detectors for each room by its use and ceiling height, call points at the exits, sounders to the level each room needs, with the coverage proof and checks.', rooms ? '' : 'Needs rooms: draw or detect them first.']]
           : [
           ['erfdetect', 1, 'Detect erven', 'Find every closed erf on the DXF or plan image, or click inside one.', ''],
           ['layout', 2, 'Auto layout', 'Erf markers, kiosks, mini-sub, LV and MV, fibre and shared road crossings, from the erven and the road centrelines.', has('erf') ? '' : 'Needs erven from step 1.'],
           ['sllayout', 3, 'Street lighting layout', 'Street-light cables: poles in circuits from the kiosks you pick or place.', has('kiosk') ? '' : 'Needs kiosks from step 2.']];
-        body = `<div class="pf-steps-note">${domain === 'building' ? 'Zones first, so the devices take their zone names; the detection writes real plan items the quantities pick up.' : 'Do these in order. Each one builds on the last and writes real plan items that Demand and the quantities pick up.'}</div>`
-          + steps.map(([kind, n, name, desc, note]) => { const it = D.auto.find(a => a.kind === kind); if (!it) return '';
+        body = `<div class="pf-steps-note">${domain === 'building' ? 'Rooms first, then zones, so the devices take their zone names; the detection writes real plan items the quantities pick up.' : 'Do these in order. Each one builds on the last and writes real plan items that Demand and the quantities pick up.'}</div>`
+          + steps.map(([kind, n, name, desc, note]) => {
+            if (kind === 'space') { if (typeof PlanSpace === 'undefined') return ''; const k = PlanSpace.roomCount();
+              return `<section class="pf-step"><div class="pf-step-head"><span class="pf-step-n">${n}</span><span>${esc(name)}</span><span class="pf-n">${k} room${k === 1 ? '' : 's'}</span></div><p>${esc(desc)}</p>${PlanSpace.rows('building').map(it => this._pfRow(it)).join('')}</section>`; }
+            const it = D.auto.find(a => a.kind === kind); if (!it) return '';
             return `<section class="pf-step${n > 1 && note ? ' later' : ''}"><div class="pf-step-head"><span class="pf-step-n">${n}</span><span>${esc(name)}</span></div><p>${esc(desc)}</p>
-              <button type="button" class="plan-pal-item pf-btn ${n === 1 ? 'pf-primary' : ''}" data-kind="${esc(it.kind)}" data-type="${esc(it.type)}" data-verb="Active">${n === 1 ? 'Start' : 'Open'}</button>${note ? `<small>${esc(note)}</small>` : ''}</section>`; }).join('');
+              <button type="button" class="plan-pal-item pf-btn ${n === 1 || (domain === 'building' && n === 2) ? 'pf-primary' : ''}" data-kind="${esc(it.kind)}" data-type="${esc(it.type)}" data-verb="Active">${n === 1 || (domain === 'building' && n === 2) ? 'Start' : 'Open'}</button>${note ? `<small>${esc(note)}</small>` : ''}</section>`; }).join('');
       }
     }
     return this._frame('<span class="pf-name">Draw</span>', { head, right: chip, body, footer: this._drawFoot(domain, D) });
@@ -545,6 +552,7 @@ const PlanUI = {
     }
     else if (kind === 'solardesign') { Solar.open(); return; }
     else if (kind === 'firedesign') { if (typeof PlanBdFireUI !== 'undefined') PlanBdFireUI.open(); return; }
+    else if (kind === 'roomschedule') { if (typeof RoomSchedule !== 'undefined') RoomSchedule.open(); return; }
     else {
       if ((kind === 'draw' || kind === 'spacedetect' || kind === 'wallopening') && typeof PlanMarkup !== 'undefined' && PlanMarkup.selectedIds.size) PlanMarkup.setSelection([]);   // the Space tools' panel, not the last selection's
       PlanTools.set(this._toolFor(kind), { type });
@@ -832,6 +840,7 @@ const PlanUI = {
     }
     for (const f of fields) html += this._field(f, getVal(f.key));
     if (kind === 'route' && item.type === 'street' && typeof RoadSectionsUI !== 'undefined') html += RoadSectionsUI.roadNote(item);
+    if (kind === 'room' && typeof PlanSpace !== 'undefined') html += PlanSpace.roomFieldsHtml(item, { ceil: PlanMarkup.context !== 'lighting' });   // use, ceiling, escape: one value for every tool
     if (kind === 'room' && typeof RoomLighting !== 'undefined') {
       // The lighting settings are edited on the Lighting tab.
       if (PlanMarkup.context === 'lighting') {
@@ -841,7 +850,7 @@ const PlanUI = {
       }
       else html += `<button type="button" class="plan-btn" data-role="open-lighting">Lighting for this ${({ escape: 'route', perimeter: 'fence', outdoor: 'area', sports: 'field', obtrusive: 'check' })[item.kind] || 'room'}…</button>`;
     }
-    if (kind === 'room' && PlanMarkup.context === 'plan' && AppState.planMarkup.settings.domain === 'building' && typeof PlanBdFireUI !== 'undefined') html += PlanBdFireUI.roomPanelHtml(item);   // use, ceiling height, detection
+    if (kind === 'room' && PlanMarkup.context === 'plan' && AppState.planMarkup.settings.domain === 'building' && typeof PlanBdFireUI !== 'undefined') html += PlanBdFireUI.roomPanelHtml(item);   // detection, background noise, visual alarm
     if (kind === 'element' && typeof PlanLoads !== 'undefined') html += PlanLoads.summaryHtml(item);
     if (kind === 'element' && typeof PlanReroute !== 'undefined') html += PlanReroute.propsHtml(item);
     html += this._defaultCableButton(item, kind);
@@ -1820,6 +1829,11 @@ const PlanUI = {
       return;
     }
     if (e.target.dataset && e.target.dataset.role === 'delete') return;
+    if (e.target.dataset && e.target.dataset.roomShared && typeof PlanSpace !== 'undefined') {   // a room's shared fields (use, ceiling, escape)
+      const f = PlanMarkup.selectedIds.size === 1 ? PlanMarkup.findEntityById([...PlanMarkup.selectedIds][0]) : null;
+      if (f && f.kind === 'room') PlanSpace.onRoomField(e, f.item);
+      return;
+    }
     if (e.target.dataset && e.target.dataset.fire && typeof PlanBdFireUI !== 'undefined') {   // a room's fire detection fields
       const f = PlanMarkup.selectedIds.size === 1 ? PlanMarkup.findEntityById([...PlanMarkup.selectedIds][0]) : null;
       if (f && f.kind === 'room') PlanBdFireUI.onRoomField(e, f.item);

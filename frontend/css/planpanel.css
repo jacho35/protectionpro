@@ -124,3 +124,8 @@ select.pf-chip { border: 0; padding-right: 4px; cursor: pointer; max-width: 150p
 .pf-aux { font-size: 12px; color: var(--text-secondary); }
 .pf-body > .plan-ul, .pf-body > .plan-out, .pf-body > .plan-roads { padding: 0; }
 .plan-palette .pf-tools .pf-btn { flex: 1.5; white-space: nowrap; padding: 0 6px; font-size: 12px; }
+/* The Space group on a Building plan's Draw panel, and the "no rooms" state of the Fire / Auto circuits dialogs */
+.pf-step-head .pf-n { margin-left: auto; font-weight: 400; }
+.pf-space-note { font-size: 12px; color: var(--text-secondary); padding: 4px 8px 8px; line-height: 1.45; }
+.ps-empty b { display: block; margin-bottom: 4px; }
+.ps-empty-acts { display: flex; gap: 8px; margin-top: 10px; justify-content: center; }

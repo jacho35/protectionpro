@@ -22,6 +22,7 @@ const PlanSpace = {
       { kind: 'spacedetect', type: 'detect', name: 'Detect', color: c, desc: 'Walls, rooms and doors from the architect’s DXF, or rooms from a plan image' },
       { kind: 'wallopening', type: 'door', name: 'Openings', color: '#475569', desc: 'Doors, windows and openings: click on a wall' },
       { kind: 'room', type: 'outdoor', name: 'Outdoor area', color: '#16a34a', desc: 'Draw it round everything: the building is cut out' },
+      { kind: 'roomschedule', type: 'roomschedule', name: 'Room schedule', color: '#0f766e', desc: 'Every room in one table: use, ceiling and escape route, one room or many at once; CSV' },
     ];
     return [
       { kind: 'room', type: 'room', name: dom === 'retic' ? 'Building' : 'Room', color: c, desc: dom === 'retic' ? 'Click the corners: it blocks the view' : 'Click the room’s inside corners; the walls go outside them' },
@@ -40,6 +41,66 @@ const PlanSpace = {
     const walls = (pm.walls || []).length;
     const rows = this.rows(dom).map(it => PlanUI._pfRow(it)).join('');
     return `<div class="${cls || 'wf-h'}">Space · rooms and walls <span class="pf-n">${rooms} room${rooms === 1 ? '' : 's'}${walls ? ` · ${walls} wall${walls === 1 ? '' : 's'}` : ''}</span></div><div class="pf-tools wf-tools">${rows}</div>`;
+  },
+
+  /** Indoor rooms on the active floor (the ones every building tool works on). */
+  roomCount() { return ((AppState.planMarkup && AppState.planMarkup.rooms) || []).filter(r => (r.points || []).length >= 3 && (!r.kind || r.kind === 'room')).length; },
+  // The Plan's Draw panel (Building): the same tools, as a foldable group of the palette (folded once the floor has rooms).
+  paletteHtml(dom, open) {
+    const n = this.roomCount();
+    return `<section class="pf-grp pf-space" aria-label="Space: rooms and walls">${PlanUI._pfSec('__space', 'Space · rooms and walls', n + (n === 1 ? ' room' : ' rooms'), open)}`
+      + (open ? this.rows(dom).map(it => PlanUI._pfRow(it)).join('') + (n ? '' : `<div class="pf-space-note">Rooms are shared: Lighting, WiFi, CCTV, Fire and Auto circuits all use the ones drawn here.</div>`) : '') + `</section>`;
+  },
+  // A dialog that needs rooms and finds none (Fire, Auto circuits): two buttons that close it and arm the tool.
+  emptyHtml(what) {
+    return `<div class="pba-empty ps-empty"><b>No rooms on this floor.</b> ${escHtml(what)}
+      <div class="ps-empty-acts"><button type="button" class="plan-btn primary" data-space-go="draw">Draw rooms</button><button type="button" class="plan-btn" data-space-go="spacedetect">Detect rooms</button></div></div>`;
+  },
+  /**
+   * The facts every tool shares, on an indoor room's panel (RoomUses): Use, Ceiling height, Escape route.
+   * `o.ceil === false`: the panel already has a ceiling field writing the same value (Lighting's room panel).
+   */
+  roomFieldsHtml(rm, o = {}) {
+    if (typeof RoomUses === 'undefined' || !RoomUses.isRoom(rm) || (rm.points || []).length < 3) return '';
+    const u = RoomUses.rowOf(rm), h = Number(rm.ceilH) > 0 ? rm.ceilH : '', esc = escHtml;
+    const ph = RoomUses.ceilOf(rm) || ((typeof RoomLighting !== 'undefined' ? RoomLighting.DEFAULTS.ceilH : 2.7) + ' assumed');
+    const escAuto = u ? (u.escape ? 'yes' : 'no') : 'no';
+    const escSel = typeof rm.escape === 'boolean' ? (rm.escape ? 'yes' : 'no') : 'auto';
+    return `<div class="plan-props-sec">Room <span class="plan-props-sec-sub">shared by Lighting, WiFi, CCTV, Fire and Auto circuits</span></div>
+      <div class="plan-field"><label class="plan-field-label">Use</label><select data-room-shared="use">${RoomUses.options(u ? u.id : '')}</select></div>`
+      + (o.ceil === false ? '' : `<div class="plan-field"><label class="plan-field-label">Ceiling height <span class="plan-field-unit">(m)</span></label><input type="number" min="1.5" max="40" step="0.1" data-room-shared="ceilH" value="${esc(h)}" placeholder="${esc(ph)}"></div>`)
+      + `<div class="plan-field"><label class="plan-field-label">Escape route</label><select data-room-shared="escape"><option value="auto"${escSel === 'auto' ? ' selected' : ''}>From the use (${escAuto})</option><option value="yes"${escSel === 'yes' ? ' selected' : ''}>Yes</option><option value="no"${escSel === 'no' ? ' selected' : ''}>No</option></select></div>`;
+  },
+  /** A change in that block (any props panel): true when it was one of its fields. */
+  onRoomField(e, rm) {
+    const k = e.target.dataset && e.target.dataset.roomShared;
+    if (!k || !rm || typeof RoomUses === 'undefined') return false;
+    if (e.type !== 'change') return true;
+    this.setShared([rm], k, e.target.value);
+    return true;
+  },
+  /** Set one shared fact on several rooms (one undo step), then redraw what reads it. */
+  setShared(rooms, k, v) {
+    const applyTask = typeof RoomLighting !== 'undefined' ? RoomLighting.applyTask.bind(RoomLighting) : null;
+    for (const rm of rooms) {
+      if (k === 'use') RoomUses.setUse(rm, v, applyTask);
+      else if (k === 'ceilH') RoomUses.setCeil(rm, v);
+      else if (k === 'escape') RoomUses.setEscape(rm, v);
+    }
+    PlanMarkup.snapshot(); PlanMarkup.markDirty();
+    if (typeof PlanEngine !== 'undefined') PlanEngine.requestDraw({ fg: true });
+    if (PlanMarkup.refreshProps) PlanMarkup.refreshProps();
+    if (typeof LightingWS !== 'undefined' && LightingWS.refresh && PlanMarkup.context === 'lighting') LightingWS.refresh();
+  },
+
+  /** Arm a Space tool from outside the palette ('draw' | 'spacedetect' | 'wallopening'). */
+  arm(kind) {
+    if (typeof PlanMarkup === 'undefined' || typeof PlanTools === 'undefined') return;
+    if (PlanMarkup.context === 'plan' && PlanMarkup.mode !== 'draw') PlanMarkup.setMode('draw');
+    if (PlanMarkup.selectedIds.size) PlanMarkup.setSelection([]);
+    const it = this.rows('building').find(r => r.kind === kind) || this.rows('building')[0];
+    PlanTools.set(PlanUI._toolFor(it.kind), { type: it.type });
+    if (PlanUI.renderPalette) PlanUI.renderPalette();
   },
 
   // ─────────────────────────── pure geometry ───────────────────────────

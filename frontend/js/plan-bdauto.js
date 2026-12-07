@@ -24,7 +24,7 @@ const PlanBdAuto = {
   ],
   DEFAULTS: {
     mode: 'walls', ways_per_board: 0, overrides: {},
-    rules: { max_points: { light: 10, socket: 6, other: 6 }, dedicated_va: 2000, spare_ways: 3, el_group_size: 4, slack_pct: 10 },
+    rules: { max_points: { light: 10, socket: 6, other: 6 }, dedicated_va: 2000, spare_ways: 3, el_group_size: 4, slack_pct: 10, cable_above_ceil: 0 },
   },
 
   // ── Settings ──────────────────────────────────────────────────────────
@@ -37,7 +37,7 @@ const PlanBdAuto = {
     c.overrides = c.overrides || {};
     c.rules = c.rules || {};
     c.rules.max_points = { ...d.rules.max_points, ...(c.rules.max_points || {}) };
-    for (const k of ['dedicated_va', 'spare_ways', 'el_group_size', 'slack_pct']) if (c.rules[k] == null) c.rules[k] = d.rules[k];
+    for (const k of ['dedicated_va', 'spare_ways', 'el_group_size', 'slack_pct', 'cable_above_ceil']) if (c.rules[k] == null) c.rules[k] = d.rules[k];
     return c;
   },
 
@@ -59,6 +59,7 @@ const PlanBdAuto = {
     if (!(f > 0)) return { error: 'Set the plan scale first (Calibrate from a known length).' };
     const m = (v) => +(v * f).toFixed(4);
     const rooms = (pm.rooms || []).filter(r => (!r.kind || r.kind === 'room') && (r.points || []).length >= 3);
+    if (!rooms.length) return { error: 'No rooms on this floor. Draw or detect the rooms first.', noRooms: true };   // circuits are grouped room by room
     const devices = [];
     let handTagged = 0;
     for (const e of pm.elements || []) {
@@ -80,7 +81,8 @@ const PlanBdAuto = {
     const req = {
       mode: st.mode, mode_overrides: st.overrides || {}, boards,
       rooms: rooms.map(r => ({ id: r.id, name: r.name, floor: 1, polygon: r.points.map(p => [m(p.x), m(p.y)]),
-        ...(Number(r.lighting && r.lighting.ceilH) > 0 ? { ceil_h: Number(r.lighting.ceilH) } : {}) })),
+        ...((typeof RoomUses !== 'undefined' ? RoomUses.ceilOf(r) : Number(r.lighting && r.lighting.ceilH)) > 0 ? { ceil_h: typeof RoomUses !== 'undefined' ? RoomUses.ceilOf(r) : Number(r.lighting.ceilH) } : {}),
+        ...(r.use ? { use: r.use } : {}) })),
       devices, containment, rules: st.rules,
     };
     if (!boards.length) return { error: 'Place a distribution board on this floor first.', req };
@@ -232,6 +234,8 @@ const PlanBdAuto = {
     this.run();
   },
   _onClick(e, m) {
+    const sg = e.target.closest('[data-space-go]');
+    if (sg) { this.close(); PlanSpace.arm(sg.dataset.spaceGo); return; }
     const b = e.target.closest('[data-pba-fix]');
     if (b) {
       const ov = JSON.parse(b.dataset.pbaFix);
@@ -254,7 +258,7 @@ const PlanBdAuto = {
     this._result = null;
     if (built.error) {
       m.querySelector('#pba-view').innerHTML = '';
-      out.innerHTML = `<div class="pba-empty">${escHtml(built.error)}</div>`;
+      out.innerHTML = built.noRooms && typeof PlanSpace !== 'undefined' ? PlanSpace.emptyHtml('Circuits are grouped room by room, and only loads inside a room are circuited: draw the rooms, or detect them from the architect’s DXF.') : `<div class="pba-empty">${escHtml(built.error)}</div>`;
       this._syncCreate(m);
       return;
     }
@@ -290,6 +294,7 @@ const PlanBdAuto = {
           ${num('ways_per_board', 'Ways per board (0 = no limit)', st.ways_per_board)}
           ${num('el_group_size', 'Ways per earth-leakage unit', r.el_group_size)}
           ${num('slack_pct', 'Cable allowance (%)', r.slack_pct)}
+          ${num('cable_above_ceil', 'Cable above the ceiling (m)', r.cable_above_ceil, 0.1)}
         </div>
       </details>
       <div id="pba-result"></div>

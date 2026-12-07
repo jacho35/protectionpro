@@ -54,7 +54,7 @@ Create writes real plan items tagged `auto: 'fire'` or `auto: 'power'`. The next
 
 ## 4. Data model (built for fire)
 
-- `room.fire = { use, ceilH, detector: 'smoke'|'heat'|'combo'|'none' (absent = auto), backgroundDb, visual }` (no `category` yet).
+- `room.fire = { detector: 'smoke'|'heat'|'combo'|'none' (absent = auto), backgroundDb, visual, cover }`; the room's use, ceiling height and escape route are the shared `room.use` / `room.ceilH` / `room.escape` (`room-uses.js`). The system category (M, L1–L5, P1, P2) is `settings.fire.category`.
   - `use` is the room use; phase 2 reuses it for the socket schedule.
   - `ceilH` falls back to `room.lighting.ceilH` when empty. A Building project with no lighting design still needs its own height field on the room panel.
 - `planMarkup.fireZones`: `{ id, name, points, color }`, a per-floor collection (`_PLAN_FLOOR_KEYS`), so floors, undo and Collab carry it without a descriptor of its own.
