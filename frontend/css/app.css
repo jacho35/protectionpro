@@ -4157,3 +4157,13 @@ body.dark-mode .tcc-cell-bad { color: #ef9a9a; }
 .tcc-grid .tcc-grid-acts button { background: none; border: none; padding: 1px 3px; color: var(--text-secondary); cursor: pointer; border-radius: 3px; font-size: 12px; line-height: 1; }
 .tcc-grid .tcc-grid-acts button:hover { background: var(--bg-secondary); color: var(--text-primary); }
 .tcc-grid .tcc-grid-acts button.active { color: var(--accent); }
+
+/* Check tables (TCC._tblRender): the results panel's rp-* tables inside the TCC tab's panes */
+.tcc-tbl { --rp-w: 100%; font-size: 12px; margin: 0 -10px; }
+.tcc-tbl .rp-body { overflow: visible; }
+.tcc-tbl .rp-note-info { background: var(--bg-secondary); color: var(--text-secondary); }
+.tcc-tbl .rp-row.tcc-row-focus td { background: rgba(0, 120, 215, .16); }
+.tcc-tbl .rp-name .tcc-grid-swatch { margin-right: 6px; }
+.tcc-tbl .rp-foot { color: var(--text-muted); font-size: 11.5px; margin: 8px 0 0; }
+.tcc-tbl .rp-empty { color: var(--text-secondary); }
+.tcc-tbl .tcc-seq-timeline { margin: 0; }
