@@ -1098,9 +1098,9 @@ const HELP_GUIDES = [
   intro: 'The TCC plots how long each protective device takes to operate at each current, so you can see whether the device nearest a fault clears it first. This guide covers finding your way around the chart; the next two cover changing settings and checking coordination.',
   steps: [
     { title: 'Open the chart',
-      html: 'Run a short-circuit study first so the chart can mark fault levels, then open <strong>Analyse ▸ Protection &amp; safety ▸ Time-Current Curves (TCC)</strong>. The tabs across the top show every device, or one voltage level at a time. <strong>Protection path</strong> on the left is a one-line of the chain from the source to the load: each device\u2019s name in its curve\u2019s colour with its ratings under it. Click a device there to select its curve (selecting a curve highlights it there too), use its eye to hide or show the curve, and its <strong>\u21E5</strong> to grade from the source to that device. An exported sheet carries the same one-line beside the plot. The chart is time against current on log scales, and the list on the right has one row per device.',
+      html: 'Run a short-circuit study first so the chart can mark fault levels, then open the <strong>TCC</strong> tab beside Single-line (or <strong>Analyse ▸ Protection &amp; safety ▸ Time-Current Curves (TCC)</strong>, or <strong>View TCC</strong> on a device). It has three columns: the one-line on the left, the chart as an A3 portrait sheet in the middle, and on the right the tables — <strong>Devices</strong> (the list and the selected device\u2019s settings), <strong>Coordination</strong>, <strong>Fault levels</strong>, <strong>Sequence</strong> and <strong>Distance</strong>. On a phone the TCC opens full screen with its tools in tabs under the chart. The tabs across the top show every device, or one voltage level at a time. <strong>Protection path</strong> on the left is a one-line of the chain from the source to the load: each device\u2019s name in its curve\u2019s colour with its ratings under it. Click a device there to select its curve (selecting a curve highlights it there too), use its eye to hide or show the curve, and its <strong>\u21E5</strong> to grade from the source to that device. An exported sheet carries the same one-line beside the plot. The chart is time against current on log scales, and the list on the right has one row per device.',
       shot: { file: 'tcc-read-1.png', alt: 'The TCC with voltage tabs, protection path, chart and device list',
-        setup: 'tcc-open', clip: '#tcc-modal .modal-content',
+        setup: 'tcc-open', clip: '#tcc-workspace',
         callouts: [
           { sel: '.tcc-tab-bar', label: 'Voltage tabs — all devices, or one level' },
           { sel: '.tcc-mini-sld', label: 'Protection path from the source to the load' },
@@ -1114,7 +1114,7 @@ const HELP_GUIDES = [
     { title: 'Move around the chart',
       html: 'Scroll to zoom. <kbd>Shift</kbd>+scroll zooms current only and <kbd>Alt</kbd>+scroll zooms time only. Drag to pan. <strong>Fit</strong>, or a double-click on the chart, frames the visible curves and fault levels. <strong>Plot ref. kV</strong> at the top right refers every device’s current to one voltage so devices either side of a transformer can be compared on the same axis. <strong>Auto</strong> uses the tab’s voltage, or the highest voltage on All Devices; the axis header shows it, with the <strong>Amps X 100</strong> style multiplier for the current ticks. A title block with the project details and the view name is drawn under the chart when there is room, and always on PNG and PDF exports.',
       shot: { file: 'tcc-read-2.png', alt: 'The chart toolbar and the reference voltage',
-        setup: 'tcc-open', clip: '#tcc-modal .modal-content',
+        setup: 'tcc-open', clip: '#tcc-workspace',
         callouts: [
           { sel: '.tcc-chart-toolbar', label: 'Zoom, fit, fault levels, cursor, compare' },
           { sel: '.tcc-voltage-ref', label: 'Reference voltage for scaling' },
@@ -1122,7 +1122,7 @@ const HELP_GUIDES = [
     { title: 'Choose which fault levels show',
       html: '<strong>Faults</strong> shows or hides the fault levels. Each curve gets two arrows in its own colour: an open arrow down from the top axis at the lowest fault it has to clear, and a solid arrow up from the bottom axis at the highest fault it carries, each labelled with the current. Point at (or tap) an arrow to see the bus, the kind of fault and the trip time there. Two dashed lines, <strong>Isc max</strong> and <strong>If min</strong>, mark the highest and lowest fault at the buses in scope. The arrow beside the button chooses what is shown: three-phase, single line to ground and peak; the devices on the path, at this voltage, or everywhere; and the arrows, the Isc / If lines, the working range on each curve and the trip times at the highest and lowest fault.',
       shot: { file: 'tcc-read-3.png', alt: 'The fault display options menu',
-        setup: 'tcc-faults', clip: '#tcc-modal .modal-content',
+        setup: 'tcc-faults', clip: '#tcc-workspace',
         callouts: [
           { sel: '#btn-tcc-faults, #btn-tcc-fault-markers', label: 'Show or hide fault levels' },
           { sel: '.tcc-fault-menu', label: 'Which levels, and for which devices' },
@@ -1130,14 +1130,14 @@ const HELP_GUIDES = [
     { title: 'Read every device at one current',
       html: 'Press <strong>Cursor</strong> and click a current on the plot. A panel lists each device’s trip time at that current, so you can read the grading at a fault without following curves by eye. Click elsewhere on the plot to move it, or pick a fault level to snap to.',
       shot: { file: 'tcc-read-4.png', alt: 'The cursor placed on the chart with each device’s trip time listed',
-        setup: 'tcc-cursor', clip: '#tcc-modal .modal-content',
+        setup: 'tcc-cursor', clip: '#tcc-workspace',
         callouts: [
           { sel: '.tcc-cursor-panel', label: 'Trip time of every device at the cursor current' },
         ] } },
     { title: 'Compare two arrangements',
       html: '<strong>Compare</strong> puts two tabs side by side, for example the 11 kV and 0.4 kV views, or a before and after. The <em>View</em> bar above the chart keeps saved arrangements: which devices are shown, the zoom and the fault display.',
       shot: { file: 'tcc-read-5.png', alt: 'Two tabs shown side by side',
-        setup: 'tcc-compare', clip: '#tcc-modal .modal-content',
+        setup: 'tcc-compare', clip: '#tcc-workspace',
         callouts: [
           { sel: '#btn-tcc-compare', label: 'Compare' },
           { sel: '.tcc-view-bar', label: 'Saved views' },
@@ -1156,7 +1156,7 @@ const HELP_GUIDES = [
     { title: 'Select a device',
       html: 'Click a device’s row in the list, or its curve on the chart. The <strong>Selected device</strong> panel shows its settings, and its curve is highlighted. The row’s buttons centre the chart on it, show only that one (solo), or hide it.',
       shot: { file: 'tcc-settings-1.png', alt: 'A breaker selected with its settings in the Selected device panel',
-        setup: 'tcc-select', clip: '#tcc-modal .modal-content',
+        setup: 'tcc-select', clip: '#tcc-workspace',
         callouts: [
           { sel: '.tcc-device-item', text: 'CB-M1', label: 'The selected device' },
           { sel: '.tcc-inspector', label: 'Its settings — change a value and the curve moves' },
@@ -1166,14 +1166,14 @@ const HELP_GUIDES = [
     { title: 'Try a device that is not on the diagram',
       html: '<strong>+ Add device</strong> opens a small form to add a breaker, fuse or relay curve to the chart from the libraries, or from your own data. It is a way to test grading before you commit a device to the single line.',
       shot: { file: 'tcc-settings-2.png', alt: 'The Add device form',
-        setup: 'tcc-add', clip: '#tcc-modal .modal-content',
+        setup: 'tcc-add', clip: '#tcc-workspace',
         callouts: [
           { sel: '.tcc-add-popover', label: 'Choose the device and its settings' },
         ] } },
     { title: 'Save the arrangement as a view',
       html: 'When the chart shows what you want, <strong>Save as…</strong> stores it as a named view. You choose what it remembers: the path and grading point, which curves are shown, the zoom, colours and label positions, the fault display, the cursor, and the grading margin. The plot reference kV is saved with the zoom. Device settings are not part of a view; they stay on the diagram, so a view always shows the current ones. Pick a view from the list to return to it.',
       shot: { file: 'tcc-settings-3.png', alt: 'The Save this arrangement as a view dialog',
-        setup: 'tcc-saveas', clip: '#tcc-modal',
+        setup: 'tcc-saveas', clip: '#tcc-workspace',
         callouts: [
           { sel: '.tcc-save-card, .tcc-sv-include', label: 'What the view remembers' },
         ] } },
@@ -1183,15 +1183,15 @@ const HELP_GUIDES = [
 
 // ───────────────────────────────────────────────────────────────────────────
 { id: 'tcc-coordination', group: 'protection', title: 'Check coordination and the trip sequence',
-  where: 'TCC ▸ the checks panel at the bottom', time: '8 min', phone: 'Use a wider screen',
-  intro: 'Coordination means the device nearest a fault clears it and the ones behind it stay in. The checks panel tests every upstream and downstream pair for you, proposes fixes, and verifies the order devices operate in for a fault at a chosen bus.',
+  where: 'TCC ▸ the tables on the right', time: '8 min', phone: 'Use a wider screen',
+  intro: 'Coordination means the device nearest a fault clears it and the ones behind it stay in. The Coordination tab tests every upstream and downstream pair for you, proposes fixes, and verifies the order devices operate in for a fault at a chosen bus.',
   steps: [
     { title: 'Set the grading margin',
-      html: 'In the <strong>Coordination</strong> tab of the checks panel, <strong>Grading margin</strong> is the minimum time an upstream device must be slower than the one below it. The default is 0.3 s; use what your design basis requires.' },
+      html: 'In the <strong>Coordination</strong> tab of the tables on the right, <strong>Grading margin</strong> is the minimum time an upstream device must be slower than the one below it. The default is 0.3 s; use what your design basis requires.' },
     { title: 'Detect miscoordination',
       html: 'Press <strong>Detect miscoordination</strong>. Each problem is listed with a severity, what is wrong (for example <em>trips at the same time as \u2014 race condition</em>), the current it was found at, and the trip times of both devices. Below it, the pair table lists every upstream and downstream pair with its status (Pass, Note or Fail), the margin you have and the margin required. Click a row to show that pair on the chart; <strong>Fails only</strong> hides the rest.',
       shot: { file: 'tcc-coordination-1.png', alt: 'A miscoordination reported between two breakers',
-        setup: 'tcc-coord', clip: '#tcc-modal .modal-content',
+        setup: 'tcc-coord', clip: '#tcc-workspace',
         callouts: [
           { sel: '#btn-tcc-detect-miscord', label: 'Detect miscoordination' },
           { sel: '.tcc-coord-table', label: 'The issue: which devices, at what current, and their trip times' },
@@ -1199,7 +1199,7 @@ const HELP_GUIDES = [
     { title: 'Let it propose a fix',
       html: '<strong>Auto-coordinate\u2026</strong> works out setting changes that give the grading margin and previews them on the chart before you keep them; nothing changes on the diagram until you accept. When no setting can do it, it says so and names the pair. Here no long-time delay class gives enough margin, so the answer is a different device or rating.',
       shot: { file: 'tcc-coordination-2.png', alt: 'Auto-coordinate reporting a pair it could not coordinate',
-        setup: 'tcc-autocoord', clip: '#tcc-modal .modal-content',
+        setup: 'tcc-autocoord', clip: '#tcc-workspace',
         callouts: [
           { sel: '#btn-tcc-auto-coord', label: 'Auto-coordinate' },
           { sel: '.tcc-coord-info', label: 'What it changed, and what it could not coordinate' },
@@ -1207,7 +1207,7 @@ const HELP_GUIDES = [
     { title: 'Verify the order of operation',
       html: 'On the <strong>Sequence</strong> tab, <strong>Verify sequence</strong> walks each faulted bus and lists the order devices operate in: primary, then backup, then final, with each trip time and the margin to the next. A device that sees the fault but has no trip path is flagged. Run it for the minimum fault too, since a backup that grades well at maximum fault can be very slow at the end of a long feeder.',
       shot: { file: 'tcc-coordination-3.png', alt: 'The Sequence tab with the verified trip order for each bus',
-        setup: 'tcc-sequence', clip: '#tcc-modal .modal-content',
+        setup: 'tcc-sequence', clip: '#tcc-workspace',
         callouts: [
           { sel: '#btn-tcc-verify-seq', label: 'Verify sequence' },
         ] } },
@@ -1832,6 +1832,7 @@ const HELP_GUIDE_LINKS = [
   { after: '.ws-dialog-note', guide: 'project-types' },
   { after: '#project-quoted-chip', guide: 'quoted', when: () => typeof Quote !== 'undefined' && Quote.isQuoted() },
   { before: '#tcc-modal .tcc-header-actions', guide: 'tcc-read' },
+  { before: '#tcc-ws-sheet-tools', guide: 'tcc-read' },
   { before: '#retic-tcc-modal .modal-close', guide: 'retic-earth-fault' },
   { before: '#retic-diagram-modal .modal-close', guide: 'retic-earth-fault', when: () => typeof ReticDiagram !== 'undefined' },
   { before: '#tsl-config-modal .modal-close', guide: 'study-powerflow' },

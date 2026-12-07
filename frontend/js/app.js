@@ -89,6 +89,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // guarantees mutual exclusion and owns the tab-button state so a third
   // workspace can't be left half-shown.
   function switchWorkspace(name) {
+    // Phones and short screens keep the TCC as its compact full-screen dialog
+    if (name === 'tcc' && typeof TCC !== 'undefined' && TCC.useModal()) { TCC.open(); return; }
     const appc = document.getElementById('app-container');
     const reticWs = document.getElementById('retic-workspace');
     const planWs = document.getElementById('plan-workspace');
@@ -115,6 +117,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof LightingWS !== 'undefined' && LightingWS._active && !lightPane) LightingWS.deactivate();
     if (typeof LightOverview !== 'undefined' && LightOverview._active && name !== 'lightov') LightOverview.deactivate();
     if (typeof Overview !== 'undefined' && Overview._active && name !== 'overview') Overview.deactivate();
+    if (typeof TCC !== 'undefined' && TCC._wsActive && name !== 'tcc') TCC.deactivateWorkspace();
+    const tccWs = document.getElementById('tcc-workspace');
 
     appc.style.display = (name === 'sld') ? '' : 'none';
     if (reticWs) reticWs.style.display = (name === 'retic') ? 'flex' : 'none';
@@ -128,6 +132,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (lWs) lWs.style.display = lightPane ? 'flex' : 'none';
     if (loWs) loWs.style.display = (name === 'lightov') ? 'flex' : 'none';
     if (ovWs) ovWs.style.display = (name === 'overview') ? 'flex' : 'none';
+    if (tccWs) tccWs.style.display = (name === 'tcc') ? 'flex' : 'none';
     window.activeWorkspace = name;
     // Mobile: flag secondary workspaces so the phone CSS hides SLD-only chrome
     // (FABs, selection bar, Components/Analysis nav) and fits the workspace
@@ -157,6 +162,7 @@ document.addEventListener('DOMContentLoaded', () => {
     else if (lightPane && typeof LightingWS !== 'undefined') { LightingWS.activate(name === 'sports' ? 'sports' : null); }
     else if (name === 'lightov' && typeof LightOverview !== 'undefined') { LightOverview.activate(); }
     else if (name === 'overview' && typeof Overview !== 'undefined') { Overview.activate(); }
+    else if (name === 'tcc' && typeof TCC !== 'undefined') { TCC.activateWorkspace(); }
     // The results panel: docked on the single line, only Issues elsewhere.
     if (typeof ResultsPanel !== 'undefined' && ResultsPanel.render) ResultsPanel.render(true);
   }
@@ -175,6 +181,7 @@ document.addEventListener('DOMContentLoaded', () => {
     ['sports', 'btn-workspace-sports'],
     ['lightov', 'btn-workspace-lightov'],
     ['overview', 'btn-workspace-overview'],
+    ['tcc', 'btn-workspace-tcc'],
   ]) {
     document.getElementById(id)?.addEventListener('click', () => switchWorkspace(name));
   }

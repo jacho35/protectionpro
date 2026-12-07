@@ -724,7 +724,8 @@ async function openTcc(page, { miscord = false } = {}) {
   await runStudy(page, '#btn-run-fault', 'faultResults');
   await closeModals(page);
   await page.click('#menu-analyse .toolbar-menu-btn'); await page.click('#btn-tcc');
-  await page.waitForSelector('#tcc-modal .tcc-canvas-wrap');
+  // Desktop opens the TCC tab (the dialog only on phones)
+  await page.waitForSelector('#tcc-workspace .tcc-canvas-wrap', { state: 'visible' });
   await page.waitForTimeout(1200);
 }
 
@@ -747,15 +748,16 @@ Object.assign(SETUPS, {
   }, viewport: TCC_VP },
   'tcc-add': { run: async (page) => { await openTcc(page); await page.getByRole('button', { name: '+ Add device' }).click(); await page.waitForTimeout(500); }, viewport: TCC_VP },
   'tcc-saveas': { run: async (page) => { await openTcc(page); await page.click('#btn-tcc-view-saveas'); await page.waitForTimeout(500); }, viewport: TCC_VP },
-  'tcc-coord': { run: async (page) => { await openTcc(page, { miscord: true }); await page.click('#btn-tcc-detect-miscord'); await page.waitForTimeout(900); }, viewport: TCC_VP },
+  'tcc-coord': { run: async (page) => { await openTcc(page, { miscord: true }); await page.click('.tcc-side-tab[data-side-tab="coord"]'); await page.click('#btn-tcc-detect-miscord'); await page.waitForTimeout(900); }, viewport: TCC_VP },
   'tcc-autocoord': { run: async (page) => {
     await openTcc(page, { miscord: true });
+    await page.click('.tcc-side-tab[data-side-tab="coord"]');
     await page.click('#btn-tcc-detect-miscord'); await page.waitForTimeout(600);
     await page.click('#btn-tcc-auto-coord'); await page.waitForTimeout(1500);
   }, viewport: TCC_VP },
   'tcc-sequence': { run: async (page) => {
     await openTcc(page);
-    await page.locator('.tcc-drawer-tab', { hasText: 'Sequence' }).click();
+    await page.click('.tcc-side-tab[data-side-tab="seq"]');
     await page.click('#btn-tcc-verify-seq'); await page.waitForTimeout(1200);
   }, viewport: TCC_VP },
 

@@ -95,6 +95,7 @@
           <button id="btn-workspace-overview" class="workspace-tab" role="tab" aria-selected="false" title="Is the project OK? Every workspace with its results and verdict, Calculate all and the issues" hidden>Overview</button>
           <button id="btn-workspace-lightov" class="workspace-tab" role="tab" aria-selected="false" title="Every lighting design with its verdict, Calculate all and the report" hidden>Overview</button>
           <button id="btn-workspace-sld" class="workspace-tab active" role="tab" aria-selected="true">SLD</button>
+          <button id="btn-workspace-tcc" class="workspace-tab" role="tab" aria-selected="false" title="Time-current curves: the one-line, the TCC sheet and every device's settings and checks" hidden>TCC</button>
           <button id="btn-workspace-retic" class="workspace-tab" role="tab" aria-selected="false" title="LV reticulation / ADMD demand design">Reticulation</button>
           <button id="btn-workspace-streetlight" class="workspace-tab" role="tab" aria-selected="false" title="Street lighting circuits — volt drop per pole, earth loop and phase balance">Street lighting</button>
           <button id="btn-workspace-plan" class="workspace-tab" role="tab" aria-selected="false" title="Plan markup — site &amp; floor-plan drawings">Plan</button>
@@ -581,6 +582,15 @@
   <div id="overview-workspace" style="display:none"></div>
   <div id="wifi-workspace" style="display:none"></div>
   <div id="cctv-workspace" style="display:none"></div>
+  <!-- TCC WORKSPACE — TCC._mountWorkspace() moves the TCC content here (phones keep the #tcc-modal) -->
+  <div id="tcc-workspace" style="display:none">
+    <div class="tcc-ws-toolbar" id="tcc-ws-toolbar">
+      <span class="tcc-ws-title">Time-current curves</span>
+      <span class="tcc-ws-chart-tools" id="tcc-ws-chart-tools"></span>
+      <span class="tcc-toolbar-spacer"></span>
+      <span class="tcc-ws-sheet-tools" id="tcc-ws-sheet-tools"></span>
+    </div>
+  </div>
   <div id="quantities-workspace" style="display:none"></div>
 
   <!-- STREET LIGHTING WORKSPACE (Reticulation) — built by js/streetlight.js -->
@@ -1971,6 +1981,14 @@
         </div>
         <!-- Side panel -->
         <div class="tcc-side-panel">
+          <!-- Tables panel tabs: shown in the TCC workspace (the checks drawer moves in under them) -->
+          <div class="tcc-side-tabs" id="tcc-side-tabs" role="tablist" aria-label="Devices and checks" hidden>
+            <button role="tab" class="tcc-side-tab active" data-side-tab="devices" aria-selected="true">Devices</button>
+            <button role="tab" class="tcc-side-tab" data-side-tab="coord" aria-selected="false">Coordination</button>
+            <button role="tab" class="tcc-side-tab" data-side-tab="fault" aria-selected="false">Fault levels</button>
+            <button role="tab" class="tcc-side-tab" data-side-tab="seq" aria-selected="false">Sequence</button>
+            <button role="tab" class="tcc-side-tab" data-side-tab="dist" aria-selected="false">Distance (21)</button>
+          </div>
           <div class="tcc-panel-section" id="tcc-devices-section">
             <div class="tcc-panel-heading">
               <h4>Devices</h4>
