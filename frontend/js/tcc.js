@@ -3882,7 +3882,7 @@ const TCC = {
     if (saved && typeof saved === 'object') {
       if (this.LABEL_MODES.includes(saved.mode)) o.mode = saved.mode;
       for (const [id, c] of Object.entries(saved.dev || {})) {
-        if (c && typeof c === 'object') o.dev[id] = { hide: Array.isArray(c.hide) ? [...c.hide] : [], note: typeof c.note === 'string' ? c.note : '' };
+        if (c && typeof c === 'object') o.dev[id] = { hide: Array.isArray(c.hide) ? [...c.hide] : [], note: typeof c.note === 'string' ? c.note : '', off: c.off === true };
       }
     }
     return o;
@@ -3891,7 +3891,9 @@ const TCC = {
   _saveLabels(dirty = true) {
     const o = this._lb();
     const dev = {};
-    for (const [id, c] of Object.entries(o.dev)) if ((c.hide && c.hide.length) || c.note) dev[id] = { hide: [...(c.hide || [])], note: c.note || '' };
+    for (const [id, c] of Object.entries(o.dev)) {
+      if ((c.hide && c.hide.length) || c.note || c.off) dev[id] = { hide: [...(c.hide || [])], note: c.note || '', ...(c.off ? { off: true } : {}) };
+    }
     AppState.tccLabels = { mode: o.mode, dev };
     if (dirty) AppState.dirty = true;
   },
@@ -3899,6 +3901,23 @@ const TCC = {
   _labelModeNow() {
     const m = this._lb().mode;
     return m === 'boxes' && this._narrowPlot ? 'short' : m;
+  },
+  // One device's label switched off (the Labels setting still rules the rest)
+  _labelOff(dev) { const c = dev && this._lb().dev[dev.id]; return !!(c && c.off); },
+  _toggleDeviceLabel(idx) {
+    const dev = this.devices[idx];
+    if (!dev) return;
+    const lb = this._lb();
+    const c = lb.dev[dev.id] || (lb.dev[dev.id] = { hide: [], note: '' });
+    c.off = !c.off;
+    this._saveLabels();
+    this._renderDeviceList();
+    this._renderMiniSLD();
+    this._renderCalloutEditor();
+    this.render();
+  },
+  _labelBtnSvg(on) {
+    return '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1.5"/>' + (on ? '' : '<path d="M1 1l22 22"/>') + '</svg>';
   },
   setLabelMode(mode) {
     if (!this.LABEL_MODES.includes(mode)) return;
@@ -4082,12 +4101,15 @@ const TCC = {
     const hide = new Set(c.hide || []);
     const lines = this._calloutLines(dev);
     const mode = this._lb().mode;
+    const off = !!c.off;
     host.innerHTML = `<div class="tcc-callout-title">Callout</div>
-      ${mode !== 'boxes' ? `<div class="tcc-coord-info">Shown when Labels is set to Boxes.</div>` : ''}
-      ${lines.slice(1).map(l => `<label class="tcc-callout-line"><input type="checkbox" data-co-line="${escHtml(l.key)}" ${hide.has(l.key) ? '' : 'checked'}><span>${escHtml(l.text)}</span></label>`).join('')}
+      <label class="tcc-callout-line tcc-callout-show"><input type="checkbox" data-co-show ${off ? '' : 'checked'}><span>Show this device’s label</span></label>
+      ${off ? '' : mode !== 'boxes' ? `<div class="tcc-coord-info">Shown when Labels is set to Boxes.</div>` : ''}
+      ${off ? '' : lines.slice(1).map(l => `<label class="tcc-callout-line"><input type="checkbox" data-co-line="${escHtml(l.key)}" ${hide.has(l.key) ? '' : 'checked'}><span>${escHtml(l.text)}</span></label>`).join('')}
       <textarea class="tcc-callout-note" rows="2" placeholder="Note on the callout (each line is a line in the box)" aria-label="Note on the callout">${escHtml(c.note || '')}</textarea>
       <button type="button" class="btn-small" data-co-reset ${(dev.labelOffsetX || dev.labelOffsetY) ? '' : 'disabled'}>Put the box back</button>`;
     const entry = () => (this._lb().dev[dev.id] || (this._lb().dev[dev.id] = { hide: [], note: '' }));
+    host.querySelector('[data-co-show]').addEventListener('change', () => this._toggleDeviceLabel(this.devices.indexOf(dev)));
     host.querySelectorAll('[data-co-line]').forEach(cb => cb.addEventListener('change', () => {
       const e = entry(), set = new Set(e.hide);
       if (cb.checked) set.delete(cb.dataset.coLine); else set.add(cb.dataset.coLine);
@@ -4107,7 +4129,7 @@ const TCC = {
   // ── Draw label with offset + register hit rect ──
   _drawLabel(ctx, dev, baseX, baseY, text) {
     const mode = this._labelModeNow();
-    if (mode === 'off') return;
+    if (mode === 'off' || this._labelOff(dev)) return;
     // A busy chart names only the curve you are on; boxes are a sheet's record of every setting, so they all stay
     if (this._busy && mode !== 'boxes') {
       const i = this.devices.indexOf(dev);
@@ -5787,12 +5809,14 @@ const TCC = {
           const i = this.devices.indexOf(d);
           const s = this._gridStatus(d);
           const sel = i === this.selectedDeviceIndex, ep = i === this._miniSLDEndpointDeviceIdx, solo = i === this._soloIdx;
+          const lbOn = !this._labelOff(d);
           html += `<tr data-index="${i}" class="${sel ? 'tcc-selected' : ''}${d.visible ? '' : ' tcc-hidden'}">
             <td class="tcc-grid-lead"><span class="tcc-grid-dot tcc-grid-dot-${s.st}" data-index="${i}" title="${escHtml(s.title)}"></span></td>
             <th class="tcc-grid-name" scope="row"><span class="tcc-grid-swatch" style="background:${escHtml(d.color)}"></span><span class="tcc-grid-label" title="${escHtml(d.name + ' — ' + this._deviceSummary(d))}">${escHtml(d.name)}</span><span class="tcc-grid-kv">${d.voltage_kv ? escHtml(+(+d.voltage_kv).toFixed(3)) + ' kV' : ''}</span></th>
             ${cells[r].map(c => `<td>${c}</td>`).join('')}
             <td class="tcc-grid-acts">
               <button class="tcc-device-toggle" data-index="${i}" aria-pressed="${d.visible}" aria-label="${d.visible ? 'Hide' : 'Show'} ${escHtml(d.name)} curve" title="${d.visible ? 'Hide curve' : 'Show curve'}">${d.visible ? eyeOn : eyeOff}</button>
+              <button class="tcc-device-label ${lbOn ? '' : 'off'}" data-index="${i}" aria-pressed="${lbOn}" aria-label="${lbOn ? 'Hide' : 'Show'} ${escHtml(d.name)} label" title="${lbOn ? 'Hide this label' : 'Show this label'}">${this._labelBtnSvg(lbOn)}</button>
               <button class="tcc-device-endpoint ${ep ? 'active' : ''}" data-index="${i}" aria-pressed="${ep}" aria-label="Furthest grading point" title="${ep ? 'Clear path endpoint' : 'Set as furthest grading point'}">⇥</button>
               <button class="tcc-device-solo ${solo ? 'active' : ''}" data-index="${i}" aria-pressed="${solo}" aria-label="Show only ${escHtml(d.name)}" title="${solo ? 'Restore the other curves' : 'Show only this curve'}">◎</button>
             </td></tr>`;
@@ -5808,6 +5832,7 @@ const TCC = {
     list.querySelectorAll('.tcc-device-toggle').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); this._toggleDeviceVisible(idxOf(b)); }));
     list.querySelectorAll('.tcc-device-endpoint').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); this._toggleEndpoint(idxOf(b)); }));
     list.querySelectorAll('.tcc-device-solo').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); this._soloDevice(idxOf(b)); }));
+    list.querySelectorAll('.tcc-device-label').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); this._toggleDeviceLabel(idxOf(b)); }));
     list.querySelectorAll('.tcc-group-toggle').forEach(b => b.addEventListener('click', () => {
       const k = b.dataset.sec;
       if (this._collapsedGroups.has(k)) this._collapsedGroups.delete(k); else this._collapsedGroups.add(k);
@@ -8863,6 +8888,7 @@ const TCC = {
       const sub = n.link ? 'drawn above — click to go there' : (n.rating.join(' · ') + (folded ? `${n.rating.length ? ' · ' : ''}${count(n)} below` : ''));
       const st = curve ? this._gridStatus(dev) : null;
       const ep = curve && n.idx === this._miniSLDEndpointDeviceIdx;
+      const lbOff = curve && this._labelOff(dev);
       html += `<div class="${cls.join(' ')}" role="treeitem" aria-level="${depth + 1}"${foldable ? ` aria-expanded="${!folded}"` : ''} data-ol-key="${escHtml(n.key)}" data-tcc-idx="${curve ? n.idx : -1}" style="--ol-pad:${depth * 16}px${color ? `;--ol-c:${escHtml(color)}` : ''}" title="${escHtml(name + (n.rating.length ? ' — ' + n.rating.join(', ') : ''))}">
         <span class="tcc-ol-indent" aria-hidden="true"></span>
         ${foldable ? `<button type="button" class="tcc-ol-fold" data-ol-fold="${escHtml(n.key)}" aria-label="${folded ? 'Expand' : 'Collapse'} ${escHtml(name)}">${folded ? '▸' : '▾'}</button>` : '<span class="tcc-ol-fold-sp"></span>'}
@@ -8870,6 +8896,7 @@ const TCC = {
         <span class="tcc-ol-text"><span class="tcc-ol-name">${escHtml(name)}</span>${sub ? `<span class="tcc-ol-sub">${escHtml(sub)}</span>` : ''}</span>
         ${st ? `<span class="tcc-grid-dot tcc-grid-dot-${st.st}" data-index="${n.idx}" title="${escHtml(st.title)}"></span>` : ''}
         ${curve ? `<button type="button" class="tcc-ol-btn" data-ol-eye="${n.idx}" aria-pressed="${dev.visible}" aria-label="${dev.visible ? 'Hide' : 'Show'} ${escHtml(dev.name)} curve" title="${dev.visible ? 'Hide curve' : 'Show curve'}">${dev.visible ? eyeOn : eyeOff}</button>
+        <button type="button" class="tcc-ol-btn${lbOff ? ' muted' : ''}" data-ol-lbl="${n.idx}" aria-pressed="${!lbOff}" aria-label="${lbOff ? 'Show' : 'Hide'} ${escHtml(dev.name)} label" title="${lbOff ? 'Show this label' : 'Hide this label'}">${this._labelBtnSvg(!lbOff)}</button>
         <button type="button" class="tcc-ol-btn${ep ? ' on' : ''}" data-ol-ep="${n.idx}" aria-pressed="${ep}" aria-label="${ep ? 'Clear the grading point' : 'Grade from the source to ' + escHtml(dev.name)}" title="${ep ? 'Clear the grading point' : 'Grade from the source to here'}">⇥</button>` : ''}
       </div>`;
     }
@@ -8885,6 +8912,8 @@ const TCC = {
         if (f) { const k = f.dataset.olFold; if (this._olFolded.has(k)) this._olFolded.delete(k); else this._olFolded.add(k); this._renderMiniSLD(); return; }
         const eye = e.target.closest('[data-ol-eye]');
         if (eye) { this._toggleDeviceVisible(+eye.dataset.olEye); return; }
+        const lbl = e.target.closest('[data-ol-lbl]');
+        if (lbl) { this._toggleDeviceLabel(+lbl.dataset.olLbl); return; }
         const epb = e.target.closest('[data-ol-ep]');
         if (epb) { this._toggleEndpoint(+epb.dataset.olEp); return; }
         const row = e.target.closest('.tcc-ol-row');
