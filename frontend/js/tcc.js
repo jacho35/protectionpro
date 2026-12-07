@@ -316,8 +316,12 @@ const TCC = {
         this.canvas.style.cursor = '';
       }
       if (this._labelDrag) {
+        const ld = this._labelDrag;
         this._labelDrag = null;
         this.canvas.style.cursor = '';
+        // A click on a label (no drag) selects its curve; a drag keeps the selection
+        if (!ld.moved && e.type === 'pointerup') this.selectDevice(ld.devIndex);
+        else this._renderCalloutEditor();
       }
       if (this._pan) {
         const moved = this._pan.moved;
@@ -409,6 +413,9 @@ const TCC = {
       this._setDrawerOpen(drawer.classList.contains('tcc-drawer-collapsed'));
     });
     this._showDrawerTab('coord');
+
+    // Labels: settings boxes / short names / off
+    document.getElementById('tcc-labels-mode')?.addEventListener('change', (e) => this.setLabelMode(e.target.value));
 
     // Pinned cursor
     bind('btn-tcc-cursor', () => { this._setCursorMode(this._cursor == null); this.render(); });
@@ -650,16 +657,17 @@ const TCC = {
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
 
-    // Check if click is on a label
-    for (const lr of this._labelRects) {
+    // Check if click is on a label (topmost first: the selected device's box is drawn last)
+    for (const lr of [...this._labelRects].reverse()) {
       if (mx >= lr.x && mx <= lr.x + lr.w && my >= lr.y && my <= lr.y + lr.h) {
         const dev = this.devices[lr.devIndex];
         this._labelDrag = {
           devIndex: lr.devIndex,
           startX: mx,
           startY: my,
-          origOX: dev.labelOffsetX || 0,
-          origOY: dev.labelOffsetY || 0,
+          origOX: lr.ox != null ? lr.ox : (dev.labelOffsetX || 0),
+          origOY: lr.oy != null ? lr.oy : (dev.labelOffsetY || 0),
+          noDrag: !!lr.noDrag, // a name standing in for a box on a crowded chart: click only
         };
         this.canvas.style.cursor = 'grabbing';
         e.preventDefault();
@@ -674,6 +682,8 @@ const TCC = {
     const my = e.clientY - rect.top;
     const drag = this._labelDrag;
 
+    if (Math.abs(mx - drag.startX) + Math.abs(my - drag.startY) > 3) drag.moved = true;
+    if (!drag.moved || drag.noDrag) return;
     const dev = this.devices[drag.devIndex];
     dev.labelOffsetX = drag.origOX + (mx - drag.startX);
     dev.labelOffsetY = drag.origOY + (my - drag.startY);
@@ -867,7 +877,10 @@ const TCC = {
       d.style = {};
       for (const dev of this.devices) {
         d.style[dev.id] = { color: dev.color, lx: Math.round(dev.labelOffsetX || 0), ly: Math.round(dev.labelOffsetY || 0) };
+        const co = this._lb().dev[dev.id];
+        if (co && ((co.hide && co.hide.length) || co.note)) d.style[dev.id].co = { hide: [...(co.hide || [])], note: co.note || '' };
       }
+      d.labels = this._lb().mode;
     }
     if (inc.cursor) {
       d.cursor = this._cursor != null ? this._round6(this._cursor) : null;
@@ -915,7 +928,12 @@ const TCC = {
         if (st.color) dev.color = st.color;
         dev.labelOffsetX = st.lx || 0;
         dev.labelOffsetY = st.ly || 0;
+        // Views saved before callouts carry no `co`: the device keeps its project callout
+        if (st.co) this._lb().dev[id] = { hide: [...(st.co.hide || [])], note: st.co.note || '' };
       }
+      if (this.LABEL_MODES.includes(d.labels)) this._lb().mode = d.labels;
+      this._saveLabels(false);
+      this._syncLabelsSelect();
     }
     if (inc.margin && typeof d.gradingMargin === 'number') this.setGradingMargin(d.gradingMargin, false);
     if (inc.faults && d.faults) {
@@ -1150,7 +1168,7 @@ const TCC = {
       curves: `${shown} shown, ${this.devices.length - shown} hidden`,
       zoom: (this._zoomedSinceFit ? `${fmt(this.currentMin, 'A')} – ${fmt(this.currentMax, 'A')} · ${fmt(this.timeMin, 's')} – ${fmt(this.timeMax, 's')}` : 'Fit to the curves') +
         ` · ${this._refMode === 'auto' ? 'auto reference kV' : this.referenceVoltage ? 'plot ref. ' + this.referenceVoltage + ' kV' : 'device amps'}`,
-      style: 'Keeps the same colour per device in reports',
+      style: `Label positions, callout text and labels: ${this._lb().mode}; keeps the same colour per device in reports`,
       cursor: this._cursor != null ? `${Math.round(this._cursor)} A cursor` : 'Cursor off',
       margin: `${this.gradingMargin} s`,
       faults: this.showFaultMarkers ? `${this._fo().scope === 'path' ? 'This path' : this._fo().scope === 'voltage' ? 'Same voltage' : 'Every bus'} \u00B7 ${this._faultStripKinds().map(k => k.label).join(' ')}` : 'Faults hidden',
@@ -1322,6 +1340,8 @@ const TCC = {
 
   _resetTransientState() {
     this.faultOpts = null; // re-read from the project
+    this._labelsCfg = null;
+    this._syncLabelsSelect();
     this._faultTip = null;
     this._faultPaneAll = false;
     this._viewId = null;
@@ -2527,6 +2547,7 @@ const TCC = {
 
     // Draw each device curve (filtered by tab)
     this._labelRects = [];
+    this._pendingCallouts = [];
     this._curveHandles = [];
     const savedTabId = this.activeTabId;
     this.activeTabId = tabId;
@@ -2573,6 +2594,9 @@ const TCC = {
 
     // Draw fault current markers
     this._drawFaultMarkers(ctx);
+
+    // Settings callouts (Labels: boxes)
+    this._drawCallouts(ctx);
 
     // Auto-coordinate preview: previous curves as faint dashes, pair margin band, pinned cursor
     if (single) {
@@ -3615,18 +3639,263 @@ const TCC = {
     this._registerCBHandles(dev);
   },
 
+  // ── Labels: settings callout boxes (ETAP style), short names, or none ──
+  // Mode and per-device edits (hidden lines, a free note) live in the project
+  // (`AppState.tccLabels`) and in a view's style part; a box's position is the
+  // device's label offset, saved with the view like a short label's.
+  LABEL_MODES: ['boxes', 'short', 'off'],
+  _labelsCfg: null,
+  _pendingCallouts: [],
+
+  _labelsFrom(saved) {
+    const o = { mode: 'boxes', dev: {} };
+    if (saved && typeof saved === 'object') {
+      if (this.LABEL_MODES.includes(saved.mode)) o.mode = saved.mode;
+      for (const [id, c] of Object.entries(saved.dev || {})) {
+        if (c && typeof c === 'object') o.dev[id] = { hide: Array.isArray(c.hide) ? [...c.hide] : [], note: typeof c.note === 'string' ? c.note : '' };
+      }
+    }
+    return o;
+  },
+  _lb() { return this._labelsCfg || (this._labelsCfg = this._labelsFrom(AppState.tccLabels)); },
+  _saveLabels(dirty = true) {
+    const o = this._lb();
+    const dev = {};
+    for (const [id, c] of Object.entries(o.dev)) if ((c.hide && c.hide.length) || c.note) dev[id] = { hide: [...(c.hide || [])], note: c.note || '' };
+    AppState.tccLabels = { mode: o.mode, dev };
+    if (dirty) AppState.dirty = true;
+  },
+  // A phone-width chart has no room for boxes: it keeps the short names
+  _labelModeNow() {
+    const m = this._lb().mode;
+    return m === 'boxes' && this._narrowPlot ? 'short' : m;
+  },
+  setLabelMode(mode) {
+    if (!this.LABEL_MODES.includes(mode)) return;
+    this._lb().mode = mode;
+    this._saveLabels();
+    this._syncLabelsSelect();
+    this._renderCalloutEditor();
+    this.render();
+  },
+  _syncLabelsSelect() {
+    const sel = document.getElementById('tcc-labels-mode');
+    if (sel) sel.value = this._lb().mode;
+  },
+
+  // The settings a device's box lists: [{ key, text }]; the first line (the name) always shows
+  _calloutLines(dev) {
+    const n = (v, d = 3) => (v == null || !isFinite(+v)) ? '' : String(+(+v).toPrecision(d));
+    const props = this._devProps(dev) || {};
+    const L = [{ key: 'name', text: dev.name }];
+    const add = (key, text) => { if (text) L.push({ key, text }); };
+    const bc = parseFloat(props.breaking_capacity_ka);
+    if (dev.deviceType === 'relay') {
+      add('type', `${dev.relayType || '50/51'} · ${dev.curveName}`);
+      const ct = dev.associated_ct ? AppState.components.get(dev.associated_ct) : null;
+      if (ct && ct.props && ct.props.ratio) add('ct', `CT ${ct.props.ratio}`);
+      add('pickup', `Pickup ${n(dev.pickup, 4)} A`);
+      add('td', dev.curveName === 'Definite Time' ? `Delay ${n(dev.tds)} s` : `TD ${n(dev.tds)}`);
+      if (dev.instPickup > 0) add('inst', `Inst ${n(dev.instPickup, 4)} A, ${n(dev.instDelay ?? 0.05)} s`);
+      if (dev.directional) add('dir', `67 ${dev.direction === 'reverse' ? 'reverse' : 'forward'}, RCA ${n(dev.charAngle)}°`);
+    } else if (dev.deviceType === 'distance_relay') {
+      for (const z of dev.zones || []) add('zone_' + z.name, `${z.name} ${n(z.reach_ohm)} Ω, ${n(z.delay_s)} s`);
+    } else if (dev.deviceType === 'fuse') {
+      const std = props.standard_type && typeof STANDARD_FUSES !== 'undefined' ? STANDARD_FUSES.find(f => f.id === props.standard_type) : null;
+      if (std) add('model', std.name);
+      add('rating', `${n(dev.actualRating || dev.fuseRating, 4)} A ${props.fuse_type || 'gG'}${dev.scaledCurve ? ' (scaled curve)' : ''}`);
+      if (bc > 0) add('bc', `Interrupting ${n(bc)} kA`);
+    } else if (dev.deviceType === 'cb') {
+      const p = dev.cbParams;
+      const tu = props.trip_unit && typeof TRIP_UNITS !== 'undefined' ? TRIP_UNITS[props.trip_unit] : null;
+      const std = props.standard_type && typeof STANDARD_CBS !== 'undefined' ? STANDARD_CBS.find(c => c.id === props.standard_type) : null;
+      const first = tu && tu.maker ? tu.maker.split(' ')[0] : '';
+      if (tu) add('model', first && !tu.label.startsWith(first) ? `${tu.maker} ${tu.label}` : tu.label);
+      else if (std) add('model', `${std.manufacturer ? std.manufacturer + ' ' : ''}${std.name}`);
+      const type = p.cb_type === 'mcb' ? `MCB ${p.mcb_curve || 'C'}` : (p.cb_type || 'mccb').toUpperCase();
+      const el = cbElementsA(p);
+      add('type', `${type} · In ${n(el.inA, 4)} A`);
+      if (p.cb_type !== 'mcb') add('lt', `LT ${cbPickupLabel(p, 'thermal', p.thermal_pickup || 1)} = ${n(el.ir, 4)} A${p.long_time_delay ? `, band ${n(p.long_time_delay)}` : ''}`);
+      if (el.isd > 0) add('st', `ST ${cbPickupLabel(p, 'short_time', p.short_time_pickup)} = ${n(el.isd, 4)} A${p.short_time_delay ? `, ${n(p.short_time_delay)} s` : ''}`);
+      if (el.ii > 0) add('inst', `Inst ${cbPickupLabel(p, 'instantaneous', p.instantaneous_pickup)} = ${n(el.ii, 4)} A`);
+      else if (!(el.isd > 0)) add('inst', `Mag ${cbPickupLabel(p, 'magnetic', p.magnetic_pickup || 10)} = ${n(el.im, 4)} A`);
+      if (bc > 0) add('bc', `Interrupting ${n(bc)} kA`);
+    } else if (dev.deviceType === 'xfmr_thermal') {
+      add('rating', `${n(dev.mva)} MVA, Z ${n(dev.zPercent)} %`);
+      add('fla', `FLA ${n(dev.ratedA, 4)} A`);
+    } else if (dev.deviceType === 'cable_thermal') {
+      add('size', `${n(dev.sizeMm2)} mm², k ${n(dev.kFactor)}`);
+      add('amp', `Ampacity ${n(dev.ratedAmps, 4)} A`);
+    } else if (dev.deviceType === 'motor_start') {
+      add('flc', `FLC ${n(dev.flcA, 4)} A`);
+      add('start', `Start ${n(dev.iStartA, 4)} A for ${n(dev.accelS)} s`);
+    }
+    return L;
+  },
+
+  // What the box shows: the generated lines the user has not hidden, then the note's lines
+  _calloutText(dev) {
+    const c = this._lb().dev[dev.id] || {};
+    const hide = new Set(c.hide || []);
+    const out = this._calloutLines(dev).filter((l, i) => i === 0 || !hide.has(l.key)).map(l => l.text);
+    if (c.note) for (const line of c.note.split('\n')) if (line.trim()) out.push(line.trim());
+    return out;
+  },
+
+  // Boxes with a leader to the curve. A box keeps where it was dragged (its label offset);
+  // one not moved yet takes the first spot around its anchor that does not cover another box.
+  _drawCallouts(ctx) {
+    const list = this._pendingCallouts || [];
+    this._pendingCallouts = [];
+    if (!list.length) return;
+    const placed = [];
+    const overlapArea = (r) => placed.reduce((sum, q) => {
+      const w = Math.min(r.x + r.w + 4, q.x + q.w) - Math.max(r.x, q.x - 4);
+      const h = Math.min(r.y + r.h + 4, q.y + q.h) - Math.max(r.y, q.y - 4);
+      return sum + (w > 0 && h > 0 ? w * h : 0);
+    }, 0);
+    const inside = (r) => r.x >= this.plotLeft + 2 && r.x + r.w <= this.plotRight - 2 && r.y >= this.plotTop + 2 && r.y + r.h <= this.plotBottom - 2;
+    const clamp = (r) => ({ ...r, x: Math.max(this.plotLeft + 2, Math.min(this.plotRight - 2 - r.w, r.x)), y: Math.max(this.plotTop + 2, Math.min(this.plotBottom - 2 - r.h, r.y)) });
+    const LH = 12, PAD = 4;
+    const dx0 = 28, gap = 22; // default spot: up and to the right of the anchor
+    ctx.save();
+    // Box sizes first: when every box would cover too much of the plot (a small chart with
+    // many curves), the selected / hovered curve keeps its box and the rest get their names
+    for (const c of list) {
+      c.lines = this._calloutText(c.dev);
+      ctx.font = 'bold 10px -apple-system, BlinkMacSystemFont, sans-serif';
+      let w = ctx.measureText(c.lines[0]).width;
+      ctx.font = '10px -apple-system, BlinkMacSystemFont, sans-serif';
+      for (const l of c.lines.slice(1)) w = Math.max(w, ctx.measureText(l).width);
+      c.w = Math.ceil(w) + PAD * 2;
+      c.h = c.lines.length * LH + PAD * 2 - 1;
+    }
+    const area = list.reduce((a, c) => a + c.w * c.h, 0);
+    this._calloutsCrowded = list.length > 1 && area > 0.3 * this.plotWidth * this.plotHeight;
+    if (this._calloutsCrowded) {
+      const keep = (c) => { const i = this.devices.indexOf(c.dev); return i === this.selectedDeviceIndex || i === this._hoverDevIdx; };
+      ctx.font = 'bold 10px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'left';
+      const names = [];
+      for (const c of list.filter(c => !keep(c))) {
+        const lx = c.ax + 6, ly = c.ay - 4;
+        if (lx > this.plotRight - 10) continue;
+        const nw = ctx.measureText(c.text).width;
+        if (names.some(q => lx < q.x + q.w + 4 && lx + nw + 4 > q.x && Math.abs(ly - q.y) < 12)) continue; // names on one spot: the first only
+        names.push({ x: lx, y: ly, w: nw });
+        ctx.globalAlpha = c.alpha; ctx.fillStyle = c.dev.color;
+        ctx.fillText(c.text, lx, ly);
+        const devIndex = this.devices.indexOf(c.dev);
+        if (devIndex >= 0) this._labelRects.push({ devIndex, x: lx - 2, y: ly - 12, w: ctx.measureText(c.text).width + 4, h: 16, noDrag: true });
+      }
+      list.splice(0, list.length, ...list.filter(keep));
+    }
+    // The selected device's box is placed first (it gets the free spot) and drawn last (on top)
+    const sel = this.selectedDeviceIndex;
+    const isSel = (c) => this.devices.indexOf(c.dev) === sel;
+    list.sort((a, b) => isSel(b) - isSel(a));
+    for (const c of list) {
+      const w = c.w, h = c.h;
+      const dy0 = -h - gap;
+      const ox = c.dev.labelOffsetX || 0, oy = c.dev.labelOffsetY || 0;
+      let r;
+      if (ox || oy) {
+        r = clamp({ x: c.ax + dx0 + ox, y: c.ay + dy0 + oy, w, h });
+      } else {
+        // First free spot around the anchor; with none free, the spot that covers the least
+        const cands = [[dx0, dy0], [dx0, gap], [-dx0 - w, dy0], [-dx0 - w, gap]];
+        for (let k = 1; k <= 4; k++) cands.push([dx0, dy0 - k * (h + 8)], [dx0, gap + k * (h + 8)], [-dx0 - w, dy0 - k * (h + 8)], [-dx0 - w, gap + k * (h + 8)]);
+        let best = null, bestA = Infinity;
+        for (const [dx, dy] of cands) {
+          const t = clamp({ x: c.ax + dx, y: c.ay + dy, w, h });
+          const a = overlapArea(t) + (inside({ x: c.ax + dx, y: c.ay + dy, w, h }) ? 0 : 1);
+          if (a < bestA) { best = t; bestA = a; }
+          if (a === 0) break;
+        }
+        r = best;
+      }
+      placed.push(r);
+      c.r = r; c.dx0 = dx0; c.dy0 = dy0;
+    }
+    list.reverse(); // draw the selected box last
+    for (const c of list) {
+      const r = c.r, lines = c.lines;
+      ctx.globalAlpha = c.alpha;
+      // Leader: anchor dot to the nearest point of the box
+      const px = Math.max(r.x, Math.min(r.x + r.w, c.ax)), py = Math.max(r.y, Math.min(r.y + r.h, c.ay));
+      ctx.strokeStyle = c.dev.color; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(c.ax, c.ay); ctx.lineTo(px, py); ctx.stroke();
+      ctx.fillStyle = c.dev.color;
+      ctx.beginPath(); ctx.arc(c.ax, c.ay, 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.strokeStyle = c.dev.color; ctx.lineWidth = 1; ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+      ctx.textAlign = 'left';
+      lines.forEach((l, i) => {
+        ctx.font = (i === 0 ? 'bold ' : '') + '10px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillStyle = i === 0 ? c.dev.color : '#222';
+        ctx.fillText(l, r.x + PAD, r.y + PAD + 9 + i * LH);
+      });
+      const devIndex = this.devices.indexOf(c.dev);
+      if (devIndex >= 0) this._labelRects.push({ devIndex, x: r.x, y: r.y, w: r.w, h: r.h, ox: r.x - c.ax - c.dx0, oy: r.y - c.ay - c.dy0 });
+    }
+    ctx.restore();
+  },
+
+  // Callout editor under the selected device's settings: which lines show, a free note
+  _renderCalloutEditor() {
+    const host = document.getElementById('tcc-callout-edit');
+    if (!host) return;
+    const dev = this.devices[this.selectedDeviceIndex];
+    if (!dev) { host.innerHTML = ''; host.hidden = true; return; }
+    host.hidden = false;
+    const c = this._lb().dev[dev.id] || { hide: [], note: '' };
+    const hide = new Set(c.hide || []);
+    const lines = this._calloutLines(dev);
+    const mode = this._lb().mode;
+    host.innerHTML = `<div class="tcc-callout-title">Callout</div>
+      ${mode !== 'boxes' ? `<div class="tcc-coord-info">Shown when Labels is set to Boxes.</div>` : ''}
+      ${lines.slice(1).map(l => `<label class="tcc-callout-line"><input type="checkbox" data-co-line="${escHtml(l.key)}" ${hide.has(l.key) ? '' : 'checked'}><span>${escHtml(l.text)}</span></label>`).join('')}
+      <textarea class="tcc-callout-note" rows="2" placeholder="Note on the callout (each line is a line in the box)" aria-label="Note on the callout">${escHtml(c.note || '')}</textarea>
+      <button type="button" class="btn-small" data-co-reset ${(dev.labelOffsetX || dev.labelOffsetY) ? '' : 'disabled'}>Put the box back</button>`;
+    const entry = () => (this._lb().dev[dev.id] || (this._lb().dev[dev.id] = { hide: [], note: '' }));
+    host.querySelectorAll('[data-co-line]').forEach(cb => cb.addEventListener('change', () => {
+      const e = entry(), set = new Set(e.hide);
+      if (cb.checked) set.delete(cb.dataset.coLine); else set.add(cb.dataset.coLine);
+      e.hide = [...set];
+      this._saveLabels(); this.render();
+    }));
+    host.querySelector('.tcc-callout-note').addEventListener('input', (ev) => {
+      entry().note = ev.target.value.slice(0, 400);
+      this._saveLabels(); this.render();
+    });
+    host.querySelector('[data-co-reset]').addEventListener('click', () => {
+      dev.labelOffsetX = 0; dev.labelOffsetY = 0;
+      this._renderCalloutEditor(); this.render();
+    });
+  },
+
   // ── Draw label with offset + register hit rect ──
   _drawLabel(ctx, dev, baseX, baseY, text) {
+    const mode = this._labelModeNow();
+    if (mode === 'off') return;
+    // A busy chart names only the curve you are on; boxes are a sheet's record of every setting, so they all stay
+    if (this._busy && mode !== 'boxes') {
+      const i = this.devices.indexOf(dev);
+      if (i !== this.selectedDeviceIndex && i !== this._hoverDevIdx) return; // label only the curve you are on
+    }
+    if (mode === 'boxes') {
+      // Drawn after every curve (_drawCallouts), so boxes sit above the curves
+      if (baseX >= this.plotLeft && baseX <= this.plotRight && baseY >= this.plotTop && baseY <= this.plotBottom) {
+        this._pendingCallouts.push({ dev, ax: baseX, ay: baseY, alpha: ctx.globalAlpha, text });
+      }
+      return;
+    }
     const ox = dev.labelOffsetX || 0;
     const oy = dev.labelOffsetY || 0;
     const lx = baseX + ox + 6;
     const ly = baseY + oy - 4;
 
     if (lx < this.plotLeft || lx > this.plotRight - 10) return;
-    if (this._busy) {
-      const i = this.devices.indexOf(dev);
-      if (i !== this.selectedDeviceIndex && i !== this._hoverDevIdx) return; // label only the curve you are on
-    }
 
     ctx.fillStyle = dev.color;
     ctx.font = 'bold 10px -apple-system, BlinkMacSystemFont, sans-serif';
@@ -4775,6 +5044,7 @@ const TCC = {
       document.querySelector('.tcc-sheet-tab[data-sheet-tab="settings"]')?.classList.remove('has-selection');
       title.textContent = 'Selected device';
       container.innerHTML = '<div class="tcc-inspector-hint">Select a device \u2014 click its row or its curve \u2014 to edit its settings here. With a curve selected, arrow keys nudge its handles.</div>';
+      this._renderCalloutEditor();
       return;
     }
 
@@ -4971,6 +5241,7 @@ const TCC = {
       if (el.tagName === 'INPUT') el.addEventListener('input', handler);
     });
     this._addSteppers(container);
+    this._renderCalloutEditor();
   },
 
   _applySelectedDeviceSetting(el) {

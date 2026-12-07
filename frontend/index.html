@@ -1851,7 +1851,7 @@
           <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-path"><span><strong>Path and grading point</strong><small id="tcc-sv-path-note"></small></span></label>
           <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-curves"><span><strong>Which curves are shown</strong><small id="tcc-sv-curves-note"></small></span></label>
           <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-zoom"><span><strong>Zoom, time range and plot ref. kV</strong><small id="tcc-sv-zoom-note"></small></span></label>
-          <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-style"><span><strong>Colours and label positions</strong><small id="tcc-sv-style-note"></small></span></label>
+          <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-style"><span><strong>Colours, labels and callouts</strong><small id="tcc-sv-style-note"></small></span></label>
           <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-faults"><span><strong>Fault display</strong><small id="tcc-sv-faults-note"></small></span></label>
           <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-cursor"><span><strong>Cursor</strong><small id="tcc-sv-cursor-note"></small></span></label>
           <label class="tcc-sv-check"><input type="checkbox" id="tcc-sv-margin"><span><strong>Grading margin</strong><small id="tcc-sv-margin-note"></small></span></label>
@@ -1891,6 +1891,13 @@
               <button id="btn-tcc-fault-markers" class="btn-small active" aria-pressed="true" title="Show or hide fault levels">Faults</button>
               <button id="btn-tcc-fault-menu" class="btn-small" aria-haspopup="dialog" aria-expanded="false" aria-label="Fault display options" title="Choose which fault levels show and how">&#9662;</button>
             </span>
+            <label class="tcc-labels-ctl" title="Device labels on the chart: settings boxes with a leader to the curve, short names, or none">Labels
+              <select id="tcc-labels-mode" aria-label="Device labels">
+                <option value="boxes">Boxes</option>
+                <option value="short">Short</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
             <button id="btn-tcc-cursor" class="btn-small" aria-pressed="false" title="Pin a current on the chart and read every device's trip time at it (click empty plot to move it)">Cursor</button>
             <button id="btn-tcc-compare" class="btn-small" aria-pressed="false" title="Show two tabs side by side">Compare</button>
             <span id="tcc-compare-section" class="tcc-compare-with" style="display:none">
@@ -1982,6 +1989,7 @@
             <div id="tcc-selected-settings">
               <!-- Populated by JS -->
             </div>
+            <div id="tcc-callout-edit" class="tcc-callout-edit" hidden><!-- Populated by JS --></div>
           </div>
         </div>
         <!-- Phone / short-landscape layout: one sheet, one task at a time (populated by TCC._applyCompact) -->
