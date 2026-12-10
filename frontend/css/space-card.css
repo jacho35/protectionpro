@@ -1,0 +1,18 @@
+/* Space card (space-card.js): right-click a room > Use this space for... */
+#space-card { position: fixed; z-index: 3050; width: 340px; background: var(--bg-primary); color: var(--text-primary); border: 1.5px solid #2563eb; border-radius: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, .22); padding: 10px 12px; font: 12.5px/1.3 var(--font-family); }
+#space-card .sc-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+#space-card .sc-h b { font-size: 14px; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#space-card .sc-a { color: var(--text-secondary); }
+#space-card .sc-x { border: 0; background: transparent; font-size: 18px; line-height: 1; cursor: pointer; color: var(--text-secondary); }
+#space-card .sc-use { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+#space-card .sc-use select { flex: 1 1 auto; min-width: 0; }
+#space-card .sc-muted { color: var(--text-secondary); }
+#space-card .sc-t { font-size: 10.5px; letter-spacing: .06em; color: var(--text-secondary); margin: 4px 0; border-top: 1px solid var(--border-color); padding-top: 8px; }
+#space-card .sc-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+#space-card .sc-tx { flex: 1 1 auto; min-width: 0; }
+#space-card .sc-tx small { display: block; color: var(--text-secondary); font-size: 11px; }
+#space-card .sc-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--text-secondary); }
+#space-card .sc-ok { background: #16a34a; } #space-card .sc-warn { background: #d97706; } #space-card .sc-todo { background: #d97706; opacity: .55; }
+#space-card .sc-go { border: 1.5px solid #2563eb; background: var(--bg-primary); color: #2563eb; border-radius: 5px; padding: 3px 10px; cursor: pointer; font: inherit; }
+#space-card .sc-go:hover { background: rgba(37, 99, 235, .08); }
+@media print { #space-card { display: none !important; } }

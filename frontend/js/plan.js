@@ -890,6 +890,12 @@ const PlanMarkup = {
       if (!this.selectedIds.has(hit)) this.selectOnly(hit);
       const f = this.findEntityById(hit);
       if (f) {
+        // a room or outdoor area under the pointer (a fitting on top of it does not hide it): the studies that can use it (space-card.js)
+        const spaceId = typeof SpaceCard === 'undefined' ? null : stack.find(id => { const q = this.findEntityById(id); return q && q.kind === 'room' && (SpaceCard.isIndoor(q.item) || SpaceCard.isArea(q.item)); });
+        if (spaceId) {
+          items.push({ label: 'Use this space for…', action: () => SpaceCard.open(spaceId, e.clientX, e.clientY) });
+          items.push('---');
+        }
         for (const c of this.similarChoices(f)) {
           items.push({ label: `Select similar: ${c.label} (${c.ids.length})`, disabled: c.ids.length < 2,
             action: () => this.selectSimilar(c.ids) });
