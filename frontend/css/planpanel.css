@@ -2,6 +2,7 @@
    Draw adds a head block (search + tabs); Solar, Roads, Underlays and Output fill the body and footer with their own things.
    The shared parts: rows (.pf-row), count badge (.pf-n / .pf-badge), pills, switch (.pf-sw), section header (.pf-sec), footer cards (.pf-card). */
 .plan-palette, #plan-palette.sd-wide { width: 296px; flex: 0 0 296px; padding: 0; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; background: var(--bg-primary); }
+.plan-palette.pf-free { overflow-y: auto; }   /* the Lighting tab's own panel (no frame, so no scrolling body of its own) */
 .pf { display: flex; flex-direction: column; flex: 1; min-height: 0; color: var(--text-primary); font-size: 13px; }
 .pf-top { flex: none; border-bottom: 1px solid var(--border-color); }
 .pf-title { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 12px; border-bottom: 1px solid var(--border-color); }
