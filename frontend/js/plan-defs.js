@@ -216,8 +216,8 @@ const PLAN_DEFS = {
         { key: 'wallAim', label: 'Wall light aim (0 down, 90 across, 180 up)', type: 'number', unit: '°', min: 0, max: 180, step: 15 },
         { key: 'fluxPct', label: 'Flux / dimming', type: 'number', unit: '%', min: 0, max: 100, step: 5 },
         { key: 'emergPct', label: 'Emergency output (0 = not on battery)', type: 'number', unit: '%', min: 0, max: 100, step: 5 },
-        { key: 'mountH', label: 'Mounting height (outdoor)', type: 'number', unit: 'm', min: 0.5, step: 0.5 },
-        { key: 'tilt', label: 'Tilt towards front (outdoor)', type: 'number', unit: '°', min: -90, max: 90, step: 5 },
+        { key: 'mountH', label: 'Mounting height (outdoor pole / floodlight)', type: 'number', unit: 'm', min: 0.5, step: 0.5 },
+        { key: 'tilt', label: 'Tilt towards front (outdoor pole / floodlight)', type: 'number', unit: '°', min: -90, max: 90, step: 5 },
       ],
     },
     // Small power
@@ -400,6 +400,23 @@ const PLAN_DEFS = {
 
   element(type) { return this.elements[type] || null; },
   route(type) { return this.routes[type] || null; },
+
+  // A property just set on an element by hand: fill in what follows from it. Returns true
+  // when other fields changed (the panel re-renders). A light made Wall / bulkhead goes on
+  // the wall (2.4 m, aimed down); one taken off that type comes off the wall.
+  afterPropSet(item, key) {
+    if (!item || item.type !== 'bd_light' || key !== 'kind') return false;
+    const p = item.props = item.props || {};
+    if (p.kind === 'wall') {
+      if (p.mount === 'wall') return false;
+      p.mount = 'wall';
+      if (!(Number(p.hangH) > 0)) p.hangH = 2.4;
+      if (p.wallAim == null || p.wallAim === '') p.wallAim = 0;
+      return true;
+    }
+    if (p.mount === 'wall') { p.mount = (p.kind === 'floodlight' || p.kind === 'area') ? 'surface' : 'recessed'; return true; }
+    return false;
+  },
 
   // Default props object for a freshly placed element/route of `type`.
   // The ring colour of an access point's manufacturer model (VENDOR_APS `border`), or null.

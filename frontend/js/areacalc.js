@@ -100,6 +100,41 @@ const AreaCalc = {
     const near = (L) => L.some((a, i) => PlanEngine._distToSeg(pt, a, L[(i + 1) % L.length]) <= tol);
     return !PlanSpace.footprints().some(fp => PlanSpace.inFootprint(fp, pt) && !near(fp.outer) && !fp.inner.some(near));
   },
+  // Height, heading and tilt of an outdoor luminaire (engine frame: metres, y up; front = rotate + 90°).
+  // Mounted On the wall of a building: the wall fields (Height above floor, Wall light aim 0 down …
+  // 90 across) and it faces straight out from the nearest outside wall; else the outdoor fields
+  // (Mounting height, Tilt) and the fitting's rotation on the plan.
+  pose(el, f) {
+    const pr = el.props || {}, out = this.outwardFrom(el, f);
+    if (pr.mount === 'wall' && out != null) {
+      return { h: Number(pr.hangH) > 0 ? Number(pr.hangH) : 2, rotate: +(out - 90).toFixed(2),
+        tilt: Math.min(Math.max(Number(pr.wallAim) || 0, 0), 90), wall: true };
+    }
+    return { h: Number(pr.mountH) > 0 ? Number(pr.mountH) : 8, rotate: -(el.rotation || 0), tilt: Number(pr.tilt) || 0, wall: false };
+  },
+  // The bearing (degrees, engine frame) straight out of the building from its nearest outside
+  // (or courtyard) wall, if the point is within 0.6 m of one; else null.
+  outwardFrom(pt, f) {
+    if (typeof PlanSpace === 'undefined' || !f) return null;
+    const tol = 0.6 / f;
+    let best = null;
+    for (const fp of PlanSpace.footprints()) {
+      for (const L of [fp.outer, ...fp.inner]) {
+        L.forEach((a, i) => {
+          const b = L[(i + 1) % L.length], d = PlanEngine._distToSeg(pt, a, b);
+          if (d <= tol && (!best || d < best.d)) best = { d, a, b, fp };
+        });
+      }
+    }
+    if (!best) return null;
+    const { a, b, fp } = best, len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < 1e-9) return null;
+    let n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
+    const t = Math.min(Math.max(((pt.x - a.x) * (b.x - a.x) + (pt.y - a.y) * (b.y - a.y)) / (len * len), 0), 1);
+    const q = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, eps = 0.05 / f;
+    if (PlanSpace.inFootprint(fp, { x: q.x + n.x * eps, y: q.y + n.y * eps })) n = { x: -n.x, y: -n.y };
+    return Math.atan2(-n.y, n.x) * 180 / Math.PI;   // plan y is down, the engine's y up
+  },
   // Is this point in an outdoor area (not in a room or a building it is drawn round)?
   // A light fitting placed there starts as an Area / pole light (PLAN_DEFS.defaults).
   outdoorAt(pt) {
@@ -113,9 +148,10 @@ const AreaCalc = {
       if (!this._isOutdoorLight(el)) continue;
       const pr = el.props || {};
       if (!pr.photoId || !PhotoLib.get(pr.photoId)) { skipped.push(el.name || el.id); continue; }
+      const P = this.pose(el, f);
       out.push({
-        id: el.id, x: +(el.x * f).toFixed(4), y: +(-el.y * f).toFixed(4), h: Number(pr.mountH) > 0 ? Number(pr.mountH) : 8,
-        rotate: -(el.rotation || 0), tilt: Number(pr.tilt) || 0, photometryId: pr.photoId,
+        id: el.id, x: +(el.x * f).toFixed(4), y: +(-el.y * f).toFixed(4), h: P.h,
+        rotate: P.rotate, tilt: P.tilt, photometryId: pr.photoId,
         fluxPct: pr.fluxPct != null && pr.fluxPct !== '' ? Number(pr.fluxPct) : 100,
         lumens: Number(pr.lumens) > 0 ? Number(pr.lumens) : undefined, watts: Number(pr.watts) > 0 ? Number(pr.watts) : undefined,
       });
