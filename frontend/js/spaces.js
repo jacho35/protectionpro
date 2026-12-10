@@ -47,10 +47,21 @@ const SpacesWS = (() => {
     }
     return out;
   }
+  /** The picked indoor rooms grouped by floor, in floor order: [{ floorId, ids: [...] }]. Roofs, outdoor areas and fences take no use, so they are left out. */
+  function groupByFloor(list, picked) {
+    const out = [], at = new Map();
+    for (const r of list) {
+      if (!r.indoor || !picked.has(r.id) || !r.floorId) continue;
+      if (!at.has(r.floorId)) { at.set(r.floorId, { floorId: r.floorId, ids: [] }); out.push(at.get(r.floorId)); }
+      at.get(r.floorId).ids.push(r.id);
+    }
+    return out;
+  }
   const counts = (rs) => ({ total: rs.length, bad: rs.filter(r => r.status === 'bad').length, warn: rs.filter(r => r.status === 'warn').length, ok: rs.filter(r => r.status === 'ok').length });
 
   // ── DOM ──
   let active = false, built = false, filter = { floor: '', kind: '', attn: false };
+  const picked = new Set();
   const host = () => document.getElementById('spaces-workspace');
   function env() {
     const pm = AppState.planMarkup, S = pm.settings || {};
@@ -82,7 +93,10 @@ const SpacesWS = (() => {
     const all = rows(AppState.planMarkup, env()), c = counts(all);
     const floors = [...new Set(all.map(r => r.floor))], kinds = [...new Set(all.map(r => r.kindName))];
     const list = all.filter(r => (!filter.floor || r.floor === filter.floor) && (!filter.kind || r.kindName === filter.kind) && (!filter.attn || r.status !== 'ok'));
-    const tr = list.map(r => `<tr data-sp-row="${esc(r.id)}">
+    for (const id of [...picked]) if (!all.some(r => r.id === id)) picked.delete(id);
+    const pickable = list.filter(r => r.indoor);
+    const tr = list.map(r => `<tr data-sp-row="${esc(r.id)}"${picked.has(r.id) ? ' class="on"' : ''}>
+      <td>${r.indoor ? `<input type="checkbox" data-sp-pick="${esc(r.id)}"${picked.has(r.id) ? ' checked' : ''} aria-label="Pick ${esc(r.name)}">` : ''}</td>
       <td>${esc(r.floor)}</td>
       <td><button type="button" class="sp-name" data-sp-go="${esc(r.id)}" data-floor="${esc(r.floorId || '')}" data-kind="${esc(r.kind)}" title="Show on the plan">${esc(r.name)}</button></td>
       <td>${esc(r.kindName)}</td>
@@ -99,8 +113,13 @@ const SpacesWS = (() => {
         <label>Type <select data-sp-f="kind"><option value="">All</option>${kinds.map(k => `<option${filter.kind === k ? ' selected' : ''}>${esc(k)}</option>`).join('')}</select></label>
         <label class="sp-chk"><input type="checkbox" data-sp-f="attn"${filter.attn ? ' checked' : ''}> Needs attention only</label>
         <span class="sp-fill"></span><button type="button" class="plan-btn" data-sp="schedule" title="Bulk edit and CSV for the floor you are on">Room schedule…</button></div>
-      <div class="sp-card"><table class="sp-table"><thead><tr><th>Floor</th><th>Space</th><th>Type</th><th>Area (m²)</th><th>Use</th><th>Ceiling (m)</th><th>Lighting / PV</th><th>WiFi target</th><th>CCTV target</th><th>Fire</th><th></th></tr></thead>
-        <tbody>${tr || `<tr><td colspan="11" class="sp-empty">${all.length ? 'No space matches the filter.' : 'No spaces yet. Draw rooms or outdoor areas on the Floor plans tab, or detect them from the architect’s DXF.'}</td></tr>`}</tbody></table></div>`;
+      <div class="sp-bulk"><span><b>${picked.size}</b> picked</span>
+        <label>Use <select data-sp-bulk="use"${picked.size ? '' : ' disabled'}><option value="">Set use…</option>${RoomUses.USES.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label>
+        <label>Ceiling <input type="number" min="1.5" max="40" step="0.1" data-sp-bulk="ceilH" placeholder="m"${picked.size ? '' : ' disabled'}></label>
+        <label>Escape <select data-sp-bulk="escape"${picked.size ? '' : ' disabled'}><option value="">Set…</option><option value="auto">Auto</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+        <span class="sp-fill"></span><button type="button" class="plan-btn" data-sp="clear"${picked.size ? '' : ' disabled'}>Clear picks</button></div>
+      <div class="sp-card"><table class="sp-table"><thead><tr><th><input type="checkbox" data-sp-pick="*" aria-label="Pick every room shown"${pickable.length && pickable.every(r => picked.has(r.id)) ? ' checked' : ''}></th><th>Floor</th><th>Space</th><th>Type</th><th>Area (m²)</th><th>Use</th><th>Ceiling (m)</th><th>Lighting / PV</th><th>WiFi target</th><th>CCTV target</th><th>Fire</th><th></th></tr></thead>
+        <tbody>${tr || `<tr><td colspan="12" class="sp-empty">${all.length ? 'No space matches the filter.' : 'No spaces yet. Draw rooms or outdoor areas on the Floor plans tab, or detect them from the architect’s DXF.'}</td></tr>`}</tbody></table></div>`;
   }
   // Make the floor that holds the room the active one (as the plan expects), then return the room.
   function roomOn(floorId, id) {
@@ -110,6 +129,20 @@ const SpacesWS = (() => {
   }
   function onChange(e) {
     const t = e.target;
+    if (t.dataset.spPick) {
+      const rs = rows(AppState.planMarkup, env()).filter(r => r.indoor && (!filter.floor || r.floor === filter.floor) && (!filter.kind || r.kindName === filter.kind) && (!filter.attn || r.status !== 'ok'));
+      if (t.dataset.spPick === '*') { for (const r of rs) { if (t.checked) picked.add(r.id); else picked.delete(r.id); } }
+      else if (t.checked) picked.add(t.dataset.spPick); else picked.delete(t.dataset.spPick);
+      render(); return;
+    }
+    if (t.dataset.spBulk) {
+      const v = t.value; if (v === '' || !picked.size) return;
+      const groups = groupByFloor(rows(AppState.planMarkup, env()), picked), key = t.dataset.spBulk;
+      const run = () => { for (const g of groups) { const rms = g.ids.map(id => roomOn(g.floorId, id)).filter(Boolean); if (rms.length) PlanSpace.setShared(rms, key, v); } };
+      if (typeof ProjectHistory !== 'undefined' && ProjectHistory.group) ProjectHistory.group('Set ' + (key === 'use' ? 'use' : key === 'ceilH' ? 'ceiling' : 'escape route') + ' in Spaces', run); else run();
+      if (typeof UI !== 'undefined') UI.toast(`${picked.size} room${picked.size === 1 ? '' : 's'} updated.`, 'success');
+      render(); return;
+    }
     if (t.dataset.spF) { const k = t.dataset.spF; filter[k] = k === 'attn' ? t.checked : t.value; render(); return; }
     if (t.dataset.spSet) {
       const rm = roomOn(t.dataset.floor, t.dataset.id); if (!rm) return;
@@ -118,6 +151,7 @@ const SpacesWS = (() => {
     }
   }
   function onClick(e) {
+    if (e.target.closest('[data-sp="clear"]')) { picked.clear(); render(); return; }
     if (e.target.closest('[data-sp="schedule"]')) { if (typeof RoomSchedule !== 'undefined') RoomSchedule.open({ onClose: () => refresh() }); return; }
     const go = e.target.closest('[data-sp-go]'); if (!go) return;
     const id = go.dataset.spGo;
@@ -125,7 +159,7 @@ const SpacesWS = (() => {
     window.switchWorkspace('plan');
     setTimeout(() => { if (!roomOn(go.dataset.floor, id)) return; PlanMarkup.selectOnly(id); if (PlanMarkup.zoomToSelection) PlanMarkup.zoomToSelection(); }, 60);
   }
-  return { rows, counts, activate, deactivate, refresh };
+  return { rows, counts, groupByFloor, activate, deactivate, refresh };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = SpacesWS;
