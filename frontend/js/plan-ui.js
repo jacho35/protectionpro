@@ -91,6 +91,7 @@ const PlanUI = {
     else if (mode === 'solar' && typeof Solar !== 'undefined') { el.setAttribute('aria-label', 'Roofs'); html = ''; }
     else { el.setAttribute('aria-label', 'Parts'); html = this._drawPanel(); }
     el.classList.toggle('sd-wide', mode === 'solar' && ctx !== 'lighting');
+    el.classList.toggle('pf-free', ctx === 'lighting');   // the Lighting panel isn't in the frame: the panel itself scrolls
     el.innerHTML = html;
     if (mode === 'solar' && ctx !== 'lighting' && typeof SolarBar !== 'undefined') SolarBar.mountList(el);   // the Roofs list: every roof with its in / out switch
     this._markArmed();
