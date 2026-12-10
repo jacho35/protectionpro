@@ -82,6 +82,7 @@ const PlanMarkup = {
             <select id="plan-floor-select" title="Switch the active floor"></select>
           </label>
           <button class="plan-tb-btn" data-action="floors" title="Add, rename, reorder or delete floors">${I('floors')} Floors…</button>
+          <button class="plan-tb-btn" data-action="sitewizard" title="Set the site up once: buildings, floors, outdoor areas, fence and ground PV. Every study then reads it">Site wizard…</button>
         </div>
         <label class="plan-tb-field" id="plan-colour-field" hidden title="Paint the cables and kiosks by a Demand result">Colour by
           <select id="plan-colour-select"><option value="off">Type</option><option value="vd">Volt drop</option><option value="load">Cable loading</option></select>
@@ -258,6 +259,7 @@ const PlanMarkup = {
     else if (action === 'solarreport' && typeof SolarReport !== 'undefined') SolarReport.open();
     else if (action === 'solarpdf' && typeof SolarReport !== 'undefined') { SolarReport.open().then(() => SolarReport._run('pdf')); }
     else if (action === 'calibrate') PlanTools.set('calibrate');
+    else if (action === 'sitewizard' && typeof SiteWizard !== 'undefined') SiteWizard.open();
     else if (action === 'csv' && typeof PlanCSV !== 'undefined') PlanCSV.exportAll();
     else if (action === 'dxf' && typeof PlanDXF !== 'undefined') PlanDXF.export();
     else if (action === 'png' && typeof PlanExport !== 'undefined') PlanExport.exportPNG();
