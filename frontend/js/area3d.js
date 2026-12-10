@@ -31,7 +31,7 @@ const Area3D = {
     if (typeof SportsCalc !== 'undefined') out.push(...SportsCalc.allFloods(f).lums);
     return out;
   },
-  // Light fittings standing in the area whose kind is not Floodlight / Area light
+  // Light fittings standing in the area that do not light it (not Floodlight / Area light / outside-wall bulkhead)
   // (a ceiling downlight, say): the calculation ignores them, so say so.
   _strays(room) {
     if (!room.points || room.points.length < 3) return [];
@@ -184,7 +184,7 @@ const Area3D = {
   // ─── Panels ────────────────────────────────────────────────────────────
   _strayNote(room) {
     const n = this._strays(room).length;
-    return n ? `<p class="l3-muted"><b>${n} light fitting${n === 1 ? '' : 's'} in this area ${n === 1 ? 'is' : 'are'} not Floodlight / Area light</b> (shown grey), so ${n === 1 ? 'it is' : 'they are'} left out of the calculation.</p>
+    return n ? `<p class="l3-muted"><b>${n} light fitting${n === 1 ? '' : 's'} in this area ${n === 1 ? 'is' : 'are'} not Floodlight / Area light or a Wall / bulkhead on an outside wall</b> (shown grey), so ${n === 1 ? 'it is' : 'they are'} left out of the calculation.</p>
       <div class="l3-btns"><button type="button" class="plan-tb-btn" data-a3="outdoor">Make ${n === 1 ? 'it an' : 'them'} Area light${n === 1 ? '' : 's'}</button></div>` : '';
   },
 

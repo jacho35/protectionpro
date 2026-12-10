@@ -407,9 +407,11 @@ const PLAN_DEFS = {
     const id = el && el.props && el.props.libId, a = id && typeof VENDOR_APS !== 'undefined' ? VENDOR_APS.find(x => x.id === id) : null;
     return (a && a.border) || null;
   },
-  defaults(type) {
+  // `at` (plan point, optional): a light fitting placed in an outdoor area starts as an Area / pole light.
+  defaults(type, at) {
     const d = (this.elements[type] || this.routes[type] || {}).defaults;
     const out = d ? { ...d } : {};
+    if (type === 'bd_light' && at && typeof AreaCalc !== 'undefined' && AreaCalc.outdoorAt(at)) { out.kind = 'area'; out.mount = 'surface'; }
     // A light placed on the Lighting tab takes the luminaire picked in its Luminaires step.
     if (type === 'bd_light' && typeof LightingWS !== 'undefined' && LightingWS.placeDefaults) LightingWS.placeDefaults(out);
     // An access point takes the WiFi tab's model (Model › New access points use).

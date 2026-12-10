@@ -4,7 +4,9 @@
  * ground illuminance (Ēm, U₀) and glare rating GR; a room of kind 'perimeter'
  * is a fence line judged on the vertical illuminance on its face. Both are lit
  * by outdoor luminaires — Light Fittings of kind Floodlight or Area / pole
- * light, anywhere on the sheet — each with a mounting height and a tilt. The
+ * light anywhere on the sheet, and Wall / bulkhead fittings on the outside of
+ * a building (`_onOutside`) — each with a mounting height and a tilt. A fitting
+ * placed in an outdoor area starts as an Area / pole light (`outdoorAt`). The
  * answer comes from /api/analysis/area-lighting and is kept in RoomCalc.results
  * so the indoor and outdoor results share one store, stale marker and drawing.
  *
@@ -82,7 +84,28 @@ const AreaCalc = {
     const def = PLAN_DEFS.element(el.type);
     if (!def || def.group !== 'Lighting') return false;
     const k = el.props && el.props.kind;
-    return k === 'floodlight' || k === 'area';
+    return k === 'floodlight' || k === 'area' || (k === 'wall' && this._onOutside(el));
+  },
+  // Indoor rooms (the ones the footprints are made of: PlanSpace.footprints).
+  _inRoom(pt) {
+    return (AppState.planMarkup.rooms || []).some(r => (!r.kind || r.kind === 'room') && (r.points || []).length >= 3 && PlanEngine._pointInPoly(pt, r.points));
+  },
+  // A wall fitting lights the outside when it is in no room and not deep in a building:
+  // within 0.6 m of a footprint's outer edge (or a courtyard's) is a bulkhead on the outside
+  // wall; further in, it hangs on an inside wall and its light stays indoors.
+  _onOutside(pt) {
+    if (this._inRoom(pt)) return false;
+    if (typeof PlanSpace === 'undefined') return true;
+    const f = PlanEngine.factor(), tol = f ? 0.6 / f : 0;
+    const near = (L) => L.some((a, i) => PlanEngine._distToSeg(pt, a, L[(i + 1) % L.length]) <= tol);
+    return !PlanSpace.footprints().some(fp => PlanSpace.inFootprint(fp, pt) && !near(fp.outer) && !fp.inner.some(near));
+  },
+  // Is this point in an outdoor area (not in a room or a building it is drawn round)?
+  // A light fitting placed there starts as an Area / pole light (PLAN_DEFS.defaults).
+  outdoorAt(pt) {
+    if (!pt || this._inRoom(pt)) return false;
+    return (AppState.planMarkup.rooms || []).some(r => r.kind === 'outdoor' && (r.points || []).length >= 3
+      && (typeof PlanSpace !== 'undefined' ? PlanSpace.inArea(r, pt) : PlanEngine._pointInPoly(pt, r.points)));
   },
   luminaires(f) {
     const out = [], skipped = [];
@@ -152,7 +175,7 @@ const AreaCalc = {
       RoomCalc.results[r.id] = { res: r, sig: room ? this.signature(room) : '' };
       if (r.pass === true) pass++; else if (r.pass === false) fail++;
     }
-    if (!RoomCalc.quiet) UI.toast(`Outdoor lighting: ${pass} pass, ${fail} fail${skipped.length ? ` · ${skipped.length} outdoor fitting${skipped.length === 1 ? ' has' : 's have'} no library luminaire` : ''}${!lums.length ? ' · no outdoor luminaires placed (Light Fitting → Floodlight / Area light)' : ''}.`,
+    if (!RoomCalc.quiet) UI.toast(`Outdoor lighting: ${pass} pass, ${fail} fail${skipped.length ? ` · ${skipped.length} outdoor fitting${skipped.length === 1 ? ' has' : 's have'} no library luminaire` : ''}${!lums.length ? ' · no outdoor luminaires placed (Light Fitting → Floodlight / Area light, or Wall / bulkhead on an outside wall)' : ''}.`,
       fail ? 'warn' : 'success', 6000);
     PlanEngine.requestDraw({ fg: true });
     PlanMarkup.refreshProps();
