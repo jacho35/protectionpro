@@ -608,6 +608,7 @@ const Solar = {
   _site(c) { const co = this.coords(c); return co ? { location: c.location, lat: co.lat, lon: co.lon } : { location: c.location }; },
 
   async runProtection() {
+    await this._locations();                       // the runs read the site from it: wait for it even when the panel never opened
     const c = this.cfg();
     const p = this.panel(c), inv = this.inverter(c);
     const sp = this.stringSplit(this._res.modules, +c.perString, inv.mppt_count, this.nInv(c));
@@ -619,6 +620,7 @@ const Solar = {
   },
 
   async runRows() {
+    await this._locations();                       // the runs read the site from it: wait for it even when the panel never opened
     const c = this.cfg();
     this._rows = await API.request('/analysis/solar-row-spacing', 'POST', {
       lat: this._loc(c).lat, tilt_deg: +c.tilt, module_length_m: this.panel(c).len,
@@ -639,6 +641,7 @@ const Solar = {
     }
   },
   async _runSize() {
+    await this._locations();
     const c = this.cfg();
     const g = this.roofArea(c), p = this.panel(c), inv = this.inverter(c);
     let packing = +c.packing;
@@ -693,6 +696,7 @@ const Solar = {
 
   // Place / update the PV array on the SLD, then read the app's own string checks for it.
   async runStrings() {
+    await this._locations();                       // the runs read the site from it: wait for it even when the panel never opened
     const c = this.cfg(), inv = this.inverter(c);
     const sp = this.stringSplit(this._res.modules, +c.perString, inv.mppt_count, this.nInv(c));
     if (!sp.strings) throw new Error('Fewer modules than one string. Lower the modules per string.');
@@ -790,6 +794,7 @@ const Solar = {
 
   // Annual shading: the 3D scene's module shade flags at the sun grid, then the engine's hourly model per string.
   async runShading() {
+    await this._locations();                       // the runs read the site from it: wait for it even when the panel never opened
     const c = this.cfg(), res = this._res;
     if (c.roofShape !== 'plan' || !res || !res.arrays) throw new Error('Calculate the size for roofs drawn on the plan first.');
     this._status('Checking every module against the sun over the year…');

@@ -334,7 +334,7 @@ const PlanMarkup = {
     // user can always switch back. CSS var is only a fallback.
     const tb = document.getElementById('toolbar');
     const ws = document.getElementById(this.context === 'lighting' ? 'lighting-workspace' : this.context === 'wifi' ? 'wifi-workspace' : this.context === 'cctv' ? 'cctv-workspace' : 'plan-workspace');
-    if (tb && ws) ws.style.top = tb.offsetHeight + 'px';
+    if (tb && ws) ws.style.top = (tb.offsetHeight + (typeof DesignPath !== 'undefined' ? DesignPath.offset() : 0)) + 'px';   // the design path strip sits between the two
     if (this.context === 'plan') this.setMode(this.mode);
     if (typeof PlanEngine !== 'undefined') {
       PlanEngine.resize();

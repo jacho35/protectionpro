@@ -856,8 +856,15 @@ const PlanWalls = {
       .concat(r.gone.map(g => `• ${multi ? r.floor + ' › ' : ''}${g}: joined the room it overlapped`)));
     if (!rows.length) { UI.toast(`Rooms and walls brought up to date: ${what}. No room area changed. Undo (Ctrl+Z) puts them back.`, 'success', 7000); return; }
     const msg = `This project was made before rooms always had walls. On opening it: ${what}.\n\nThese rooms changed:\n${rows.join('\n')}\n\nUndo (Ctrl+Z) puts the floor back as it was. Nothing is saved until you save.`;
-    if (UI.alert) UI.alert(msg, { title: 'Rooms and walls brought up to date' }); else UI.toast(`${what}; ${rows.length} rooms changed.`, 'info', 8000);
+    // A toast, not a modal: the note must not block the first look at the project. The first three rooms are in the toast,
+    // the full list goes to the console, and `PlanWalls.showUpgradeNote()` reopens it as the old dialog.
+    this._lastUpgrade = { title: 'Rooms and walls brought up to date', msg };
+    const more = rows.length > 3 ? `\n... and ${rows.length - 3} more (full list in the console, F12)` : '';
+    UI.toast(`Rooms and walls brought up to date: ${what}. Ctrl+Z undoes it.\n${rows.slice(0, 3).join('\n')}${more}`, 'info', 12000);
+    if (typeof console !== 'undefined') console.info('[PlanWalls] ' + msg);
   },
+  // The last upgrade note in full (the rooms whose area changed), as the dialog it used to be.
+  showUpgradeNote() { const n = this._lastUpgrade; if (n && UI.alert) UI.alert(n.msg, { title: n.title }); },
 
   convertRooms(rooms) {
     rooms = rooms || this.convertible();

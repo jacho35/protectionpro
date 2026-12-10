@@ -165,6 +165,7 @@ document.addEventListener('DOMContentLoaded', () => {
     else if (name === 'tcc' && typeof TCC !== 'undefined') { TCC.activateWorkspace(); }
     // The results panel: docked on the single line, only Issues elsewhere.
     if (typeof ResultsPanel !== 'undefined' && ResultsPanel.render) ResultsPanel.render(true);
+    if (typeof DesignPath !== 'undefined') DesignPath.onSwitch(name);
   }
   window.switchWorkspace = switchWorkspace;
   for (const [name, id] of [
