@@ -169,7 +169,7 @@ const Project = {
     document.title = 'ProtectionPro — New Project';
     updateProjectNameDisplay('Untitled Project');
     if (projectType) {
-      Workspaces.setType(projectType.type, projectType.extras, projectType.lighting);
+      Workspaces.setType(projectType.type, projectType.extras, projectType.lighting, projectType.hidden);
       AppState.dirty = false;
       // Open on the first step of the chosen type (e.g. the site plan): an
       // empty project's Overview has nothing to say yet.

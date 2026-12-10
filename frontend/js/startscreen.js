@@ -188,6 +188,13 @@ const StartScreen = {
     this._prevFocus = null;
   },
 
+  // The tab chips of a type with the studies switched off left out.
+  _chips(type, hidden) {
+    const sw = Workspaces.switchable(type);
+    return Workspaces.coreAll(type).filter(ws => !(sw.includes(ws) && hidden.includes(ws))).map((ws, i) =>
+      `<span class="ws-tab-chip">${type === 'network' ? '' : (i + 1) + ' '}${escHtml(Workspaces._coreLabel(type, ws))}</span>`).join('');
+  },
+
   _renderPaths() {
     const box = this._el && this._el.querySelector('[data-ss-paths]');
     if (!box) return;
@@ -195,8 +202,7 @@ const StartScreen = {
     const s = this.SAMPLES[type];
     const blank = type === 'lighting'
       ? Workspaces._lightingHtml(Object.keys(Workspaces.KINDS), false, { electrical: true })
-      : `<div class="ws-tabs-preview"><span class="ws-dialog-hint">Your tabs</span> ${Workspaces.core(type).map((ws, i) =>
-          `<span class="ws-tab-chip">${type === 'network' ? '' : (i + 1) + ' '}${escHtml(Workspaces._coreLabel(type, ws))}</span>`).join('')}</div>`;
+      : `<div class="ws-tabs-preview"><span class="ws-dialog-hint">Your tabs</span> <span data-ss-chips>${this._chips(type, this._hidden || [])}</span></div>${Workspaces._studiesHtml(type, this._hidden || [])}`;
     box.innerHTML = `<section class="ss-path">
         <h3>Start blank</h3>
         ${blank}
@@ -211,6 +217,10 @@ const StartScreen = {
         <div class="ss-path-acts"><button type="button" class="btn-small" data-ss="sample">Open the sample</button></div>
       </section>`;
     if (type === 'lighting') Workspaces._bindLighting(box);
+    box.querySelectorAll('[data-ss-study]').forEach(i => i.addEventListener('change', () => {
+      this._hidden = [...box.querySelectorAll('[data-ss-study]')].filter(x => !x.checked).map(x => x.dataset.ssStudy);
+      const chips = box.querySelector('[data-ss-chips]'); if (chips) chips.innerHTML = this._chips(type, this._hidden);
+    }));
   },
 
   async _loadRecent(projects) {
