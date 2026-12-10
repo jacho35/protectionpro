@@ -95,16 +95,15 @@ const WifiWS = {
   },
 
   // ─── Bar ───
+  // The facts the step control ticks from: indoor rooms and access points on this floor, and the view (ws-steps.js).
+  _stepFacts() { const pm = AppState.planMarkup; return { spaces: (pm.rooms || []).filter(r => (!r.kind || r.kind === 'room') && (r.points || []).length >= 3).length, devices: (pm.elements || []).filter(e => e.type === 'bd_wap').length, view: this.view }; },
   _renderBar() {
     const bar = document.getElementById('wf-bar'); if (!bar) return;
     const S = this.S(), E = WifiEngine, pm = AppState.planMarkup, esc = this.esc;
     const floors = (pm.floors || []).map(f => `<option value="${esc(f.id)}"${f.id === pm.activeFloorId ? ' selected' : ''}>${esc(f.name)}</option>`).join('');
     const opt = (v, t, cur) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${t}</option>`;
     bar.innerHTML = `
-      <div class="wf-seg" role="tablist" aria-label="WiFi view">
-        <button type="button" role="tab" aria-selected="${this.view === 'plan'}" data-wf="view" data-v="plan">Plan</button>
-        <button type="button" role="tab" aria-selected="${this.view === 'results'}" data-wf="view" data-v="results">Results</button>
-      </div>
+      ${typeof WsSteps !== 'undefined' ? WsSteps.html('wifi', this._stepFacts(), 'data-wf="view"', 'WiFi steps') : ''}
       ${floors ? `<label class="wf-f">Floor <select id="wf-floor">${floors}</select></label>` : ''}
       <label class="wf-f">Band <select data-wf-set="band">${Object.keys(E.BANDS).map(b => opt(b, E.BANDS[b].label, S.band)).join('')}</select></label>
       <label class="wf-f">Width <select data-wf-set="width">${E.BANDS[S.band].widths.map(w => opt(w, w + ' MHz', S.width)).join('')}</select></label>

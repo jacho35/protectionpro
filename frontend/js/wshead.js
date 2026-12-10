@@ -17,6 +17,7 @@ const WsHead = {
     { host: '.sl-toolbar', settings: '.ws-pop' },
     { host: '#plan-toolbar' },
     { host: '#ov-main .ov-acts', primary: '[data-ov="calc"]' },
+    { host: '.wf-bar', primary: '[data-wf="autoplace"], [data-ct="autoplace"]' },   // WiFi and CCTV: Auto-place is the primary action, at the far right (UI spec D3)
   ],
 
   // The order of a cluster's parts: settings, primary, guide.

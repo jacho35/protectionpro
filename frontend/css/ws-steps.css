@@ -1,0 +1,12 @@
+/* WsSteps (ws-steps.js): the step control of the WiFi and CCTV tabs, in the look of the Solar steps. */
+.wss-steps { display: inline-flex; align-items: center; flex: 0 0 auto; }
+.wss-steps ol { display: flex; flex: none; align-items: center; flex-wrap: nowrap; margin: 0; padding: 0; list-style: none; }
+.wss-stepsep { width: 14px; height: 1px; background: var(--border-color); margin: 0 3px; }
+.wss-step { flex: none; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 6px; border-radius: 15px; border: 1px solid var(--border-color); background: var(--bg-primary); color: var(--text-secondary); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.wss-step:hover { background: var(--bg-tertiary); }
+.wss-step.done { background: #e7f5ec; border-color: #1d7a46; color: #14532d; font-weight: 600; }
+.wss-step.cur { background: #fdf0e1; border-color: #d9822b; color: #7a3a05; font-weight: 600; }
+body.dark-mode .wss-step.done { background: #17361f; border-color: #3da56a; color: #b6e8c7; }
+body.dark-mode .wss-step.cur { background: #4a3318; border-color: #e0954a; color: #ffd9b0; }
+.wss-stepn { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid currentColor; font-size: 11px; }
+.wss-step:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 2px; }
