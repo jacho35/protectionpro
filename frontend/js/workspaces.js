@@ -4,7 +4,7 @@
  * and that decides which workspace tabs it shows, in workflow order:
  *
  *   Reticulation  1 Site plan › 2 Demand › 3 Street lighting › 4 Single-line
- *   Building      1 Floor plans › 2 Single-line › 3 Schedules › 4 Lighting › 5 Quantities
+ *   Building      1 Floor plans › 2 Spaces › 3 Single-line › 4 Schedules › 5 Lighting › 6 Quantities
  *   Network       Single-line · TCC · Interlocking
  *   Lighting      1 Overview › 2 Rooms › 3 Roads › 4 Sports fields (the plan is drawn inside them;
  *                 an Electrical plan tab only once there is electrical work on it)
@@ -41,7 +41,7 @@ const Workspaces = {
     building: {
       label: 'Building',
       desc: 'Floors, distribution boards and final circuits, down to each way.',
-      core: ['overview', 'plan', 'sld', 'schedules', 'lighting', 'wifi', 'cctv', 'quantities'],
+      core: ['overview', 'plan', 'spaces', 'sld', 'schedules', 'lighting', 'wifi', 'cctv', 'quantities'],
       planDomain: 'building',
     },
     network: {
@@ -69,11 +69,11 @@ const Workspaces = {
   // Workspaces a Lighting project never shows (it has its own Overview).
   NOT_LIGHTING: ['overview'],
   // Canonical order for workspaces outside a type's core set.
-  ORDER: ['overview', 'lightov', 'plan', 'retic', 'streetlight', 'sld', 'tcc', 'schedules', 'lighting', 'wifi', 'cctv', 'sports', 'interlock', 'quantities'],
+  ORDER: ['overview', 'lightov', 'plan', 'spaces', 'retic', 'streetlight', 'sld', 'tcc', 'schedules', 'lighting', 'wifi', 'cctv', 'sports', 'interlock', 'quantities'],
   TAB_IDS: {
     sld: 'btn-workspace-sld', tcc: 'btn-workspace-tcc', retic: 'btn-workspace-retic', streetlight: 'btn-workspace-streetlight', plan: 'btn-workspace-plan',
     interlock: 'btn-workspace-interlock', schedules: 'btn-workspace-schedules', quantities: 'btn-workspace-quantities', lighting: 'btn-workspace-lighting', wifi: 'btn-workspace-wifi', cctv: 'btn-workspace-cctv',
-    lightov: 'btn-workspace-lightov', sports: 'btn-workspace-sports', overview: 'btn-workspace-overview',
+    lightov: 'btn-workspace-lightov', sports: 'btn-workspace-sports', overview: 'btn-workspace-overview', spaces: 'btn-workspace-spaces',
   },
   DESCS: {
     plan: 'Site or floor plans with devices, routes and circuits',
@@ -89,6 +89,7 @@ const Workspaces = {
     lighting: 'Rooms, outdoor areas, fences and escape routes: lux, glare, energy and emergency lighting',
     lightov: 'Every lighting design with its verdict, Calculate all and the report',
     overview: 'Is the project OK? Every workspace with its results and verdict, Calculate all and the issues',
+    spaces: 'Every room, outdoor area, fence and roof on every floor: set the use and ceiling once, and see each study\'s target',
     sports: 'Sports fields: masts, aimed floods, stands and TV',
   },
 
@@ -170,6 +171,7 @@ const Workspaces = {
         : typeof AppState._planMarkupIsEmpty === 'function' && !AppState._planMarkupIsEmpty();
       case 'interlock': return !!(AppState.interlockLogic && AppState.interlockLogic.nodes && AppState.interlockLogic.nodes.length);
       case 'schedules': return this._schedulesHaveData();
+      case 'spaces': return false;                                   // a Building tab only: the other types have their own room and area tabs
       case 'wifi': return typeof WifiWS !== 'undefined' && WifiWS.hasData();
       case 'cctv': return typeof CctvWS !== 'undefined' && CctvWS.hasData();
       case 'lighting': return typeof LightingWS !== 'undefined' && LightingWS.hasData(this.type() === 'lighting' ? 'rooms' : undefined);
@@ -215,7 +217,7 @@ const Workspaces = {
       const d = AppState.planMarkup && AppState.planMarkup.settings && AppState.planMarkup.settings.domain;
       return d === 'building' ? 'Floor plans' : 'Site plan';
     }
-    return { overview: 'Overview', sld: 'Single-line', tcc: 'TCC', retic: 'Demand', streetlight: 'Street lighting', schedules: 'Schedules', interlock: 'Interlocking', quantities: 'Quantities', lighting: 'Lighting', wifi: 'WiFi', cctv: 'CCTV' }[ws] || ws;
+    return { overview: 'Overview', sld: 'Single-line', tcc: 'TCC', retic: 'Demand', streetlight: 'Street lighting', schedules: 'Schedules', spaces: 'Spaces', interlock: 'Interlocking', quantities: 'Quantities', lighting: 'Lighting', wifi: 'WiFi', cctv: 'CCTV' }[ws] || ws;
   },
 
   // ── Plan domain follows the type ────────────────────────────────────
@@ -353,7 +355,7 @@ const Workspaces = {
       if (l) return l;
     }
     if (ws === 'plan') return type === 'building' ? 'Floor plans' : 'Site plan';
-    return { overview: 'Overview', sld: 'Single-line', tcc: 'TCC', retic: 'Demand', streetlight: 'Street lighting', schedules: 'Schedules', interlock: 'Interlocking', quantities: 'Quantities', lighting: 'Lighting', wifi: 'WiFi', cctv: 'CCTV' }[ws];
+    return { overview: 'Overview', sld: 'Single-line', tcc: 'TCC', retic: 'Demand', streetlight: 'Street lighting', schedules: 'Schedules', spaces: 'Spaces', interlock: 'Interlocking', quantities: 'Quantities', lighting: 'Lighting', wifi: 'WiFi', cctv: 'CCTV' }[ws];
   },
 
   // A Lighting project's design picker: the three kinds, the electrical
