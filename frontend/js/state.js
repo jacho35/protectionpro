@@ -1296,12 +1296,11 @@ const AppState = {
   reset() {
     this.projectId = null;
     this.projectName = 'Untitled Project';
-    // Project type ('retic' | 'building' | 'network' | 'lighting') decides the
-    // workspace tabs (workspaces.js). null = never chosen: inferred from the content.
+    // Project type ('retic' | 'building' | 'network') decides the workspace tabs
+    // (workspaces.js). null = never chosen: inferred from the content. A project
+    // saved as the old 'lighting' type loads as 'building' (Workspaces.migrateLighting).
     this.projectType = null;
-    // A Lighting project: which designs it shows (rooms / roads / sports;
-    // null = all) and whether its Roads tab has street-light circuits.
-    this.lightingKinds = null;
+    // Road lighting has street-light circuits (its Circuits view; always on in Reticulation).
     this.roadCircuits = false;
     // SLD symbol set: 'iec' (IEC 60617 contacts/qualifiers) or 'classic'.
     // New projects start IEC; fromJSON keeps a save without the field on
@@ -1545,7 +1544,7 @@ const AppState = {
     if (!v || typeof v !== 'object' || typeof v.workspace !== 'string') {
       if (typeof window !== 'undefined' && typeof window.switchWorkspace === 'function' && typeof Workspaces !== 'undefined') {
         setTimeout(() => {
-          const ov = Workspaces.visible().find(ws => ws === 'overview' || ws === 'lightov');
+          const ov = Workspaces.visible().find(ws => ws === 'overview');
           if (ov) window.switchWorkspace(ov);
         }, 0);
       }
@@ -1565,6 +1564,7 @@ const AppState = {
       setTimeout(() => {
         const btn = document.getElementById('btn-workspace-' + v.workspace);
         if (v.workspace === 'sld' || (btn && !btn.hidden && btn.style.display !== 'none')) window.switchWorkspace(v.workspace);
+        else if (v.workspace === 'lightov') window.switchWorkspace('overview');   // the old Lighting project's Overview
       }, 0);
     }
   },
@@ -1576,8 +1576,7 @@ const AppState = {
       dataVersion: 2,
       projectName: this.projectName,
       projectType: this.projectType || undefined,
-      lightingKinds: this.projectType === 'lighting' && this.lightingKinds ? this.lightingKinds : undefined,
-      roadCircuits: this.projectType === 'lighting' && this.roadCircuits ? true : undefined,
+      roadCircuits: this.roadCircuits ? true : undefined,
       symbolSet: this.symbolSet,
       extraWorkspaces: (this.extraWorkspaces && this.extraWorkspaces.length) ? this.extraWorkspaces : undefined,
       hiddenWorkspaces: (this.hiddenWorkspaces && this.hiddenWorkspaces.length) ? this.hiddenWorkspaces : undefined,
@@ -2066,11 +2065,15 @@ const AppState = {
       return out;
     }) : [];
     this.sldShapes = Array.isArray(data.sldShapes) && typeof SldShapes !== 'undefined' ? data.sldShapes.map(s => SldShapes.sanitize(s)).filter(Boolean) : [];
-    this.projectType = ['retic', 'building', 'network', 'lighting'].includes(data.projectType) ? data.projectType : null;
-    this.lightingKinds = Array.isArray(data.lightingKinds) ? data.lightingKinds.filter(k => ['rooms', 'roads', 'sports'].includes(k)) : null;
+    this.projectType = ['retic', 'building', 'network'].includes(data.projectType) ? data.projectType : null;
     this.roadCircuits = data.roadCircuits === true;
     this.extraWorkspaces = Array.isArray(data.extraWorkspaces) ? data.extraWorkspaces.filter(w => typeof w === 'string') : [];
     this.hiddenWorkspaces = Array.isArray(data.hiddenWorkspaces) ? data.hiddenWorkspaces.filter(w => typeof w === 'string') : [];
+    // The old Lighting type is Site and buildings with its designs as studies (same tabs).
+    if (data.projectType === 'lighting' && typeof Workspaces !== 'undefined' && Workspaces.migrateLighting) {
+      const m = Workspaces.migrateLighting(data);
+      this.projectType = m.projectType; this.hiddenWorkspaces = m.hiddenWorkspaces; this.extraWorkspaces = m.extraWorkspaces; this.roadCircuits = m.roadCircuits;
+    }
     // One cable library: rewrite retired names. Custom/edited library entries the project
     // uses are compared with YOUR libraries and offered, never applied silently.
     if (typeof CableLib !== 'undefined') CableLib.onProjectLoaded();

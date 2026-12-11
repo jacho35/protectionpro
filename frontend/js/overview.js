@@ -1,11 +1,10 @@
 /* ProtectionPro — Overview: is this project OK? (UX plan PR 14)
  *
- * The first tab of a Reticulation, Building or Network project (a Lighting
- * project has its own, lightov.js). It reads results the workspaces already
- * hold and never starts a study by itself:
+ * The first tab of every project (Reticulation, Site and buildings, Network).
+ * It reads results the workspaces already hold and never starts a study by itself:
  *   · a health strip: fail / warning / out-of-date counts from Issues, with
  *     Calculate all (Demand's ADMD and earth check, street lighting, the
- *     circuit check, lighting, the out-of-date single-line studies), the
+ *     circuit check, lighting, the road cross-sections, the out-of-date single-line studies), the
  *     Issues list and the report;
  *   · a card per workspace the project uses, a row per minisub, circuit,
  *     board, room or study, worst first. A row goes to its item (Links.go,
@@ -153,6 +152,28 @@ const Overview = {
     })));
   },
 
+  // Road lighting: every cross-section design (its last result) and every road on the Road plan.
+  roadRows() {
+    const out = [];
+    const sl = AppState.reticulation && AppState.reticulation.streetLighting;
+    const RL = typeof RoadLight !== 'undefined' ? RoadLight : null;
+    for (const d of (sl && sl.roadDesigns) || []) {
+      const r = RL && RL._results ? RL._results[d.id] : null;
+      const cls = [...new Set((RL ? RL._secs(d) : (d.sections || [])).map(x => x.cls).filter(Boolean))].join(' · ');
+      out.push({ id: d.id, kind: 'design', name: d.name, sub: cls || 'Cross-section',
+        value: r && r.energy && isFinite(r.energy.wPerKm) ? `${Math.round(r.energy.wPerKm)} W/km` : '',
+        status: !r || r.error ? 'none' : r.pass ? 'ok' : 'fail', verdict: !r || r.error ? 'Not calculated' : r.pass ? 'Pass' : 'Fail' });
+    }
+    const rp = sl && sl.roadPlan;
+    const res = typeof RoadPlan !== 'undefined' && RoadPlan._res && !RoadPlan._resStale && RoadPlan._res.roads ? RoadPlan._res.roads : [];
+    for (const road of (rp && rp.roads) || []) {
+      const rr = res.find(x => x.id === road.id);
+      out.push({ id: road.id, kind: 'road', name: road.name, sub: `Road plan · ${(road.poles || []).length} poles`, value: '',
+        status: !rr || rr.pass == null ? 'none' : rr.pass ? 'ok' : 'fail', verdict: !rr || rr.pass == null ? 'Not calculated' : rr.pass ? 'Pass' : 'Fail' });
+    }
+    return this._worstFirst(out);
+  },
+
   // Single-line studies with results: when, current or not, what they found.
   studyRows() {
     if (typeof ResultsPanel === 'undefined') return [];
@@ -196,8 +217,12 @@ const Overview = {
       if (this._vis('plan')) cards.push(this._planCard('retic'));
       if (sld) cards.push(this._studiesCard(false));
     } else if (type === 'building') {
-      cards.push(this._boardCard());
-      if (this._vis('lighting')) cards.push(this._roomCard());
+      if (this._vis('schedules') || this.boardRows().length) cards.push(this._boardCard());
+      if (this._vis('lighting') || this._vis('sports')) cards.push(this._roomCard());
+      if (this._vis('streetlight')) {
+        cards.push(this._roadCard());
+        if (Workspaces.roadCircuitsOn()) cards.push(this._circuitCard());
+      }
       if (this._vis('plan')) cards.push(this._planCard('building'));
       if (sld) cards.push(this._studiesCard(false));
     } else {
@@ -239,7 +264,7 @@ const Overview = {
     } else if (type === 'building') {
       const boards = [...AppState.components.values()].filter(c => c.type === 'distribution_board');
       const ways = boards.reduce((s, b) => s + ((b.props.circuits || []).length), 0);
-      bits.push(`${boards.length} board${boards.length === 1 ? '' : 's'}`, `${ways} ways`);
+      if (boards.length || this._vis('schedules')) bits.push(`${boards.length} board${boards.length === 1 ? '' : 's'}`, `${ways} ways`);
       if (AppState.planMarkup) { const f = AppState.planFloors().length; bits.push(`${f} floor${f === 1 ? '' : 's'}`); }
     } else {
       const comps = [...AppState.components.values()];
@@ -250,7 +275,7 @@ const Overview = {
   },
   _calcTitle(type) {
     const what = type === 'retic' ? 'Demand (ADMD and the earth check), street lighting'
-      : type === 'building' ? 'the circuit check and the lighting' : 'nothing on its own';
+      : type === 'building' ? 'the circuit check, the lighting (rooms, areas, sports fields) and the road cross-sections' : 'nothing on its own';
     return `Brings everything up to date: ${what}${type === 'network' ? '' : ','} and re-runs the single-line studies that are out of date.`;
   },
 
@@ -324,8 +349,23 @@ const Overview = {
       rows.map(r => ({ status: r.status, run: `room:${r.floorId}:${r.id}`, cells: [
         `${this._dot(r.status)}${escHtml(r.name)}${r.sub ? `<small>${escHtml(r.sub)}</small>` : ''}`,
         r.em != null ? `${this._f(r.em, r.em < 10 ? 1 : 0)} lx` : '—', escHtml(r.verdict || '—')] })),
-      'No rooms or areas yet.', 'lighting');
-    return this._card('rooms', Workspaces.label('lighting'), 'lighting', body);
+      'No rooms, areas or sports fields yet.', this._vis('lighting') ? 'lighting' : 'sports');
+    const zones = typeof Issues !== 'undefined' ? Issues.lightRows() : [];
+    const kw = zones.reduce((t, r) => t + (r.watts || 0), 0) / 1000;
+    const obtr = zones.filter(r => r.kind === 'obtrusive'), obFail = obtr.filter(r => r.verdict === 'Fail').length;
+    const foot = `<span class="ov-hint">${kw > 0 ? `${kw.toFixed(2)} kW installed` : 'Installed load once calculated'}${obtr.length ? ` · ${obtr.length} obtrusive-light check${obtr.length === 1 ? '' : 's'}${obFail ? `, ${obFail} fail` : ''}` : ''}</span>
+      <button type="button" class="btn-small" data-ov="photolib">Luminaire library…</button>
+      <button type="button" class="btn-small" data-ov="lightpdf">Lighting report (PDF)</button>`;
+    return this._card('rooms', 'Lighting', this._vis('lighting') ? 'lighting' : 'sports', body, foot);
+  },
+
+  _roadCard() {
+    const rows = this.roadRows();
+    const body = this._table([{ label: 'Road' }, { label: 'Energy', num: true }, { label: 'Verdict' }],
+      rows.map(r => ({ status: r.status, run: `road:${r.kind}:${r.id}`, cells: [
+        `${this._dot(r.status)}${escHtml(r.name)}<small>${escHtml(r.sub)}</small>`, escHtml(r.value || '—'), escHtml(r.verdict)] })),
+      'No road designs yet.', 'streetlight');
+    return this._card('roads', Workspaces.label('streetlight'), 'streetlight', body);
   },
 
   _planCard(domain) {
@@ -444,9 +484,16 @@ const Overview = {
       back();
     } else if (kind === 'room') {
       const [floorId, id] = [rest[0], rest.slice(1).join(':')];
-      switchWorkspace('lighting');
+      switchWorkspace(typeof LightingWS !== 'undefined' && LightingWS._tabFor ? LightingWS._tabFor(id) : 'lighting');
       LightingWS.view = 'plan';
       LightingWS.locate(id, floorId);
+      back();
+    } else if (kind === 'road') {
+      const [view, id] = [rest[0], rest.slice(1).join(':')];
+      if (view === 'design' && typeof RoadLight !== 'undefined') RoadLight._selId = id;
+      if (view === 'road' && typeof RoadPlan !== 'undefined') RoadPlan._selRoad = id;
+      if (typeof StreetLight !== 'undefined') StreetLight._view = view === 'design' ? 'design' : 'plan';
+      switchWorkspace('streetlight');
       back();
     } else if (kind === 'study') {
       switchWorkspace('sld');
@@ -461,10 +508,14 @@ const Overview = {
     if (a === 'report') {
       const type = Workspaces.type();
       if (type === 'retic' && typeof ReticReport !== 'undefined' && AppState.reticResults) ReticReport.export();
+      // lighting design on its own (no single line): the lighting report
+      else if (type === 'building' && !this._vis('sld') && (this._vis('lighting') || this._vis('sports')) && typeof LightReport !== 'undefined') LightReport.export();
       else document.getElementById('btn-export-pdf')?.click();
       return;
     }
     if (a === 'calc') await this.calcAll();
+    if (a === 'lightpdf' && typeof LightReport !== 'undefined') LightReport.export();
+    if (a === 'photolib' && typeof PhotoLib !== 'undefined') PhotoLib.open();
   },
 
   // Bring every workspace's results up to date, one after another.
@@ -480,12 +531,14 @@ const Overview = {
     if ([...AppState.components.values()].some(c => c.type === 'distribution_board' && (c.props.circuits || []).length) && typeof DBSchedule !== 'undefined') {
       steps.push(['Circuit check', () => DBSchedule.runCheck()]);
     }
-    if (type !== 'retic' && this._vis('lighting') && typeof Issues !== 'undefined' && Issues.lightRows().length) {
+    if (type !== 'retic' && (this._vis('lighting') || this._vis('sports')) && typeof Issues !== 'undefined' && Issues.lightRows().length) {
       steps.push(['Lighting', async () => {
         const keep = LightingWS.scope; LightingWS.scope = 'all';
         try { await LightingWS.calcAll(); } finally { LightingWS.scope = keep; }
       }]);
     }
+    const designs = (AppState.reticulation && AppState.reticulation.streetLighting && AppState.reticulation.streetLighting.roadDesigns) || [];
+    if (this._vis('streetlight') && designs.length && typeof RoadLight !== 'undefined') steps.push(['Road lighting', () => RoadLight.computeAll()]);
     const pend = typeof StaleResults !== 'undefined' ? StaleResults.pending().auto.length : 0;
     if (pend) steps.push(['Single-line studies', () => StaleResults.rerun()]);
     if (!steps.length) {

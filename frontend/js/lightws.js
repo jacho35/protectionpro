@@ -10,9 +10,9 @@
  * RoomCalc / AreaCalc / EmergCalc; this runs them all (stepping through the
  * floors, then returning to the one you were on) and makes the PDF.
  *
- * In a Lighting project the workspace is two tabs (`scope`): Rooms (rooms,
- * outdoor areas, fences, escape routes, obtrusive-light checks) and Sports
- * fields (fields and obtrusive-light checks). Elsewhere it shows everything.
+ * With the Sports fields study on, the workspace is two tabs (`scope`): Lighting
+ * (rooms, outdoor areas, fences, escape routes, obtrusive-light checks) and Sports
+ * fields (fields and obtrusive-light checks). With it off, Lighting shows everything.
  *
  * Results are session-only, like the rest of the lighting calculations: after
  * opening a project, press Calculate all. A room on the floor in view whose
@@ -28,7 +28,7 @@ const LightingWS = {
 
   KIND: { room: 'Room', outdoor: 'Outdoor area', perimeter: 'Perimeter', sports: 'Sports field', obtrusive: 'Obtrusive light', escape: 'Escape route' },
 
-  // 'all' (one Lighting tab) | 'rooms' | 'sports' (a Lighting project's two tabs).
+  // 'all' (one Lighting tab) | 'rooms' | 'sports' (the two tabs while Sports fields is on).
   scope: 'all',
   // Does a zone of this kind belong in the scope?
   inScope(kind, scope = this.scope) {
@@ -196,10 +196,9 @@ const LightingWS = {
   },
 
   // `scope` 'sports' for the Sports fields tab; otherwise the Lighting tab,
-  // which is Rooms in a Lighting project.
+  // which leaves the fields to the Sports fields tab while that one shows.
   activate(scope) {
-    const want = scope === 'sports' ? 'sports'
-      : (typeof Workspaces !== 'undefined' && Workspaces.type() === 'lighting' ? 'rooms' : 'all');
+    const want = scope === 'sports' ? 'sports' : (this._sportsTab() ? 'rooms' : 'all');
     if (want !== this.scope && typeof Light3D !== 'undefined' && Light3D.room && Light3D.roomId) {
       const r = (AppState.planMarkup.rooms || []).find(x => x.id === Light3D.roomId);
       if (r && !this.inScope(r.kind, want)) Light3D.roomId = null;
@@ -320,15 +319,18 @@ const LightingWS = {
     this._renderBar();
   },
 
-  // The tab a zone opens on: a Lighting project's sports field → Sports fields.
+  _sportsTab() { return typeof Workspaces !== 'undefined' && Workspaces.isVisible('sports'); },
+  // The tab a zone opens on: a sports field → Sports fields while that tab shows.
   _tabFor(id) {
     const r = (AppState.planMarkup.rooms || []).find(x => x.id === id);
-    return r && r.kind === 'sports' && typeof Workspaces !== 'undefined' && Workspaces.type() === 'lighting' ? 'sports' : 'lighting';
+    return r && r.kind === 'sports' && this._sportsTab() ? 'sports' : 'lighting';
   },
+  // Switch a study's tab on (Lighting or Sports fields).
   _showTab(tab) {
     if (typeof Workspaces !== 'undefined' && !Workspaces.isVisible(tab)) {
-      if (tab === 'sports') AppState.lightingKinds = Workspaces.lightingKinds().concat(['sports']);
-      else AppState.extraWorkspaces = (AppState.extraWorkspaces || []).concat(['lighting']);
+      AppState.hiddenWorkspaces = (AppState.hiddenWorkspaces || []).filter(w => w !== tab);
+      if (!(AppState.extraWorkspaces || []).includes(tab)) AppState.extraWorkspaces = (AppState.extraWorkspaces || []).concat([tab]);
+      AppState.dirty = true;
       if (Workspaces.refresh) Workspaces.refresh();
     }
   },

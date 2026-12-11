@@ -98,7 +98,6 @@
       </div>
       <div class="workspace-switch" role="tablist" aria-label="Workspace">
           <button id="btn-workspace-overview" class="workspace-tab" role="tab" aria-selected="false" title="Is the project OK? Every workspace with its results and verdict, Calculate all and the issues" hidden>Overview</button>
-          <button id="btn-workspace-lightov" class="workspace-tab" role="tab" aria-selected="false" title="Every lighting design with its verdict, Calculate all and the report" hidden>Overview</button>
           <button id="btn-workspace-sld" class="workspace-tab active" role="tab" aria-selected="true">SLD</button>
           <button id="btn-workspace-tcc" class="workspace-tab" role="tab" aria-selected="false" title="Time-current curves: the one-line, the TCC sheet and every device's settings and checks" hidden>TCC</button>
           <button id="btn-workspace-retic" class="workspace-tab" role="tab" aria-selected="false" title="LV reticulation / ADMD demand design">Reticulation</button>
@@ -584,7 +583,6 @@
 
   <!-- QUANTITIES WORKSPACE — rail + docked BOQ / cable schedules / rate library, built by js/quantities.js -->
   <div id="lighting-workspace" style="display:none"></div>
-  <div id="lightov-workspace" style="display:none"></div>
   <div id="overview-workspace" style="display:none"></div>
   <div id="spaces-workspace" style="display:none"></div>
   <div id="wifi-workspace" style="display:none"></div>
@@ -2330,7 +2328,7 @@
       <div class="settings-home" id="settings-home" hidden></div>
       <div class="settings-tabs">
         <button class="settings-tab active" data-tab="system">Preferences</button>
-        <button class="settings-tab" data-tab="iec-standards" data-not-types="lighting">IEC Standards</button>
+        <button class="settings-tab" data-tab="iec-standards" data-not-types="nosld">IEC Standards</button>
         <button class="settings-tab" data-tab="email" id="settings-tab-btn-email" hidden>Email</button>
       </div>
       <div class="modal-body">
@@ -3223,7 +3221,6 @@
   <script src="js/cctv-engine.js?v=2.771"></script>
   <script src="js/cctv.js?v=2.808"></script>
   <script src="js/cctv-report.js?v=2.768"></script>
-  <script src="js/lightov.js?v=2.714"></script>
   <script src="js/overview.js?v=2.703"></script>
   <script src="js/design-path.js?v=2.806"></script>
   <script src="js/space-card.js?v=2.803"></script>

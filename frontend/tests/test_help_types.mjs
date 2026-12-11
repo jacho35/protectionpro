@@ -20,7 +20,7 @@ let failed = 0;
 const test = (n, fn) => { try { fn(); console.log('ok   ' + n); } catch (e) { failed++; console.log('FAIL ' + n + '\n     ' + e.message); } };
 
 test('one guide list per project type', () => {
-  assert.deepStrictEqual(Object.keys(HELP_GUIDES_FOR_TYPE).sort(), ['building', 'lighting', 'network', 'retic']);
+  assert.deepStrictEqual(Object.keys(HELP_GUIDES_FOR_TYPE).sort(), ['building', 'network', 'retic']);
 });
 for (const [type, list] of Object.entries(HELP_GUIDES_FOR_TYPE)) {
   test(`${type}: every guide exists, none twice, starts with project-types`, () => {

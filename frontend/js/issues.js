@@ -354,19 +354,18 @@ const Issues = {
     try { return LightingWS._items(); } catch (_) { return []; } finally { LightingWS.scope = keep; }
   },
   _lighting(out) {
-    const lightingType = typeof Workspaces !== 'undefined' && Workspaces.type() === 'lighting';
     if (this._vis('lighting') || this._vis('sports')) {
       for (const r of this.lightRows()) {
         if (r.verdict !== 'Fail') continue;
-        const ws = r.kind === 'sports' && lightingType ? 'sports' : 'lighting';
+        const ws = r.kind === 'sports' && this._vis('sports') ? 'sports' : 'lighting';
         out.push({ key: 'light:' + r.id, sev: 'fail', ws, where: `${r.floor ? r.floor + ' › ' : ''}${r.name}`,
           run: () => { switchWorkspace(ws); LightingWS.view = 'plan'; LightingWS.locate(r.id, r.floorId); },
           text: `${r.name}: ${(r.failing && r.failing[0]) || 'misses its targets'}` });
       }
     }
-    if (typeof LightOverview !== 'undefined' && typeof RoadLight !== 'undefined' && this._vis('streetlight')) {
+    if (typeof Overview !== 'undefined' && typeof RoadLight !== 'undefined' && this._vis('streetlight')) {
       let roads = [];
-      try { roads = LightOverview._roadRows(); } catch (_) { roads = []; }
+      try { roads = Overview.roadRows(); } catch (_) { roads = []; }
       for (const r of roads) {
         if (r.verdict !== 'Fail') continue;
         out.push({ key: 'road:' + r.id, sev: 'fail', ws: 'streetlight', where: r.name,

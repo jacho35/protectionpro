@@ -206,13 +206,16 @@ await ok('the Overview: a row per board with its check, worst first', () => {
   assert.strictEqual(rows[2].verdict, 'No ways yet');
 });
 
-await ok('Overview is the first tab of Reticulation, Building and Network, not of Lighting', () => {
+await ok('Overview is the first tab of every type, lighting design included', () => {
   for (const t of ['retic', 'building', 'network']) { fresh(t); assert.strictEqual(WS.visible()[0], 'overview', t); }
-  fresh('lighting');
-  A.lightingKinds = ['rooms'];
+  // an old Lighting project (rooms only) loads as Site and buildings: Overview first, then its plan and Lighting
+  fresh('building');
+  const m = WS.migrateLighting({ projectType: 'lighting', lightingKinds: ['rooms'] });
+  A.hiddenWorkspaces = m.hiddenWorkspaces; A.extraWorkspaces = m.extraWorkspaces;
   const v = WS.visible();
-  assert.strictEqual(v[0], 'lightov');
-  assert.ok(!v.includes('overview'));
+  assert.strictEqual(v[0], 'overview');
+  assert.ok(v.includes('lighting') && !v.includes('wifi') && !v.includes('sld') && !v.includes('lightov'), v.join(','));
+  A.hiddenWorkspaces = [];
 });
 
 console.log(`\n${n} passed`);

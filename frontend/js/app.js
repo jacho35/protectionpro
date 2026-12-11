@@ -101,7 +101,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const wfWs = document.getElementById('wifi-workspace');
     const ctWs = document.getElementById('cctv-workspace');
     const lWs = document.getElementById('lighting-workspace');
-    const loWs = document.getElementById('lightov-workspace');
     const ovWs = document.getElementById('overview-workspace');
     const spWs = document.getElementById('spaces-workspace');
     // Rooms ('lighting') and Sports fields ('sports') share the Lighting pane.
@@ -116,7 +115,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof WifiWS !== 'undefined' && WifiWS._active && name !== 'wifi') WifiWS.deactivate();
     if (typeof CctvWS !== 'undefined' && CctvWS._active && name !== 'cctv') CctvWS.deactivate();
     if (typeof LightingWS !== 'undefined' && LightingWS._active && !lightPane) LightingWS.deactivate();
-    if (typeof LightOverview !== 'undefined' && LightOverview._active && name !== 'lightov') LightOverview.deactivate();
     if (typeof Overview !== 'undefined' && Overview._active && name !== 'overview') Overview.deactivate();
     if (typeof SpacesWS !== 'undefined' && name !== 'spaces') SpacesWS.deactivate();
     if (typeof TCC !== 'undefined' && TCC._wsActive && name !== 'tcc') TCC.deactivateWorkspace();
@@ -132,7 +130,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (wfWs) wfWs.style.display = (name === 'wifi') ? 'flex' : 'none';
     if (ctWs) ctWs.style.display = (name === 'cctv') ? 'flex' : 'none';
     if (lWs) lWs.style.display = lightPane ? 'flex' : 'none';
-    if (loWs) loWs.style.display = (name === 'lightov') ? 'flex' : 'none';
     if (ovWs) ovWs.style.display = (name === 'overview') ? 'flex' : 'none';
     if (spWs) spWs.style.display = (name === 'spaces') ? 'flex' : 'none';
     if (tccWs) tccWs.style.display = (name === 'tcc') ? 'flex' : 'none';
@@ -163,7 +160,6 @@ document.addEventListener('DOMContentLoaded', () => {
     else if (name === 'wifi' && typeof WifiWS !== 'undefined') { WifiWS.activate(); }
     else if (name === 'cctv' && typeof CctvWS !== 'undefined') { CctvWS.activate(); }
     else if (lightPane && typeof LightingWS !== 'undefined') { LightingWS.activate(name === 'sports' ? 'sports' : null); }
-    else if (name === 'lightov' && typeof LightOverview !== 'undefined') { LightOverview.activate(); }
     else if (name === 'overview' && typeof Overview !== 'undefined') { Overview.activate(); }
     else if (name === 'spaces' && typeof SpacesWS !== 'undefined') { SpacesWS.activate(); }
     else if (name === 'tcc' && typeof TCC !== 'undefined') { TCC.activateWorkspace(); }
@@ -184,7 +180,6 @@ document.addEventListener('DOMContentLoaded', () => {
     ['cctv', 'btn-workspace-cctv'],
     ['lighting', 'btn-workspace-lighting'],
     ['sports', 'btn-workspace-sports'],
-    ['lightov', 'btn-workspace-lightov'],
     ['overview', 'btn-workspace-overview'],
     ['spaces', 'btn-workspace-spaces'],
     ['tcc', 'btn-workspace-tcc'],
