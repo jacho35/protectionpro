@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="css/overview.css?v=2.595">
   <link rel="stylesheet" href="css/design-path.css?v=2.802">
   <link rel="stylesheet" href="css/space-card.css?v=2.803">
+  <link rel="stylesheet" href="css/spaces.css?v=2.805">
   <link rel="stylesheet" href="css/startscreen.css?v=2.592">
   <link rel="stylesheet" href="css/projectsettings.css?v=2.594">
   <link rel="stylesheet" href="css/savestate.css?v=2.595">
@@ -101,6 +102,7 @@
           <button id="btn-workspace-retic" class="workspace-tab" role="tab" aria-selected="false" title="LV reticulation / ADMD demand design">Reticulation</button>
           <button id="btn-workspace-streetlight" class="workspace-tab" role="tab" aria-selected="false" title="Street lighting circuits — volt drop per pole, earth loop and phase balance">Street lighting</button>
           <button id="btn-workspace-plan" class="workspace-tab" role="tab" aria-selected="false" title="Plan markup — site &amp; floor-plan drawings">Plan</button>
+          <button id="btn-workspace-spaces" class="workspace-tab" role="tab" aria-selected="false" title="Every room, outdoor area, fence and roof on every floor: set the use and ceiling once, and see each study's target" hidden>Spaces</button>
           <button id="btn-workspace-interlock" class="workspace-tab" role="tab" aria-selected="false" title="Circuit-breaker interlocking logic — boolean gates + simulation">Interlock</button>
           <button id="btn-workspace-schedules" class="workspace-tab" role="tab" aria-selected="false" title="Distribution-board circuit schedules — full-screen editor for every board, with per-way cable checks">Schedules</button>
           <button id="btn-workspace-lighting" class="workspace-tab" role="tab" aria-selected="false" title="Room and outdoor lighting: every room, area, fence and escape route with results, energy and a PDF report">Lighting</button>
@@ -582,6 +584,7 @@
   <div id="lighting-workspace" style="display:none"></div>
   <div id="lightov-workspace" style="display:none"></div>
   <div id="overview-workspace" style="display:none"></div>
+  <div id="spaces-workspace" style="display:none"></div>
   <div id="wifi-workspace" style="display:none"></div>
   <div id="cctv-workspace" style="display:none"></div>
   <!-- TCC WORKSPACE — TCC._mountWorkspace() moves the TCC content here (phones keep the #tcc-modal) -->
@@ -3011,7 +3014,7 @@
   <script src="js/lib/xlsx.full.min.js?v=3.5.274"></script>
   <script src="js/lib/pdf.min.js?v=3.5.274"></script>
   <script src="js/iec-60364-data.js?v=3.5.274"></script>
-  <script src="js/constants.js?v=2.804"></script>
+  <script src="js/constants.js?v=2.805"></script>
   <script src="js/vendor-trip-units.js?v=1.0"></script>
   <script src="js/vendor-trip-units-abb.js?v=1.0"></script>
   <script src="js/vendor-trip-units-abb-xt.js?v=3.5.536"></script>
@@ -3133,7 +3136,7 @@
   <script src="js/roadplan-circuits.js?v=2.730"></script>
   <script src="js/roadlight-report.js?v=2.711"></script>
   <script src="js/sl-diagram.js?v=3.5.274"></script>
-  <script src="js/workspaces.js?v=2.792"></script>
+  <script src="js/workspaces.js?v=2.805"></script>
   <script src="js/header.js?v=2.717"></script>
   <script src="js/lightning.js?v=3.5.274"></script>
   <script src="js/earthgrid.js?v=3.5.274"></script>
@@ -3222,6 +3225,7 @@
   <script src="js/overview.js?v=2.703"></script>
   <script src="js/design-path.js?v=2.802"></script>
   <script src="js/space-card.js?v=2.803"></script>
+  <script src="js/spaces.js?v=2.805"></script>
   <script src="js/startscreen.js?v=2.592"></script>
   <script src="js/projectsettings.js?v=2.594"></script>
   <script src="js/savestate.js?v=2.595"></script>
@@ -3252,7 +3256,7 @@
   <script src="js/help-workflow.js?v=2.703"></script>
   <script src="js/help-guides.js?v=2.798"></script>
   <script src="js/automation.js?v=2.780"></script>
-  <script src="js/app.js?v=2.793"></script>
+  <script src="js/app.js?v=2.805"></script>
   <script src="js/mobile.js?v=2.768"></script>
 </body>
 </html>

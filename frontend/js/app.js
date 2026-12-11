@@ -103,6 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const lWs = document.getElementById('lighting-workspace');
     const loWs = document.getElementById('lightov-workspace');
     const ovWs = document.getElementById('overview-workspace');
+    const spWs = document.getElementById('spaces-workspace');
     // Rooms ('lighting') and Sports fields ('sports') share the Lighting pane.
     const lightPane = name === 'lighting' || name === 'sports';
     // Stand down whichever secondary workspace we're leaving.
@@ -117,6 +118,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof LightingWS !== 'undefined' && LightingWS._active && !lightPane) LightingWS.deactivate();
     if (typeof LightOverview !== 'undefined' && LightOverview._active && name !== 'lightov') LightOverview.deactivate();
     if (typeof Overview !== 'undefined' && Overview._active && name !== 'overview') Overview.deactivate();
+    if (typeof SpacesWS !== 'undefined' && name !== 'spaces') SpacesWS.deactivate();
     if (typeof TCC !== 'undefined' && TCC._wsActive && name !== 'tcc') TCC.deactivateWorkspace();
     const tccWs = document.getElementById('tcc-workspace');
 
@@ -132,6 +134,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (lWs) lWs.style.display = lightPane ? 'flex' : 'none';
     if (loWs) loWs.style.display = (name === 'lightov') ? 'flex' : 'none';
     if (ovWs) ovWs.style.display = (name === 'overview') ? 'flex' : 'none';
+    if (spWs) spWs.style.display = (name === 'spaces') ? 'flex' : 'none';
     if (tccWs) tccWs.style.display = (name === 'tcc') ? 'flex' : 'none';
     window.activeWorkspace = name;
     // Mobile: flag secondary workspaces so the phone CSS hides SLD-only chrome
@@ -162,6 +165,7 @@ document.addEventListener('DOMContentLoaded', () => {
     else if (lightPane && typeof LightingWS !== 'undefined') { LightingWS.activate(name === 'sports' ? 'sports' : null); }
     else if (name === 'lightov' && typeof LightOverview !== 'undefined') { LightOverview.activate(); }
     else if (name === 'overview' && typeof Overview !== 'undefined') { Overview.activate(); }
+    else if (name === 'spaces' && typeof SpacesWS !== 'undefined') { SpacesWS.activate(); }
     else if (name === 'tcc' && typeof TCC !== 'undefined') { TCC.activateWorkspace(); }
     // The results panel: docked on the single line, only Issues elsewhere.
     if (typeof ResultsPanel !== 'undefined' && ResultsPanel.render) ResultsPanel.render(true);
@@ -182,6 +186,7 @@ document.addEventListener('DOMContentLoaded', () => {
     ['sports', 'btn-workspace-sports'],
     ['lightov', 'btn-workspace-lightov'],
     ['overview', 'btn-workspace-overview'],
+    ['spaces', 'btn-workspace-spaces'],
     ['tcc', 'btn-workspace-tcc'],
   ]) {
     document.getElementById(id)?.addEventListener('click', () => switchWorkspace(name));
