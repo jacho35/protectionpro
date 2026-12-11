@@ -37,7 +37,7 @@ const left = await page.evaluate(async () => {
   const esc = () => document.querySelector('#solar-report h1').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   esc(); await wait(); out.escDrawerFirst = !Solar.isOpen() && SolarReport.on;          // the first Esc closes the settings drawer only
   esc(); await wait(); out.esc = off();
-  await SolarReport.open(); PlanMarkup.setMode('draw'); await wait(); out.mode = off();
+  await SolarReport.open(); PlanMarkup.setMode('underlays'); await wait(); out.mode = off();   // the Solar PV tab's other mode
   await SolarReport.open(); switchWorkspace('sld'); await wait(); switchWorkspace('plan'); await wait(); out.sld = off();
   for (const ws of ['lighting', 'wifi', 'cctv']) { switchWorkspace('plan'); await SolarReport.open(); switchWorkspace(ws); await wait(); out[ws] = off(); }
   switchWorkspace('plan'); await SolarReport.open(); await Solar.open(); await wait();      // back as the steps below expect: report and drawer open

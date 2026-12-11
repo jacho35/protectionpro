@@ -104,4 +104,22 @@ ok('the old type: no kinds saved = all three; the electrical extras it had stay 
   assert.deepStrictEqual(m2.extraWorkspaces, ['sports']);
 });
 
+ok('tab dots: amber for an issue on the tab or a room without a use, green with work, hollow before it starts', () => {
+  const W = load({});
+  const env = (o) => Object.assign({ issues: [], noUse: 0, indoor: 0, vis: () => true, hasData: () => false }, o);
+  assert.strictEqual(W.tabStatus('overview', env({})), 'todo');
+  assert.strictEqual(W.tabStatus('overview', env({ hasData: (w) => w === 'plan' })), 'done');
+  assert.strictEqual(W.tabStatus('overview', env({ issues: [{ ws: 'sld' }] })), 'warn');
+  assert.strictEqual(W.tabStatus('sld', env({ issues: [{ ws: 'sld' }], hasData: () => true })), 'warn');
+  assert.strictEqual(W.tabStatus('sld', env({ hasData: (w) => w === 'sld' })), 'done');
+  assert.strictEqual(W.tabStatus('tcc', env({ hasData: (w) => w === 'sld' })), 'done');
+  assert.strictEqual(W.tabStatus('spaces', env({ indoor: 4, noUse: 1 })), 'warn');
+  assert.strictEqual(W.tabStatus('spaces', env({ indoor: 4 })), 'done');
+  // with Spaces off, the room without a use marks Floor plans
+  assert.strictEqual(W.tabStatus('plan', env({ indoor: 4, noUse: 1, vis: (w) => w !== 'spaces', hasData: () => true })), 'warn');
+  // a sports issue marks Lighting while the Sports fields tab is off
+  assert.strictEqual(W.tabStatus('lighting', env({ issues: [{ ws: 'sports' }], vis: (w) => w !== 'sports' })), 'warn');
+  assert.strictEqual(W.tabStatus('wifi', env({})), 'todo');
+});
+
 console.log(n + ' tests passed');

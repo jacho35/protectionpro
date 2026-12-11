@@ -82,6 +82,21 @@ ok('Next steps card: headline from the counts, targets only for tabs that are on
   assert.deepStrictEqual(c.items.map(i => i.ws), ['cctv', 'quantities']);
   assert.strictEqual(D.nextSteps('cctv', m, () => true), null);
   assert.strictEqual(D.nextSteps('plan', m, () => true), null);
+  // the PV arrays' card is on the Solar PV tab
+  const sol = D.build(Object.assign(pm(base), { settings: { solar: { roofs: [{ array: true }] } } }), {});
+  assert.match(D.nextSteps('solar', sol, () => true).head, /1 PV array laid out/);
+  assert.strictEqual(D.nextSteps('plan', sol, () => true), null);
+});
+
+ok('fittings without a luminaire: Services needs attention and Next gives them one, only with Lighting on', () => {
+  const base = { scale: { factor: 1 }, rooms: [room('a', { use: 'office' })], elements: [{ type: 'bd_light' }, { type: 'bd_light' }] };
+  const m = D.build(pm(base), { bareLights: 2 });
+  const sv = m.steps.find(s => s.id === 'services');
+  assert.strictEqual(sv.state, 'warn');
+  assert.match(sv.detail, /2 fittings without a luminaire/);
+  assert.deepStrictEqual(m.next, { id: 'bare', label: 'Give 2 fittings a luminaire', ws: 'lighting' });
+  const off = D.build(pm(base), { bareLights: 2, vis: (ws) => ws !== 'lighting' });
+  assert.strictEqual(off.steps.find(s => s.id === 'services').state, 'done');
 });
 
 console.log(n + ' tests passed');

@@ -629,3 +629,18 @@ body.dark-mode .lw-chip.bad { background: rgba(166,27,27,.35); color: #f5c2c2; }
 .lrp-sports .lrp-head small { margin-left: 8px; font-weight: 400; color: var(--text-secondary); }
 .lrp-subhead { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin: 6px 0 2px; }
 .lrp-cam { display: flex; flex-direction: column; gap: 4px; font-size: 12px; margin-top: 6px; max-width: 260px; }
+
+/* Fittings with no luminaire: the one-click fix (Luminaires and Results steps) */
+.lw-bare { margin: 8px 0; padding: 8px 10px; border: 1px solid #e0b14a; border-radius: 6px; background: #fff4dc; color: #5c4400; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.lw-bare small { font-size: 11.5px; }
+.lw-bare .plan-btn { align-self: flex-start; }
+body.dark-mode .lw-bare { background: #3a2f12; border-color: #8a6d1f; color: #f3dfa6; }
+.lw-next { width: 100%; margin-top: 10px; }
+.lw-emrow { display: flex; align-items: center; gap: 8px; text-align: left; }
+.lw-emrow span:last-child { display: flex; flex-direction: column; }
+.lw-emrow small { font-size: 11px; color: var(--text-muted); }
+/* A light fitting selected on Floor plans: its luminaire and room, edited in Lighting */
+.lw-fitcard { margin: 6px 0 10px; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-tertiary, #f6f5f1); font-size: 12px; }
+.lw-fitcard .pf-row-kv { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.lw-fitcard .pf-row-kv span { color: var(--text-muted); }
+.lw-fitcard .plan-btn { margin-top: 6px; width: 100%; }

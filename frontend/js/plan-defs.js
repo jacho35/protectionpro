@@ -429,7 +429,9 @@ const PLAN_DEFS = {
     const d = (this.elements[type] || this.routes[type] || {}).defaults;
     const out = d ? { ...d } : {};
     if (type === 'bd_light' && at && typeof AreaCalc !== 'undefined' && AreaCalc.outdoorAt(at)) { out.kind = 'area'; out.mount = 'surface'; }
-    // A light placed on the Lighting tab takes the luminaire picked in its Luminaires step.
+    // Emergency luminaire / exit sign rows of the Lighting tab arm the place tool with their kind.
+    if (type === 'bd_light' && typeof PlanTools !== 'undefined' && PlanTools.opts && PlanTools.opts.lightKind) { out.kind = PlanTools.opts.lightKind; out.mount = 'surface'; }
+    // A light fitting takes the project's luminaire (the one picked in Lighting's Luminaires step).
     if (type === 'bd_light' && typeof LightingWS !== 'undefined' && LightingWS.placeDefaults) LightingWS.placeDefaults(out);
     // An access point takes the WiFi tab's model (Model › New access points use).
     if (type === 'bd_wap') { const w = typeof AppState !== 'undefined' && AppState.planMarkup && AppState.planMarkup.settings && AppState.planMarkup.settings.wifi; if (w && w.apModel) out.libId = w.apModel; }

@@ -8,7 +8,7 @@
 :root {
   --sidebar-width: 260px;
   --properties-width: 300px;
-  --toolbar-height: 84px;   /* app bar (44) + single-line toolbar (40); one row on other workspaces */
+  --toolbar-height: 120px;  /* project bar (40) + design bar (40) + single-line toolbar (40); two rows on the other workspaces */
   --toolbar-row-height: 32px;
   --status-height: 28px;
   --bg-primary: #ffffff;

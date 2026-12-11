@@ -130,6 +130,7 @@ const SiteWizard = (() => {
       if (typeof PlanMarkup.refreshFloorBar === 'function') PlanMarkup.refreshFloorBar();
       if (typeof PlanEngine !== 'undefined') { PlanEngine.zoomFit(); PlanEngine.requestDraw({ all: true }); }
       if (typeof PlanUI !== 'undefined') { PlanUI.renderPalette(); PlanUI.renderProps(); }
+      if ((made.roofs || made.pv) && typeof Workspaces !== 'undefined' && Workspaces.showStudy) Workspaces.showStudy('solar');   // roofs for Solar: its tab comes on
       return made;
     };
     return typeof ProjectHistory !== 'undefined' && ProjectHistory.group ? ProjectHistory.group('Site wizard', run) : run();
@@ -171,7 +172,7 @@ const SiteWizard = (() => {
       <button type="button" class="plan-btn" data-sw="add" data-list="areas">+ Outdoor area</button> <button type="button" class="plan-btn" data-sw="add" data-list="pv">+ Ground PV array</button>`;
     else if (step === 3) body.innerHTML = `<p class="siw-lead">What should the wizard make for the studies?</p>
       <label class="siw-chk"><input type="checkbox" data-sw-f="studies.rooms"${spec.studies.rooms !== false ? ' checked' : ''}> One room per building and floor (Lighting, WiFi, CCTV and Fire start from these; split them on the plan)</label>
-      <label class="siw-chk"><input type="checkbox" data-sw-f="studies.roofs"${spec.studies.roofs ? ' checked' : ''}> A solar roof for each building (Plan &gt; Solar)</label>
+      <label class="siw-chk"><input type="checkbox" data-sw-f="studies.roofs"${spec.studies.roofs ? ' checked' : ''}> A solar roof for each building (the Solar PV tab)</label>
       <p class="siw-note">Uses are set in the Spaces tab afterwards. Nothing here runs a study.</p>`;
     else body.innerHTML = `<p class="siw-lead">Create will make this, in one undo step:</p><ul class="siw-list">${summary(spec).map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
     m.querySelector('#siw-foot').innerHTML = `<button type="button" class="plan-btn" data-sw="back"${step === 0 ? ' disabled' : ''}>Back</button><span class="siw-fill"></span>`

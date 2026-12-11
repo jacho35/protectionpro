@@ -87,7 +87,8 @@ const RoofEditor = {
   },
 
   async open() {
-    if (typeof window.switchWorkspace === 'function') window.switchWorkspace('plan');
+    // the plan's 3D view: on the tab you are on if it shows the plan (Solar PV, Floor plans / Site plan), else on Solar PV
+    if (typeof window.switchWorkspace === 'function' && !['solar', 'plan'].includes(window.activeWorkspace)) window.switchWorkspace('solar');
     this._build();
     const main = document.getElementById('plan-main'); if (!main) return;
     this.on = true;

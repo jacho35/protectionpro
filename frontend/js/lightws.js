@@ -79,21 +79,85 @@ const LightingWS = {
     if (s === 'results') this.liveKick(0);
   },
 
-  // The luminaire picked in the Luminaires step: new fittings take it, the auto layout offers it first.
-  lum: null,
+  // The luminaire picked in the Luminaires step: new fittings take it, the auto layout offers it first. The pick is the
+  // project's default luminaire (settings.lightLum): every fitting placed anywhere — Lighting, or Floor plans with Lighting
+  // off — takes it, so no fitting is left out of the calculation for want of photometry.
+  get lum() { const pm = AppState.planMarkup; return (pm && pm.settings && pm.settings.lightLum) || null; },
+  set lum(id) { const pm = AppState.planMarkup; if (!pm || !pm.settings || pm.settings.lightLum === id) return; pm.settings.lightLum = id; AppState.dirty = true; },
+  defaultLum() {
+    if (this.lum && PhotoLib.get(this.lum)) return this.lum;
+    const first = PhotoLib.list().find(p => p.group !== 'road');
+    return first ? first.id : null;
+  },
   pickedLum() {
     if (this.lum && PhotoLib.get(this.lum)) return this.lum;
     const sel = [...PlanMarkup.selectedIds].map(id => (AppState.planMarkup.elements || []).find(e => e.id === id)).find(e => e && e.props && PhotoLib.get(e.props.photoId));
     if (sel) return sel.props.photoId;
-    const first = PhotoLib.list().find(p => p.group !== 'road');
-    return first ? first.id : null;
+    return this.defaultLum();
   },
+  // A new fitting's luminaire (not emergency / exit / outdoor kinds: those are sized by their own checks).
   placeDefaults(props) {
-    if (!this._active || PlanMarkup.context !== 'lighting') return;
-    const id = this.pickedLum(), p = id && PhotoLib.get(id);
+    if (props.kind && !['ceiling', 'downlight', 'batten', 'wall', 'highbay'].includes(props.kind)) return;
+    const id = this._active && PlanMarkup.context === 'lighting' ? this.pickedLum() : this.defaultLum(), p = id && PhotoLib.get(id);
     if (!p) return;
     props.photoId = id;
     if (p.watts) props.watts = Math.round(p.watts);
+  },
+  // Fittings on any floor the room calculation would count but that have no luminaire (drawn before one was set, or from a DXF).
+  bareFittings() {
+    if (!AppState.planMarkup || typeof RoomCalc === 'undefined' || typeof PhotoLib === 'undefined') return [];
+    if (typeof AppState._stashActiveFloor === 'function') AppState._stashActiveFloor();
+    const seen = new Set(), out = [];
+    for (const e of (AppState.planMarkup.elements || []).concat(AppState.planAllElements())) {
+      if (seen.has(e.id)) continue; seen.add(e.id);
+      if (RoomCalc._isCalcLight(e) && !(e.props && PhotoLib.get(e.props.photoId))) out.push(e);
+    }
+    return out;
+  },
+  // Give every bare fitting the default luminaire (one undo step). Returns how many changed.
+  fixBare() {
+    const id = this.defaultLum(), p = id && PhotoLib.get(id);
+    if (!p) return 0;
+    const bare = this.bareFittings();
+    if (!bare.length) return 0;
+    const ids = new Set(bare.map(e => e.id));
+    const all = (AppState.planMarkup.elements || []).concat(AppState.planAllElements());
+    for (const e of all) if (ids.has(e.id)) { e.props = e.props || {}; e.props.photoId = id; if (p.watts) e.props.watts = Math.round(p.watts); }
+    PlanMarkup.snapshot(); PlanMarkup.markDirty();
+    if (typeof RoomCalc !== 'undefined' && RoomCalc.invalidate) RoomCalc.invalidate();
+    if (typeof PlanUI !== 'undefined') { PlanUI.renderPalette(); PlanUI.renderProps(); }
+    if (typeof PlanEngine !== 'undefined') PlanEngine.requestDraw({ all: true });
+    this.liveKick && this.liveKick(0);
+    if (typeof Issues !== 'undefined' && Issues.kick) Issues.kick();
+    if (typeof UI !== 'undefined' && UI.toast) UI.toast(`${bare.length} fitting${bare.length === 1 ? ' now uses' : 's now use'} ${p.name}.`);
+    return bare.length;
+  },
+  bareHtml() {
+    const n = this.bareFittings().length, p = n && PhotoLib.get(this.defaultLum());
+    if (!n || !p) return '';
+    return `<div class="lw-bare" role="status"><b>${n} fitting${n === 1 ? '' : 's'} without a luminaire</b>
+      <small>Drawn before the luminaire was set, or from a DXF. The calculation leaves ${n === 1 ? 'it' : 'them'} out.</small>
+      <button type="button" class="plan-btn" data-lwp-fixbare>Give ${n === 1 ? 'it' : 'them'} ${escHtml(p.name)}</button></div>`;
+  },
+  // A light fitting selected on Floor plans: its luminaire and its room's verdict, with the way to Lighting.
+  fittingCardHtml(el) {
+    if (!el || el.type !== 'bd_light' || !RoomCalc._isCalcLight(el)) return '';
+    const p = el.props && PhotoLib.get(el.props.photoId);
+    const room = (AppState.planMarkup.rooms || []).find(r => (!r.kind || r.kind === 'room') && r.points && r.points.length >= 3 && PlanEngine._pointInPoly({ x: el.x, y: el.y }, r.points));
+    let v = ''; if (room) { v = this.verdictOf(room); }
+    const rr = room && RoomCalc.results[room.id], lux = rr && rr.res && rr.res.avg != null ? Math.round(rr.res.avg) + ' lx' : '';
+    const roomTxt = room ? `${escHtml(room.name || 'Room')}${lux ? ' · ' + lux : ''}${v === 'Pass' ? ' ✓' : v === 'Fail' ? ' ✗' : v ? '' : ' · not calculated'}` : 'Not in a room';
+    return `<div class="lw-fitcard"><div class="pf-row-kv"><span>Luminaire</span><b>${p ? escHtml(p.name) : '<span class="ov-bad">none — left out of the calculation</span>'}</b></div>
+      <div class="pf-row-kv"><span>Room</span><b>${roomTxt}</b></div>
+      <button type="button" class="plan-btn" data-role="fitting-in-lighting">${p ? 'Change in Lighting ›' : 'Pick one in Lighting ›'}</button></div>`;
+  },
+  // Open a fitting on the Lighting tab: its room, on the Luminaires step, the fitting selected.
+  openFitting(id) {
+    const el = (AppState.planMarkup.elements || []).find(e => e.id === id);
+    const room = el && (AppState.planMarkup.rooms || []).find(r => (!r.kind || r.kind === 'room') && r.points && r.points.length >= 3 && PlanEngine._pointInPoly({ x: el.x, y: el.y }, r.points));
+    this._steps.rooms = 'fit';
+    if (room) this.openOnPlan(room.id, null, 'fit'); else { this._showTab('lighting'); switchWorkspace('lighting'); }
+    if (el) { PlanMarkup.selectOnly(el.id); if (PlanUI.renderProps) PlanUI.renderProps(); }
   },
 
   // ─── Live results ───
@@ -463,23 +527,38 @@ const LightingWS = {
         <div class="lw-lums">${lumRows || '<div class="plan-props-empty">The library is empty — add a luminaire.</div>'}</div>
         <div class="plan-btn-row"><button type="button" class="plan-btn" data-act="photolib">Library…</button>${cur ? `<button type="button" class="plan-btn" data-lwp-data="${escHtml(cur)}">Data sheet</button>` : ''}</div>
         <div class="plan-sec-head"><span>Place</span></div>
-        <div class="plan-pal-list">${def ? item({ type: 'bd_light', kind: 'element', name: def.name, color: def.color, desc: 'One at a time, in a row or an array' }) : ''}</div>
+        <div class="plan-pal-list">${def ? item({ type: 'bd_light', kind: 'element', name: def.name, color: def.color, desc: 'One at a time, in a row or an array' }) : ''}
+          ${[['emergency', 'Emergency luminaire', 'On the escape routes; checked by the escape-route calculation'], ['exit', 'Exit sign', 'Over the exits and along the route']].map(([k, name, desc]) => item({ type: 'bd_light', kind: 'element', name, color: '#16a34a', desc })
+            .replace('<button', `<button data-lwp-place="${k}"`).replace('class="plan-pal-item', `class="plan-pal-item${PlanTools.opts && PlanTools.opts.lightKind === k ? ' armed' : ''}`)).join('')}</div>
         <p class="lw-hint">Or select a room: its panel suggests layouts that meet the targets.</p>
         <label class="plan-field-check"><input type="checkbox" id="lw-dist"${RoomCalc.showDist ? ' checked' : ''}> Light distribution of each fitting</label>
         <label class="plan-field-check"><input type="checkbox" id="lw-walls"${RoomCalc.showWalls ? ' checked' : ''}> Lux on each wall (Results step and 3D)</label>
         <div class="lw-hint">${fittings.length} fitting${fittings.length === 1 ? '' : 's'} on this floor${bare ? ` · <b>${bare} without a luminaire</b>` : ''}</div>
+        ${this.bareHtml()}
         ${this._zoneList(rooms, empty)}`;
     }
     // results
     return `<div class="plan-sec-head"><span>Show on the plan</span></div>
       <div class="lw-show">${this._showHtml()}</div>
       ${this._zoneList(rooms, empty)}
-      <div class="plan-btn-row"><button type="button" class="plan-btn" data-lwp-calc>Calculate all</button><button type="button" class="plan-btn" data-lwp-pdf>PDF report</button></div>`;
+      <div class="plan-btn-row"><button type="button" class="plan-btn" data-lwp-calc>Calculate all</button><button type="button" class="plan-btn" data-lwp-pdf>PDF report</button></div>
+      ${this.bareHtml()}
+      ${Workspaces.isVisible('plan') ? `<button type="button" class="plan-btn primary lw-next" data-lwp-circuit title="Opens ${escHtml(Workspaces.label('plan'))} › Draw on this floor, where the lights are switched and circuited">Next: switch and circuit these lights ›</button>` : ''}`;
+  },
+  // From the Results step: the lights are switched and circuited on Floor plans (Draw, the Switches group and Auto circuits).
+  toCircuits() {
+    switchWorkspace('plan');
+    if (typeof PlanMarkup !== 'undefined' && PlanMarkup.mode !== 'draw') PlanMarkup.setMode('draw');
+    if (typeof PlanUI !== 'undefined') { PlanUI._tab = 'place'; if (PlanUI._folded) PlanUI._folded.delete('Switches'); PlanUI.renderPalette(); }
   },
 
   // The palette's own controls (luminaire pick, data sheet, calculate, PDF).
   onPaletteClick(e) {
     const lum = e.target.closest('[data-lwp-lum]');
+    if (e.target.closest('[data-lwp-fixbare]')) { this.fixBare(); return true; }
+    const em = e.target.closest('[data-lwp-place]');
+    if (em) { PlanTools.set('place', { type: 'bd_light', lightKind: em.dataset.lwpPlace }); PlanUI.renderPalette(); return true; }
+    if (e.target.closest('[data-lwp-circuit]')) { this.toCircuits(); return true; }
     if (lum) { this.lum = lum.dataset.lwpLum; PlanUI.renderPalette(); if (typeof PlanMarkup !== 'undefined') PlanMarkup.refreshProps(); return true; }
     const data = e.target.closest('[data-lwp-data]');
     if (data) { PhotoLib.open(data.dataset.lwpData); return true; }

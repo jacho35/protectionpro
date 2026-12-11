@@ -150,11 +150,16 @@ const PlanMarkup = {
     const roadsOk = ((AppState.planMarkup && AppState.planMarkup.settings && AppState.planMarkup.settings.domain) || 'retic') !== 'building' && !!(AppState.reticulation && AppState.reticulation.streetLighting);
     const solarOk = ['retic', 'building'].includes((AppState.planMarkup && AppState.planMarkup.settings && AppState.planMarkup.settings.domain) || 'retic');   // the Solar toolbar: roofs and arrays on a reticulation or building plan
     if (!['draw', 'roads', 'underlays', 'output', 'solar'].includes(mode) || (mode === 'roads' && !roadsOk) || (mode === 'solar' && !solarOk)) mode = 'draw';
+    // Solar is its own tab (Solar PV): there the plan offers Solar and Underlays; on Floor plans / Site plan, the drawing modes only.
+    const solarTab = typeof window !== 'undefined' && window.activeWorkspace === 'solar';
+    if (solarTab && !['solar', 'underlays'].includes(mode)) mode = 'solar';
+    if (!solarTab && mode === 'solar') mode = 'draw';
     this.mode = mode;
     const pw = document.getElementById('plan-workspace'); if (pw) pw.classList.toggle('plan-solar-on', mode === 'solar');
     document.querySelectorAll('#plan-toolbar .plan-mode-btn').forEach(b => {
-      if (b.dataset.mode === 'roads') b.hidden = !roadsOk;
-      if (b.dataset.mode === 'solar') b.hidden = !solarOk;
+      if (b.dataset.mode === 'roads') b.hidden = !roadsOk || solarTab;
+      if (b.dataset.mode === 'solar') b.hidden = !solarOk || !solarTab;
+      if (b.dataset.mode === 'draw' || b.dataset.mode === 'output') b.hidden = solarTab;
       const on = b.dataset.mode === mode;
       b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });

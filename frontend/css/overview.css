@@ -65,13 +65,7 @@ body.dark-mode .ov-pill.ok { background: #173b24; color: #a5e3b0; }
 body.dark-mode .ov-bad { color: #ffb4ae; }
 body.dark-mode .ov-warn { color: #ffd08a; }
 
-/* Header: N issues */
-#toolbar .app-bar .toolbar-right > button.issues-btn { border-color: #f0c27a; background: #fff7e6; color: #7a4a00; font-weight: 600; }
-#toolbar .app-bar .toolbar-right > button.issues-btn.issues-fail { border-color: #f0b4b4; background: #fff5f5; color: #9b1c1c; }
-#toolbar .app-bar .toolbar-right > button.issues-btn[hidden] { display: none; }
-body.dark-mode #toolbar .app-bar .toolbar-right > button.issues-btn { background: #3d2b10; color: #ffd08a; border-color: #6b4a16; }
-body.dark-mode #toolbar .app-bar .toolbar-right > button.issues-btn.issues-fail { background: #43191a; color: #ffb4ae; border-color: #7a2a2a; }
-@media (max-width: 1700px) { #toolbar .app-bar .toolbar-right > button.issues-btn .issues-w { display: none; } }
+/* Header: N issues — on the design bar (toolbar.css). */
 
 /* The results panel off the single line: the Issues tab, floating right. */
 .rp.rp-float { position: fixed; right: 0; bottom: 0; z-index: 60; border-left: 1px solid var(--border-color); box-shadow: -4px 0 14px rgba(0, 0, 0, .12); }
@@ -90,18 +84,8 @@ body.dark-mode #toolbar .app-bar .toolbar-right > button.issues-btn.issues-fail 
 .rp-table.rp-wrap td:not(.rp-name):not(.rp-stc) { color: var(--text-secondary); font-size: 11.5px; }
 .rp-table.rp-wrap tr.rp-row { cursor: pointer; }
 
-/* The header holds one more tab (Overview) and the Issues button: tighten it
-   before the workspace tabs have to wrap. */
-#toolbar .workspace-tab { white-space: nowrap; }
-@media (max-width: 1600px) {
-  #toolbar .workspace-tab { padding: 3px 8px; }
-  #toolbar .app-bar .toolbar-right > button.cmd-search-btn { min-width: 0; }
-  #toolbar .app-bar .toolbar-right > button.cmd-search-btn > span { display: none; }
-  #toolbar #account-email { display: none; }
-}
-@media (max-width: 1500px) {
-  #toolbar .workspace-tab .ws-step { display: none; }   /* eight tabs (a Building project with WiFi and CCTV) clip the last label above this */
-}
+/* Narrower windows: the account label goes; the design bar fits itself (workspaces.js fit). */
+@media (max-width: 1600px) { #toolbar #account-email { display: none; } }
 @media (max-width: 1380px) {
   #toolbar .project-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }

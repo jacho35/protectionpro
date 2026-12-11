@@ -28,7 +28,7 @@ const SolarReport = {
   },
 
   async open() {
-    if (typeof window.switchWorkspace === 'function' && (typeof PlanMarkup === 'undefined' || PlanMarkup.context !== 'plan' || document.getElementById('plan-main')?.offsetParent == null)) window.switchWorkspace('plan');
+    if (typeof window.switchWorkspace === 'function' && (window.activeWorkspace !== 'solar' || typeof PlanMarkup === 'undefined' || PlanMarkup.context !== 'plan' || document.getElementById('plan-main')?.offsetParent == null)) window.switchWorkspace('solar');   // the report sits on the Solar PV tab
     if (typeof PlanMarkup !== 'undefined' && PlanMarkup.mode !== 'solar') PlanMarkup.setMode('solar');
     if (typeof RoofEditor !== 'undefined' && RoofEditor.on) RoofEditor.close();
     const el = this._mount(); if (!el) return;
