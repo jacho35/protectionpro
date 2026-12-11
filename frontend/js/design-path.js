@@ -29,7 +29,8 @@ const DesignPath = (() => {
   const uniq = (list) => { const seen = new Set(), out = []; for (const x of list) if (x && !seen.has(x)) { seen.add(x); out.push(x); } return out; };
 
   /**
-   * The steps of the design path. env = { vis(ws) → is the study tab on, lightRows() → [{verdict, stale}], solarRun → {stale} | null }.
+   * The steps of the design path. env = { vis(ws) → is the study tab on, lightRows() → [{verdict, stale}], solarRun → {stale} | null,
+   *   bareLights → light fittings with no luminaire (left out of the lighting calculation) }.
    * → { steps: [{ id, label, state: 'done'|'warn'|'todo'|'now', detail, count }], next: { id, label } | null, studies: [...] }
    */
   function build(pm, env) {
@@ -80,8 +81,9 @@ const DesignPath = (() => {
       detail: spaces ? plural(rooms.length, 'room') + ' / areas' + (roofs.length ? ', ' + plural(roofs.length, 'roof') : '') : 'Draw rooms, areas or roofs' });
     steps.push({ id: 'uses', label: 'Uses', state: !indoor.length ? (spaces ? 'done' : 'todo') : noUse.length ? 'warn' : 'done', count: noUse.length,
       detail: !indoor.length ? 'No indoor rooms to set' : noUse.length ? plural(noUse.length, 'room') + ' without a use' + onFloors : 'Every room has a use' });
-    steps.push({ id: 'services', label: 'Services', state: services ? 'done' : 'todo', count: services,
-      detail: services ? plural(elements.length, 'plan item') + (arrays.length ? ', ' + plural(arrays.length, 'PV array') : '') : 'Place devices, fittings or arrays' });
+    const bare = vis('lighting') ? (+env.bareLights || 0) : 0;
+    steps.push({ id: 'services', label: 'Services', state: !services ? 'todo' : bare ? 'warn' : 'done', count: services,
+      detail: services ? plural(elements.length, 'plan item') + (arrays.length ? ', ' + plural(arrays.length, 'PV array') : '') + (bare ? `, ${plural(bare, 'fitting')} without a luminaire` : '') : 'Place devices, fittings or arrays' });
     let sState = 'todo', sDetail = 'Nothing to run yet';
     if (studies.length) {
       const done = studies.filter(s => s.live || (s.run > 0 && !s.stale)).length;
@@ -97,12 +99,13 @@ const DesignPath = (() => {
     let next = null;
     if (first) {
       const t = { site: 'Set the plan scale', spaces: 'Draw rooms, areas or roofs', services: 'Place devices or arrays' }[first.id];
-      if (first.id === 'uses') next = { id: 'uses', label: indoor.length ? `Set the use of ${plural(noUse.length || indoor.length, 'room')}${onFloors}` : 'Draw the rooms first' };
+      if (first.id === 'services' && bare) next = { id: 'bare', label: `Give ${plural(bare, 'fitting')} a luminaire`, ws: 'lighting' };
+      else if (first.id === 'uses') next = { id: 'uses', label: indoor.length ? `Set the use of ${plural(noUse.length || indoor.length, 'room')}${onFloors}` : 'Draw the rooms first' };
       else if (first.id === 'studies') { const s = stale[0] || notRun[0]; next = s ? { id: 'studies', label: (s.stale ? 'Rerun ' : 'Run ') + s.name, ws: s.ws } : null; }
       else next = { id: first.id, label: t };
       if (next && first.state === 'todo') first.state = 'now';
     }
-    return { steps, next, studies, noUseFloors, counts: { rooms: rooms.length, indoor: indoor.length, noUse: noUse.length, aps, cams, roofs: roofs.length, arrays: arrays.length, elements: elements.length } };
+    return { steps, next, studies, noUseFloors, counts: { bare, rooms: rooms.length, indoor: indoor.length, noUse: noUse.length, aps, cams, roofs: roofs.length, arrays: arrays.length, elements: elements.length } };
   }
 
   // The Next steps card for the tab you are on: what the same rooms and walls can be used for next. Only tabs that are on.
@@ -133,6 +136,7 @@ const DesignPath = (() => {
   const env = () => ({
     vis: (ws) => typeof Workspaces === 'undefined' || Workspaces.isVisible(ws),
     lightRows: () => (typeof Issues !== 'undefined' && Issues.lightRows ? Issues.lightRows().filter(r => r.kind !== 'obtrusive') : []),
+    bareLights: (() => { try { return typeof LightingWS !== 'undefined' && LightingWS.bareFittings ? LightingWS.bareFittings().length : 0; } catch (_) { return 0; } })(),
     solarRun: (() => { try { if (typeof Solar === 'undefined' || !Solar.runInfo || !Solar.runInfo()) return null; const sr = Solar.staleReasons ? Solar.staleReasons() : null; return { stale: !!(sr && sr.length) }; } catch (_) { return null; } })(),
   });
   const model = () => build(AppState.planMarkup, env());
@@ -165,6 +169,11 @@ const DesignPath = (() => {
         if (typeof PlanMarkup.refreshFloorBar === 'function') PlanMarkup.refreshFloorBar();
       }
       if (typeof RoomSchedule !== 'undefined') RoomSchedule.open();
+      return;
+    }
+    if (id === 'bare') {                                             // one click: the project's luminaire; none in the library yet: pick one in Lighting
+      if (typeof LightingWS === 'undefined') return;
+      if (!LightingWS.fixBare()) { LightingWS._steps.rooms = 'fit'; LightingWS._showTab('lighting'); go('lighting'); }
       return;
     }
     if (id === 'studies') { go(nextWs || 'plan'); return; }

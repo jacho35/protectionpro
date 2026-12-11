@@ -88,4 +88,15 @@ ok('Next steps card: headline from the counts, targets only for tabs that are on
   assert.strictEqual(D.nextSteps('plan', sol, () => true), null);
 });
 
+ok('fittings without a luminaire: Services needs attention and Next gives them one, only with Lighting on', () => {
+  const base = { scale: { factor: 1 }, rooms: [room('a', { use: 'office' })], elements: [{ type: 'bd_light' }, { type: 'bd_light' }] };
+  const m = D.build(pm(base), { bareLights: 2 });
+  const sv = m.steps.find(s => s.id === 'services');
+  assert.strictEqual(sv.state, 'warn');
+  assert.match(sv.detail, /2 fittings without a luminaire/);
+  assert.deepStrictEqual(m.next, { id: 'bare', label: 'Give 2 fittings a luminaire', ws: 'lighting' });
+  const off = D.build(pm(base), { bareLights: 2, vis: (ws) => ws !== 'lighting' });
+  assert.strictEqual(off.steps.find(s => s.id === 'services').state, 'done');
+});
+
 console.log(n + ' tests passed');

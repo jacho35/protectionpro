@@ -59,6 +59,8 @@ const PlanUI = {
         if (typeof LightingWS !== 'undefined') LightingWS.openOnPlan(id);
         return;
       }
+      const fit = e.target.closest('[data-role="fitting-in-lighting"]');
+      if (fit) { const id = [...PlanMarkup.selectedIds][0]; if (typeof LightingWS !== 'undefined') LightingWS.openFitting(id); return; }
       if (e.target.closest('[data-role="set-default-cable"]')) { this._setDefaultCable(); return; }
       if (e.target.closest('[data-role="balance-phases"]')) { this._balancePhases(); return; }
     });
@@ -155,10 +157,20 @@ const PlanUI = {
     building: [['Circuits', ['feeder', 'circuit', 'lighting_ckt', 'ground_conductor']], ['Containment', ['conduit', 'cable_tray', 'power_skirting']],
       ['Data, fire and control', ['data_cable', 'fire_cable', 'dali_bus', 'fibre_duct']], ['Trenches and crossings', ['@trench', '@crossing']]],
   },
+  lightsInLighting(domain) {
+    return domain === 'building' && typeof PlanMarkup !== 'undefined' && PlanMarkup.context === 'plan' && typeof Workspaces !== 'undefined' && Workspaces.isVisible('lighting');
+  },
+  _lightNoteHtml() {
+    const n = (AppState.planMarkup.elements || []).filter(e => e.type === 'bd_light').length;
+    return `<div class="pf-lightnote"><button type="button" class="pf-row pf-golight" data-role="go-lighting"><span><b>Light fittings are designed in Lighting ›</b><small>Pick a luminaire, suggest a layout, check the lux${n ? ` · ${n} on this floor` : ''}</small></span></button>
+      <p>Here they are switched and circuited. Drag one to nudge it; the lux updates in Lighting.</p></div>`;
+  },
   _drawData(domain) {
     const groups = PLAN_DEFS.paletteGroups(domain), SKIP = new Set(['Detect', 'Routes', 'Trenches', 'Other', 'Annotate']);
     const by = (l) => (groups.find(g => g.label === l) || { items: [] }).items;
-    const place = groups.filter(g => !SKIP.has(g.label)).map(g => ({ label: g.label === 'Street Lighting' ? 'Street lighting' : g.label, items: g.items }));
+    let place = groups.filter(g => !SKIP.has(g.label)).map(g => ({ label: g.label === 'Street Lighting' ? 'Street lighting' : g.label, items: g.items }));
+    // One place to place lights: with the Lighting study on, light fittings are designed on its tab; here they are switched and circuited.
+    if (this.lightsInLighting(domain)) place = place.map(g => g.label !== 'Lighting' ? g : { label: g.label, items: g.items.filter(it => it.type !== 'bd_light'), note: true });
     const routeItems = by('Routes').concat(by('Trenches'), by('Other'));
     const used = new Set(), route = [];
     for (const [label, keys] of (this.ROUTE_GROUPS[domain] || [])) {
@@ -252,7 +264,7 @@ const PlanUI = {
       head += `<div class="pf-tabs" role="tablist" aria-label="What to draw">${tabs.map(t => `<button type="button" class="pf-tab" role="tab" data-role="tab" data-tab="${t[0]}" aria-selected="${this._tab === t[0]}">${t[1]} <b>${t[2]}</b></button>`).join('')}</div></div>`;
       const groupsHtml = (groups) => groups.map(g => {
         const open = !this._folded.has(g.label);
-        return `<div class="pf-grp">${this._pfSec(g.label, g.label, g.items.length, open)}${open ? g.items.map(it => this._pfRow(it)).join('') : ''}</div>`;
+        return `<div class="pf-grp">${this._pfSec(g.label, g.label, g.note ? (AppState.planMarkup.elements || []).filter(e => e.type === 'bd_light').length : g.items.length, open)}${open ? (g.note ? this._lightNoteHtml() : '') + g.items.map(it => this._pfRow(it)).join('') : ''}</div>`;
       }).join('');
       if (this._tab === 'place') {
         const rec = this._recent(domain).map(r => all.concat(routes).find(it => it.kind === r.kind && it.type === r.type && (it.loadType || '') === (r.loadType || ''))).filter(Boolean);
@@ -485,6 +497,7 @@ const PlanUI = {
       PlanMarkup.runAction(a); return;
     }
     if (e.target.closest('[data-role="load-types"]')) { PlanLoads.openManager(); return; }
+    if (e.target.closest('[data-role="go-lighting"]')) { if (typeof LightingWS !== 'undefined') { LightingWS._steps.rooms = 'fit'; LightingWS._showTab('lighting'); } switchWorkspace('lighting'); return; }
     const tabBtn = e.target.closest('[data-role="tab"]');
     if (tabBtn) { this._tab = tabBtn.dataset.tab; this.renderPalette(); return; }
     if (e.target.closest('[data-role="stop"]')) { PlanTools.set('select'); return; }
@@ -852,6 +865,7 @@ const PlanUI = {
       else html += `<button type="button" class="plan-btn" data-role="open-lighting">Lighting for this ${({ escape: 'route', perimeter: 'fence', outdoor: 'area', sports: 'field', obtrusive: 'check' })[item.kind] || 'room'}…</button>`;
     }
     if (kind === 'room' && PlanMarkup.context === 'plan' && AppState.planMarkup.settings.domain === 'building' && typeof PlanBdFireUI !== 'undefined') html += PlanBdFireUI.roomPanelHtml(item);   // detection, background noise, visual alarm
+    if (kind === 'element' && item.type === 'bd_light' && PlanMarkup.context === 'plan' && typeof LightingWS !== 'undefined' && this.lightsInLighting(AppState.planMarkup.settings.domain)) this._pendingCrossNote = LightingWS.fittingCardHtml(item);   // its luminaire and room, edited in Lighting
     if (kind === 'element' && typeof PlanLoads !== 'undefined') html += PlanLoads.summaryHtml(item);
     if (kind === 'element' && typeof PlanReroute !== 'undefined') html += PlanReroute.propsHtml(item);
     html += this._defaultCableButton(item, kind);

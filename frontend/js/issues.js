@@ -355,6 +355,13 @@ const Issues = {
     try { return LightingWS._items(); } catch (_) { return []; } finally { LightingWS.scope = keep; }
   },
   _lighting(out) {
+    if (this._vis('lighting') && typeof LightingWS !== 'undefined' && LightingWS.bareFittings) {
+      const n = LightingWS.bareFittings().length, p = n && typeof PhotoLib !== 'undefined' && PhotoLib.get(LightingWS.defaultLum());
+      if (n) out.push({ key: 'light-bare', sev: 'warn', ws: 'lighting', where: this.label ? this.label('lighting') : 'Lighting',
+        run: () => { LightingWS._steps.rooms = 'fit'; switchWorkspace('lighting'); },
+        text: `${n} light fitting${n === 1 ? ' has' : 's have'} no luminaire, so the lighting calculation leaves ${n === 1 ? 'it' : 'them'} out`,
+        act: p ? `Give ${n === 1 ? 'it' : 'them'} ${p.name}` : null, actRun: p ? () => LightingWS.fixBare() : null });
+    }
     if (this._vis('lighting') || this._vis('sports')) {
       for (const r of this.lightRows()) {
         if (r.verdict !== 'Fail') continue;
