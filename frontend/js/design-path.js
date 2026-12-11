@@ -41,6 +41,12 @@ const DesignPath = (() => {
     const arrays = roofs.filter(r => r.array);
     const indoor = rooms.filter(isRoom);
     const noUse = indoor.filter(r => !r.use);
+    // which floors those rooms are on (the plan and the Room schedule show one floor at a time)
+    const flList = Array.isArray(pm && pm.floors) && pm.floors.length > 1 ? pm.floors : [];
+    const activeId = pm && pm.activeFloorId;
+    const noUseFloors = flList.filter(f => f && ((f.id === activeId && Array.isArray(pm.rooms) ? pm.rooms : (f.data && f.data.rooms)) || []).some(r => isRoom(r) && !r.use))
+      .map(f => ({ id: f.id, name: f.name || 'Floor' }));
+    const onFloors = noUseFloors.length ? ` (${noUseFloors.map(f => f.name).join(', ')})` : '';
 
     const hasScale = floors.some(f => f.scale && +f.scale.factor > 0) || floors.some(f => (f.dxfs || []).length > 0);
     const hasContent = rooms.length > 0 || elements.length > 0 || roofs.length > 0;
@@ -71,7 +77,7 @@ const DesignPath = (() => {
     steps.push({ id: 'spaces', label: 'Spaces', state: spaces ? 'done' : 'todo', count: spaces,
       detail: spaces ? plural(rooms.length, 'room') + ' / areas' + (roofs.length ? ', ' + plural(roofs.length, 'roof') : '') : 'Draw rooms, areas or roofs' });
     steps.push({ id: 'uses', label: 'Uses', state: !indoor.length ? (spaces ? 'done' : 'todo') : noUse.length ? 'warn' : 'done', count: noUse.length,
-      detail: !indoor.length ? 'No indoor rooms to set' : noUse.length ? plural(noUse.length, 'room') + ' without a use' : 'Every room has a use' });
+      detail: !indoor.length ? 'No indoor rooms to set' : noUse.length ? plural(noUse.length, 'room') + ' without a use' + onFloors : 'Every room has a use' });
     steps.push({ id: 'services', label: 'Services', state: services ? 'done' : 'todo', count: services,
       detail: services ? plural(elements.length, 'plan item') + (arrays.length ? ', ' + plural(arrays.length, 'PV array') : '') : 'Place devices, fittings or arrays' });
     let sState = 'todo', sDetail = 'Nothing to run yet';
@@ -89,12 +95,12 @@ const DesignPath = (() => {
     let next = null;
     if (first) {
       const t = { site: 'Set the plan scale', spaces: 'Draw rooms, areas or roofs', services: 'Place devices or arrays' }[first.id];
-      if (first.id === 'uses') next = { id: 'uses', label: indoor.length ? `Set the use of ${plural(noUse.length || indoor.length, 'room')}` : 'Draw the rooms first' };
+      if (first.id === 'uses') next = { id: 'uses', label: indoor.length ? `Set the use of ${plural(noUse.length || indoor.length, 'room')}${onFloors}` : 'Draw the rooms first' };
       else if (first.id === 'studies') { const s = stale[0] || notRun[0]; next = s ? { id: 'studies', label: (s.stale ? 'Rerun ' : 'Run ') + s.name, ws: s.ws } : null; }
       else next = { id: first.id, label: t };
       if (next && first.state === 'todo') first.state = 'now';
     }
-    return { steps, next, studies, counts: { rooms: rooms.length, indoor: indoor.length, noUse: noUse.length, aps, cams, roofs: roofs.length, arrays: arrays.length, elements: elements.length } };
+    return { steps, next, studies, noUseFloors, counts: { rooms: rooms.length, indoor: indoor.length, noUse: noUse.length, aps, cams, roofs: roofs.length, arrays: arrays.length, elements: elements.length } };
   }
 
   // The Next steps card for the tab you are on: what the same rooms and walls can be used for next. Only tabs that are on.
@@ -169,7 +175,16 @@ const DesignPath = (() => {
   }
   function go(ws) { if (ws && typeof window.switchWorkspace === 'function') window.switchWorkspace(ws); }
   function doStep(id, nextWs) {
-    if (id === 'uses') { if (typeof RoomSchedule !== 'undefined') RoomSchedule.open(); return; }
+    if (id === 'uses') {
+      // the schedule lists one floor: go to a floor with a room still missing its use, unless this one has one
+      const fl = model().noUseFloors || [], pm = AppState.planMarkup;
+      if (fl.length && !fl.some(f => f.id === pm.activeFloorId) && typeof PlanMarkup !== 'undefined' && PlanMarkup.setActiveFloor) {
+        PlanMarkup.setActiveFloor(fl[0].id);
+        if (typeof PlanMarkup.refreshFloorBar === 'function') PlanMarkup.refreshFloorBar();
+      }
+      if (typeof RoomSchedule !== 'undefined') RoomSchedule.open();
+      return;
+    }
     if (id === 'studies') { go(nextWs || 'plan'); return; }
     if (id === 'services') { go(active === 'wifi' || active === 'cctv' ? active : 'plan'); return; }
     const empty = model().counts; const blank = !(empty.rooms || empty.elements || empty.roofs);
