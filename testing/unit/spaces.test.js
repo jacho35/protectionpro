@@ -61,4 +61,12 @@ ok('counts', () => {
   assert.deepStrictEqual(c, { total: 2, bad: 1, warn: 0, ok: 1 });
 });
 
+ok('bulk: picked indoor rooms are grouped by floor in floor order; roofs, areas and unknown ids are left out', () => {
+  const p = pm([{ id: 'g', name: 'G', data: { rooms: [room('a', { use: 'office' }), room('b'), room('car', { kind: 'outdoor' })] } }, { id: 'f', name: 'F', data: { rooms: [room('c')] } }], { roofs: [{ id: 'r1', points: sq(0, 10) }] });
+  const rs = S.rows(p, env());
+  const g = S.groupByFloor(rs, new Set(['c', 'a', 'car', 'r1', 'nope']));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(g)), [{ floorId: 'g', ids: ['a'] }, { floorId: 'f', ids: ['c'] }]);
+  assert.deepStrictEqual(S.groupByFloor(rs, new Set()), []);
+});
+
 console.log(n + ' tests passed');
