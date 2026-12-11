@@ -220,6 +220,14 @@ const Solar = {
     if (typeof SolarReport !== 'undefined') SolarReport.render();
   },
   isOpen() { const d = document.getElementById('solar-modal'); return !!d && !d.hidden; },
+  // Size, then the string checks, then the protection checks (each reads the one before). The Solar bar's Strings step runs this.
+  async runAll() {
+    await this._locations();
+    await this.runSize();
+    if (!this._res) throw new Error('The size run gave no result.');
+    await this.runStrings();
+    await this.runProtection();
+  },
   // Size again, then redo the checks that had been run on the old size (they depend on the module count).
   async recalculate() {
     await this._locations();

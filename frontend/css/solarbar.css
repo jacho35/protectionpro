@@ -91,3 +91,10 @@ body.dark-mode .plan-solar-bar { --sb-on-bg: #4a3318; --sb-on-bd: #e0954a; --sb-
 .sb-nbtn:hover { background: var(--bg-tertiary); }
 .sb-nx { flex: none; width: 24px; height: 24px; border: 0; border-radius: 5px; background: none; color: var(--text-secondary); font-size: 16px; cursor: pointer; }
 .sb-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #d9822b; margin-left: 4px; vertical-align: middle; }
+
+/* PV on: Roof | Ground (solar-bar.js siteType) */
+.sb-pvon { display: inline-flex; align-items: center; gap: 0; margin-right: 8px; border: 1px solid var(--border-color); border-radius: 15px; overflow: hidden; background: var(--bg-primary); flex: none; }
+.sb-pvl { padding: 0 8px 0 10px; color: var(--text-secondary); font-size: 12px; }
+.sb-pvb { border: 0; border-left: 1px solid var(--border-color); background: transparent; color: var(--text-secondary); height: 28px; padding: 0 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.sb-pvb.on { background: var(--sb-on-bg); color: var(--sb-on-fg); font-weight: 600; }
+.sb-pvb:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

@@ -145,20 +145,56 @@ const SolarBar = {
 
   // ── The steps: North → Roofs → Slope & planes → Panels → Design & report. Each is ticked once done; a click goes there. Folded to one
   // line once all five are ticked (Show steps opens it again). ──
-  stepState() {
-    const roofs = PlanSolar.roofs().filter(r => r.points && r.points.length >= 3), inUse = roofs.filter(r => r.use !== false);
+  // Roof or ground: `settings.solar.siteType` ('roof' | 'ground'); absent = ground once a ground array is drawn, else roof.
+  siteType() {
+    const st = typeof Solar !== 'undefined' && Solar._store ? Solar._store() : null, v = st && st.siteType;
+    if (v === 'roof' || v === 'ground') return v;
+    return PlanSolar.roofs().some(r => PlanSolar.isGround(r) && r.use !== false) ? 'ground' : 'roof';
+  },
+  // The steps for a site type from plain facts (pure, node test testing/unit/solarsteps.test.js):
+  //   f = { north, roofs: n drawn, inUse: n in use, slopeOk: all in-use roofs checked, panels: an array is placed, ground: n ground arrays,
+  //         groundArrays: n ground arrays with panels placed, inv: n inverter stations, sized: size run is current, strings: strings + protection run }
+  stepsFor(type, f) {
+    if (type === 'ground') return [
+      ['north', 'North', !!f.north],
+      ['site', 'Site & fence', f.ground > 0],
+      ['tables', 'Tables & rows', f.groundArrays > 0],
+      ['stations', 'Stations', f.inv > 0],
+      ['strings', 'Strings', !!f.strings],
+      ['design', 'Report', !!f.sized],
+    ];
     return [
-      ['north', 'North', PlanSolar.northSet()],
-      ['roofs', 'Roofs', roofs.length > 0],
-      ['slope', 'Slope & planes', inUse.length > 0 && inUse.every(r => r.slopeOk)],
-      ['panels', 'Panels', roofs.some(r => r.array && r.use !== false)],
-      ['design', 'Report', typeof Solar !== 'undefined' && !!Solar._res && !(Solar.staleReasons() || []).length],
+      ['north', 'North', !!f.north],
+      ['roofs', 'Roofs', f.roofs > 0],
+      ['slope', 'Slope & planes', f.inUse > 0 && !!f.slopeOk],
+      ['panels', 'Panels', !!f.panels],
+      ['design', 'Report', !!f.sized],
     ];
   },
+  stepState() {
+    const roofs = PlanSolar.roofs().filter(r => r.points && r.points.length >= 3), inUse = roofs.filter(r => r.use !== false);
+    const ground = inUse.filter(r => PlanSolar.isGround(r)), flat = inUse.filter(r => !PlanSolar.isGround(r)), has = typeof Solar !== 'undefined';
+    const type = this.siteType(), scope = type === 'ground' ? ground : flat;
+    const sized = has && !!Solar._res && !(Solar.staleReasons() || []).length;
+    return this.stepsFor(type, {
+      north: PlanSolar.northSet(), roofs: type === 'ground' ? roofs.length : flat.length, inUse: flat.length, slopeOk: flat.length > 0 && flat.every(r => r.slopeOk),
+      panels: scope.some(r => r.array), ground: ground.length, groundArrays: ground.filter(r => r.array).length,
+      inv: ground.reduce((n, r) => n + (r.stations || []).filter(t => t.kind !== 'mv').length, 0),
+      sized, strings: sized && !!Solar._str && !!Solar._prot });
+  },
   _steps() {
-    const st = this.stepState(), all = st.every(s => s[2]), next = st.findIndex(s => !s[2]);
-    if (all && !this._stepsOpen) return `<div class="sb-steps sb-steps-done"><span>✓ All five steps done</span><button type="button" class="sb-steplink" data-sb="steps">Show steps</button></div>`;
-    return `<nav class="sb-steps" aria-label="Solar design steps"><ol>${st.map((s, i) => `<li><button type="button" class="sb-step${s[2] ? ' done' : i === next ? ' next' : ''}" data-sb="step:${s[0]}"${i === next ? ' aria-current="step"' : ''}><span class="sb-stepn" aria-hidden="true">${s[2] ? '✓' : i + 1}</span>${this._esc(s[1])}${s[2] ? '<span class="sb-sr"> (done)</span>' : ''}</button></li>`).join('<li class="sb-stepsep" aria-hidden="true"></li>')}</ol>${all ? '<button type="button" class="sb-steplink" data-sb="steps">Hide</button>' : ''}</nav>`;
+    const st = this.stepState(), all = st.every(s => s[2]), next = st.findIndex(s => !s[2]), type = this.siteType(), words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
+    const sw = `<span class="sb-pvon" role="group" aria-label="PV on"><span class="sb-pvl">PV on</span>${['roof', 'ground'].map(k => `<button type="button" class="sb-pvb${type === k ? ' on' : ''}" data-sb="site:${k}" aria-pressed="${type === k}">${k === 'roof' ? 'Roof' : 'Ground'}</button>`).join('')}</span>`;
+    const place = (typeof Solar !== 'undefined' && Solar._res && all) ? '<button type="button" class="sb-steplink" data-sb="pvsld" title="Put the PV array, its breaker and the step-up transformer on the single line">Put the result in the single-line</button>' : '';
+    if (all && !this._stepsOpen) return `<div class="sb-steps sb-steps-done">${sw}<span>✓ All ${words[st.length] || st.length} steps done</span><button type="button" class="sb-steplink" data-sb="steps">Show steps</button>${place}</div>`;
+    return `<nav class="sb-steps" aria-label="Solar design steps">${sw}<ol>${st.map((s, i) => `<li><button type="button" class="sb-step${s[2] ? ' done' : i === next ? ' next' : ''}" data-sb="step:${s[0]}"${i === next ? ' aria-current="step"' : ''}><span class="sb-stepn" aria-hidden="true">${s[2] ? '✓' : i + 1}</span>${this._esc(s[1])}${s[2] ? '<span class="sb-sr"> (done)</span>' : ''}</button></li>`).join('<li class="sb-stepsep" aria-hidden="true"></li>')}</ol>${all ? '<button type="button" class="sb-steplink" data-sb="steps">Hide</button>' : ''}${place}</nav>`;
+  },
+  // Strings: size, then the string checks, then the protection checks, in that order (each reads the one before).
+  async _runAll() {
+    if (this._busy) return; this._busy = true; this._toast('Sizing the array, then the string and protection checks…'); this.render();
+    try { await Solar.runAll(); this._toast('Done: the size, the string checks and the protection checks are current.'); }
+    catch (e) { this._toast('Solar: ' + (e.message || e)); }
+    finally { this._busy = false; this.render(); }
   },
   goStep(k) {
     const ins = () => { RoofEditor.renderPanel(); const h = RoofEditor._host(); if (h) h.scrollTop = 0; };
@@ -170,6 +206,10 @@ const SolarBar = {
       else this.pick('draw');
     }
     else if (k === 'panels') this.pick('place');
+    else if (k === 'site') this.pick('ground');
+    else if (k === 'tables') this.pick('place');
+    else if (k === 'stations') { this.pick('station'); this._toast('Click inside the array to put an inverter station. Use the Station menu for an MV station.'); }
+    else if (k === 'strings') { if (typeof Solar !== 'undefined') this._runAll(); }
     else if (k === 'design') { if (typeof SolarReport !== 'undefined') SolarReport.open(); }
     this.render();
   },
@@ -333,6 +373,8 @@ const SolarBar = {
     if (k === 'align') { this._alignOpen = !this._alignOpen; this._menu = false; this.render(); return; }
     if (k === 'design') { if (typeof Solar !== 'undefined') Solar.open(); return; }
     if (k === 'steps') { this._stepsOpen = !this._stepsOpen; this.render(); return; }
+    if (k.startsWith('site:')) { Solar.set('siteType', k.slice(5)); this.render(); return; }
+    if (k === 'pvsld') { try { Solar.placePv(); this._toast('The PV array is on the single line.'); } catch (e) { this._toast('Size the array first: ' + (e.message || e)); } return; }
     if (k.startsWith('step:')) { this.goStep(k.slice(5)); return; }
     if (k === 'more') { RoofEditor.tab = 'detail'; RoofEditor.renderPanel(); const h = RoofEditor._host(); if (h) { h.scrollTop = 0; const f = h.querySelector('summary, button, input'); if (f) f.focus(); } return; }
     if (k === 'use') { const sc = this._scope(), ids = sc.roofs.map(r => r.id); PlanSolar.setUse(ids, !sc.roofs.every(r => r.use !== false)); return; }
