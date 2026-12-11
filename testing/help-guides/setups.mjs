@@ -621,7 +621,7 @@ Object.assign(SETUPS, {
     await page.evaluate(() => StartScreen.setOpenLast(true));   // the default (openApp turns it off)
     await page.click('#menu-file .toolbar-menu-btn'); await page.click('#btn-new');
     await page.waitForSelector('#start-screen .ws-type-card');
-    await page.click('#start-screen [data-ws-type="retic"]');
+    await page.click('#start-screen [data-ws-type="building"]');
     await page.waitForSelector('#start-screen .ss-recent .ss-muted, #start-screen .ss-recent-row');
   }, viewport: { width: 1440, height: 860 } },
   'type-dialog': { run: async (page) => {

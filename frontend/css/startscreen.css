@@ -1,6 +1,6 @@
 /* ProtectionPro — the start screen (startscreen.js): type first, then blank or
-   the sample; recent projects on the right. The type cards and the Lighting
-   picker are the New project dialog's own (.ws-type-card, .ws-kinds in app.css). */
+   a sample; recent projects on the right. The type cards and the study ticks
+   are the New project dialog's own (.ws-type-card, .ws-studies in app.css). */
 
 .ss-overlay {
   position: fixed; inset: 0; z-index: 2900;
@@ -31,8 +31,9 @@
   border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-secondary);
 }
 .ss-path h3, .ss-side h3 { margin: 0; font-size: 13px; color: var(--text-secondary); text-transform: none; }
-.ss-path .ws-kinds { background: var(--bg-primary); }
-.ss-path .ws-kind-cards { grid-template-columns: 1fr; gap: 6px; }
+.ss-sample-one { display: flex; flex-direction: column; gap: 6px; }
+.ss-sample-one + .ss-sample-one { border-top: 1px solid var(--border-color); padding-top: 10px; }
+.ss-sample-one .ss-path-acts { margin-top: 0; }
 .ss-path-acts { margin-top: auto; padding-top: 4px; display: flex; gap: 8px; }
 .ss-path-acts button { min-height: 34px; }
 .ss-sample-name { font-size: 15px; font-weight: 700; }
@@ -68,3 +69,9 @@
   .ss-head { padding: 14px 16px 4px; position: sticky; top: 0; background: var(--bg-primary); z-index: 1; }
   .ss-body { padding: 8px 16px 24px; }
 }
+
+/* Site and buildings: the studies checklist on the start screen (workspaces.js _studiesHtml) */
+.ws-studies { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.ws-studies-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 14px; }
+.ws-study { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: start; font-size: 13px; cursor: pointer; }
+.ws-study small { grid-column: 2; color: var(--text-secondary); font-size: 11px; line-height: 1.25; }

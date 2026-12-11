@@ -1621,15 +1621,18 @@ const StandardData = {
     if (this._compactOn) this._showScreen('home');
   },
 
-  // Settings follow the project type: the IEC tables are left out of a Lighting project.
+  // Settings follow the project: the IEC tables are left out of lighting design on its own
+  // (a Site and buildings project with no single line; `data-not-types="nosld"`).
   // "Show all settings" lifts it. (The project's own values are in Project settings.)
   _showAll: false,
   _applyType() {
     const type = typeof Workspaces !== 'undefined' ? Workspaces.type() : 'network';
     const all = this._showAll;
     let hidden = 0;
+    const noSld = type === 'building' && typeof Workspaces !== 'undefined' && !Workspaces.isVisible('sld');
     document.querySelectorAll('#settings-modal .settings-tab[data-not-types]').forEach(tab => {
-      const off = !all && tab.dataset.notTypes.split(' ').includes(type);
+      const not = tab.dataset.notTypes.split(' ');
+      const off = !all && (not.includes(type) || (noSld && not.includes('nosld')));
       tab.hidden = off;
       if (off) hidden++;
     });

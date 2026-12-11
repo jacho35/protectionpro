@@ -153,7 +153,7 @@ const Project = {
     if (typeof StartScreen !== 'undefined') StartScreen.open();
   },
 
-  // A blank project of the chosen type ({ type, extras, lighting } from
+  // A blank project of the chosen type ({ type, extras, hidden } from
   // Workspaces.readChoice), on the first working tab of that type.
   createBlank(projectType) {
     // Different project from here on — drop the outgoing project's local
@@ -169,7 +169,7 @@ const Project = {
     document.title = 'ProtectionPro — New Project';
     updateProjectNameDisplay('Untitled Project');
     if (projectType) {
-      Workspaces.setType(projectType.type, projectType.extras, projectType.lighting);
+      Workspaces.setType(projectType.type, projectType.extras, projectType.hidden);
       AppState.dirty = false;
       // Open on the first step of the chosen type (e.g. the site plan): an
       // empty project's Overview has nothing to say yet.

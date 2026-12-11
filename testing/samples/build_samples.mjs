@@ -346,7 +346,12 @@ const LIGHT_ROOMS = [
   { name: 'Corridor', task: 'gen_corridor', box: [0, 10, 28, 12] },
 ];
 async function lighting(page) {
-  await page.evaluate(() => { Workspaces.setType('lighting', [], { kinds: ['rooms', 'roads'], circuits: false }); switchWorkspace('lighting'); });
+  // Lighting design on its own: Site and buildings with Lighting and Road lighting the only studies on.
+  await page.evaluate(() => {
+    const on = ['lighting', 'streetlight'], { hidden, extras } = Workspaces.splitStudies('building', on);
+    Workspaces.setType('building', extras, hidden);
+    switchWorkspace('lighting');
+  });
   await settle(page);
   const lum = await page.evaluate(async (rooms) => {
     const F = 0.05, u = (m) => m / F;
@@ -396,9 +401,8 @@ async function run() {
     await s.build(page);
     // Calculate all once: the sample must calculate cleanly.
     const check = await page.evaluate(async () => {
-      const ov = Workspaces.type() === 'lighting' ? 'lightov' : 'overview';
-      switchWorkspace(ov);
-      if (ov === 'overview') await Overview.calcAll(); else if (LightOverview.calcAll) await LightOverview.calcAll();
+      switchWorkspace('overview');
+      await Overview.calcAll();
       await new Promise(r => setTimeout(r, 1500));
       Issues.refresh();
       const rooms = typeof Overview !== 'undefined' && Overview.roomRows ? Overview.roomRows().map(r => `${r.name}:${r.verdict || r.status || ''}`) : [];
@@ -410,7 +414,7 @@ async function run() {
       const d = AppState.toJSON();
       // Demand's result is a live slot clearResults keeps: drop it too.
       for (const k of Object.keys(d)) if (/Results$/.test(k) || k === 'resultsMeta') delete d[k];
-      d.lastView = { workspace: Workspaces.type() === 'lighting' ? 'lightov' : 'overview' };
+      d.lastView = { workspace: 'overview' };
       return d;
     });
     writeFileSync(join(OUT, s.file), JSON.stringify(data));

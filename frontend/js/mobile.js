@@ -109,8 +109,8 @@ const MobileUI = {
     if (dot) dot.hidden = !(typeof ResultsPanel !== 'undefined' ? ResultsPanel.available().length : this._slotsWithResults().length);
     const more = document.getElementById('mobile-more-dot');
     if (more) { const ic = this._issueCounts(); more.hidden = !((ic && ic.fail) || this._unreadCount()); }
-    // Studies and Results need a single-line model; a Lighting project has none until it adds one.
-    document.body.classList.toggle('mobile-no-studies', typeof Workspaces !== 'undefined' && Workspaces.type() === 'lighting' && !AppState.components.size);
+    // Studies and Results need a single-line model; lighting design on its own has none until it adds one.
+    document.body.classList.toggle('mobile-no-studies', typeof Workspaces !== 'undefined' && !Workspaces.isVisible('sld') && !AppState.components.size);
     const n = (AppState.pages || []).length;
     const badge = document.getElementById('fab-pages-count');
     if (badge) { badge.hidden = n < 2; badge.textContent = String(n); }
@@ -119,7 +119,7 @@ const MobileUI = {
   // The workspace on screen (secondary workspaces are shown with display:flex).
   currentWorkspace() {
     if (window.activeWorkspace) return window.activeWorkspace;
-    for (const ws of ['retic', 'streetlight', 'plan', 'interlock', 'schedules', 'quantities', 'lighting', 'wifi', 'cctv']) {
+    for (const ws of ['retic', 'streetlight', 'plan', 'interlock', 'schedules', 'quantities', 'lighting', 'wifi', 'cctv', 'spaces']) {
       const el = document.getElementById(ws + '-workspace');
       if (el && el.style.display === 'flex') return ws;
     }
@@ -1084,19 +1084,24 @@ const MobileUI = {
   },
 
   // A page only shows where it acts: Edit works on the single line; the diagram display
-  // switches mean nothing in a Lighting project.
+  // switches mean nothing without a single line.
   _pageApplies(key) {
     const def = this.MENU_PAGES[key];
     if (def.sldOnly && this.currentWorkspace() !== 'sld') return false;
-    if (key === 'display' && typeof Workspaces !== 'undefined' && Workspaces.type() === 'lighting') return false;
+    if (key === 'display' && this._lightingOnly()) return false;
     return true;
   },
 
-  // Commands a Lighting project keeps on its Overview tab only, brought into More.
+  // Lighting design on its own: a lighting study on and no single line.
+  _lightingOnly() {
+    if (typeof Workspaces === 'undefined' || AppState.components.size) return false;
+    return !Workspaces.isVisible('sld') && ['lighting', 'sports', 'streetlight'].some(ws => Workspaces.isVisible(ws));
+  },
+  // Commands lighting design keeps on the Overview tab only, brought into More.
   _lightingItems() {
-    if (typeof Workspaces === 'undefined' || Workspaces.type() !== 'lighting') return [];
+    if (!this._lightingOnly()) return [];
     const out = [];
-    if (typeof LightOverview !== 'undefined') out.push({ label: 'Calculate all', sub: 'Every room, area, road and field', run: () => LightOverview.calcAll() });
+    if (typeof Overview !== 'undefined') out.push({ label: 'Calculate all', sub: 'Every room, area, road and field', run: () => Overview.calcAll() });
     if (typeof LightReport !== 'undefined') out.push({ label: 'Lighting report (PDF)', sub: 'Summary, schedules and plots', run: () => LightReport.export() });
     if (typeof PhotoLib !== 'undefined') out.push({ label: 'Luminaire library…', sub: 'IES / LDT files and generic optics', run: () => PhotoLib.open() });
     return out;

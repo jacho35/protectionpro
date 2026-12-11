@@ -224,10 +224,10 @@ const StreetLight = {
     const ws = document.getElementById('streetlight-workspace');
     if (tb && ws) ws.style.top = tb.offsetHeight + 'px';
     if (!this.selected) this._selId = this.circuits.length ? this.circuits[0].id : null;
-    // A Lighting project's Roads tab: no Circuits view unless it was asked for.
+    // Road lighting outside Reticulation: no Circuits view unless it was asked for.
     const circ = this._circuitsOn();
     if (ws) {
-      ws.querySelector('.sl-title').textContent = circ && Workspaces.type() !== 'lighting' ? 'Street lighting' : 'Roads';
+      ws.querySelector('.sl-title').textContent = Workspaces.label('streetlight');
       ws.querySelector('[data-view="circuits"]').hidden = !circ;
     }
     this.setView(this._view || (circ && this.circuits.length ? 'circuits' : 'design'));

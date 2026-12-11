@@ -95,16 +95,15 @@ const CctvWS = {
   },
 
   // ─── Bar ───
+  // The facts the step control ticks from: the areas to cover and the cameras on this plan, and the view (ws-steps.js).
+  _stepFacts() { const pm = AppState.planMarkup; return { spaces: (pm.rooms || []).filter(r => this._isArea(r) && (r.points || []).length >= 3).length, devices: (pm.elements || []).filter(e => e.type === 'bd_cctv' || e.type === 'cam').length, view: this.view }; },
   _renderBar() {
     const bar = document.getElementById('ct-bar'); if (!bar) return;
     const S = this.S(), pm = AppState.planMarkup, esc = this.esc;
     const floors = this.domain() === 'building' ? (pm.floors || []).map(f => `<option value="${esc(f.id)}"${f.id === pm.activeFloorId ? ' selected' : ''}>${esc(f.name)}</option>`).join('') : '';
     const opt = (v, t, cur) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${t}</option>`;
     bar.innerHTML = `
-      <div class="wf-seg" role="tablist" aria-label="CCTV view">
-        <button type="button" role="tab" aria-selected="${this.view === 'plan'}" data-ct="view" data-v="plan">Plan</button>
-        <button type="button" role="tab" aria-selected="${this.view === 'results'}" data-ct="view" data-v="results">Results</button>
-      </div>
+      ${typeof WsSteps !== 'undefined' ? WsSteps.html('cctv', this._stepFacts(), 'data-ct="view"', 'CCTV steps') : ''}
       ${floors ? `<label class="wf-f">Floor <select id="ct-floor">${floors}</select></label>` : ''}
       <label class="wf-f">Show <select data-ct-set="show">${[['dori', 'DORI levels (px/m)'], ['target', 'Meets the area target'], ['blind', 'Blind spots only']].map(x => opt(x[0], x[1], S.show)).join('')}</select></label>
       <span class="wf-sp"></span>

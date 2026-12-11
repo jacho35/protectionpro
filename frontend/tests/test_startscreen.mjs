@@ -76,18 +76,21 @@ test('saved-when text', () => {
   assert.strictEqual(S.when('2026-10-29T10:00:00', now), '4 days ago');
   assert.strictEqual(S.when('', now), '');
 });
-test('one sample per project type', () => {
-  assert.deepStrictEqual(Object.keys(S.SAMPLES).sort(), Object.keys(W.TYPES).sort());
+test('every project type has a sample, and every sample a type', () => {
+  const types = [...new Set(Object.entries(S.SAMPLES).map(([k, s]) => s.type || k))].sort();
+  assert.deepStrictEqual(types, Object.keys(W.TYPES).sort());
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(S.samplesFor('building').map(([k]) => k))), ['building', 'lighting']);
 });
 test('each sample: a project of its type, on its Overview, no results', () => {
   const slots = ['faultResults', 'loadFlowResults', 'dutyCheckResults', 'arcFlashResults', 'reticResults', 'dbCheckResults', 'resultsMeta'];
-  for (const [type, s] of Object.entries(S.SAMPLES)) {
+  for (const [key, s] of Object.entries(S.SAMPLES)) {
+    const type = s.type || key;
     const file = join(root, 'samples', s.file);
     assert.ok(existsSync(file), `${s.file} missing`);
     const d = JSON.parse(readFileSync(file, 'utf8'));
     assert.strictEqual(d.projectType, type, `${s.file}: type`);
     assert.strictEqual(d.projectName, s.name, `${s.file}: name`);
-    assert.strictEqual(d.lastView && d.lastView.workspace, type === 'lighting' ? 'lightov' : 'overview', `${s.file}: opens on its Overview`);
+    assert.strictEqual(d.lastView && d.lastView.workspace, 'overview', `${s.file}: opens on its Overview`);
     for (const k of slots) assert.ok(!d[k], `${s.file}: carries ${k}`);
     if (s.calc === 'studies') assert.ok(s.studies.length > 0);
   }

@@ -1,7 +1,7 @@
 /* ProtectionPro — the start screen (Project › New, and the first sign-in).
  *
- * Pick the project type first; then start blank (the tabs it gives, or for
- * Lighting what you are lighting) or open that type's sample. On the right:
+ * Pick the project type first; then start blank (the tabs it gives, with its
+ * studies as ticks) or open one of that type's samples. On the right:
  * the last five projects on the server and Open project…, plus "When I sign
  * in, open my last project" (localStorage `pp-open-last`, on unless turned off).
  *
@@ -22,7 +22,7 @@ const StartScreen = {
   PREF_TYPE: 'pp-start-type',
   RECENT_N: 5,
 
-  // One sample per project type. `calc`: what runs once it is open.
+  // The samples, by project type (`type`, else the key). `calc`: what runs once it is open.
   SAMPLES: {
     retic: {
       file: 'retic.json', name: 'Riverside Ext 4', calc: 'overview',
@@ -41,7 +41,7 @@ const StartScreen = {
       find: 'Short circuit, load flow and the duty check run when it opens.',
     },
     lighting: {
-      file: 'lighting.json', name: 'Office floor and access road', calc: 'overview',
+      type: 'building', file: 'lighting.json', name: 'Office floor and access road', calc: 'overview',
       what: 'Four office rooms lit by the auto layout, and an access road with a bend: its cross-section design and the road on the road plan.',
       find: 'The road misses its lighting class.',
     },
@@ -61,7 +61,7 @@ const StartScreen = {
   _lastType() {
     let t = null;
     try { t = localStorage.getItem(this.PREF_TYPE); } catch (_) { /* none */ }
-    return Workspaces.TYPES[t] ? t : 'building';
+    return Workspaces.TYPES[t] ? t : 'building';   // a remembered 'lighting' is gone: Site and buildings
   },
 
   // ── What sign-in does (pure: node-testable) ───────────────────────
@@ -188,29 +188,30 @@ const StartScreen = {
     this._prevFocus = null;
   },
 
+  // A type's samples ([key, sample]).
+  samplesFor(type) { return Object.entries(this.SAMPLES).filter(([k, s]) => (s.type || k) === type); },
+
   _renderPaths() {
     const box = this._el && this._el.querySelector('[data-ss-paths]');
     if (!box) return;
     const type = this._type;
-    const s = this.SAMPLES[type];
-    const blank = type === 'lighting'
-      ? Workspaces._lightingHtml(Object.keys(Workspaces.KINDS), false, { electrical: true })
-      : `<div class="ws-tabs-preview"><span class="ws-dialog-hint">Your tabs</span> ${Workspaces.core(type).map((ws, i) =>
-          `<span class="ws-tab-chip">${type === 'network' ? '' : (i + 1) + ' '}${escHtml(Workspaces._coreLabel(type, ws))}</span>`).join('')}</div>`;
+    const samples = this.samplesFor(type);
+    const one = samples.length === 1;
     box.innerHTML = `<section class="ss-path">
         <h3>Start blank</h3>
-        ${blank}
+        ${Workspaces._blankHtml(type, this._ticked && this._ticked.type === type ? this._ticked.list : null)}
         <div class="ss-path-acts"><button type="button" class="btn-primary" data-ss="blank" data-ws-ok>Create blank project</button></div>
       </section>
       <section class="ss-path ss-sample">
-        <h3>Open the sample</h3>
+        <h3>${one ? 'Open the sample' : 'Open a sample'}</h3>
+        ${samples.map(([k, s]) => `<div class="ss-sample-one">
         <div class="ss-sample-name">${escHtml(s.name)}</div>
         <p class="ss-sample-what">${escHtml(s.what)}</p>
         <p class="ss-sample-find">${escHtml(s.find)}</p>
+        <div class="ss-path-acts"><button type="button" class="btn-small" data-ss="sample" data-sample="${escHtml(k)}">Open ${one ? 'the' : 'this'} sample</button></div></div>`).join('')}
         <p class="ss-muted">Opens unsaved and calculates. Save keeps your own copy.</p>
-        <div class="ss-path-acts"><button type="button" class="btn-small" data-ss="sample">Open the sample</button></div>
       </section>`;
-    if (type === 'lighting') Workspaces._bindLighting(box);
+    Workspaces._bindStudies(box, type, (list) => { this._ticked = { type, list }; });
   },
 
   async _loadRecent(projects) {
@@ -246,7 +247,7 @@ const StartScreen = {
     const act = b.dataset.ss;
     if (act === 'close') this.close();
     else if (act === 'blank') this._blank();
-    else if (act === 'sample') this.openSample(this._type);
+    else if (act === 'sample') this.openSample(b.dataset.sample || this._type);
     else if (act === 'open') { this.close(); Project.openProject(); }
     else if (act === 'recent') { const id = b.dataset.id; this.close(); Project.openById(id); }
   },
@@ -288,19 +289,15 @@ const StartScreen = {
   },
 
   async _calc(s) {
-    const ov = Workspaces.type() === 'lighting' ? 'lightov' : 'overview';
-    if (typeof window.switchWorkspace === 'function') window.switchWorkspace(ov);
+    if (typeof window.switchWorkspace === 'function') window.switchWorkspace('overview');
     if (s.calc === 'studies') {
       for (const slot of s.studies) {
         try { await StaleResults.RUNNERS[slot]({}); } catch (e) { console.warn('Sample study failed', slot, e); }
       }
-    } else if (ov === 'lightov') {
-      if (typeof LightOverview !== 'undefined') await LightOverview.calcAll();
     } else if (typeof Overview !== 'undefined') {
       await Overview.calcAll();
     }
     if (typeof Overview !== 'undefined' && Overview.refresh) Overview.refresh();
-    if (typeof LightOverview !== 'undefined' && LightOverview.refresh) LightOverview.refresh();
   },
 };
 
