@@ -10,7 +10,7 @@
  */
 const SpacesWS = (() => {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const KIND = { room: 'Room', outdoor: 'Outdoor area', fence: 'Fence', escape: 'Escape route', sports: 'Sports field', obtrusive: 'Obtrusive-light check' };
+  const KIND = { room: 'Room', outdoor: 'Outdoor area', fence: 'Fence', perimeter: 'Fence', escape: 'Escape route', sports: 'Sports field', obtrusive: 'Obtrusive-light check' };
   const isRoom = (r) => !r.kind || r.kind === 'room';
   const polyArea = (pts) => { let a = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p.x * q.y - q.x * p.y; } return Math.abs(a) / 2; };
 

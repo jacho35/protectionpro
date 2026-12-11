@@ -172,6 +172,8 @@ const DesignPath = (() => {
     if (id === 'uses') { if (typeof RoomSchedule !== 'undefined') RoomSchedule.open(); return; }
     if (id === 'studies') { go(nextWs || 'plan'); return; }
     if (id === 'services') { go(active === 'wifi' || active === 'cctv' ? active : 'plan'); return; }
+    const empty = model().counts; const blank = !(empty.rooms || empty.elements || empty.roofs);
+    if ((id === 'site' || id === 'spaces') && blank && typeof SiteWizard !== 'undefined') { go('plan'); setTimeout(() => SiteWizard.open(), 80); return; }   // nothing drawn yet: the wizard
     go('plan');                                                      // site, spaces
   }
   function onClick(e) {
