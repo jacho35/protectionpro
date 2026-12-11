@@ -676,7 +676,7 @@ PlanTools.register({
       type, x: s.x, y: s.y, rotation: 0,
       name: type === 'load' && this._loadType ? PlanLoads.nextName(this._loadType) : PlanMarkup.nextName(type),
       reticId: null,
-      props: type === 'load' && this._loadType ? PlanLoads.newProps(this._loadType, s.x, s.y) : PLAN_DEFS.defaults(type),
+      props: type === 'load' && this._loadType ? PlanLoads.newProps(this._loadType, s.x, s.y) : PLAN_DEFS.defaults(type, s),
     };
     AppState.planMarkup.elements.push(el);
     PlanMarkup.selectOnly(el.id);
@@ -1512,7 +1512,7 @@ PlanTools.register({
     const pm = AppState.planMarkup;
     const placed = [];
     for (const p of samplePts) {
-      const el = { id: AppState.planGenId('pmel'), type, x: p.x, y: p.y, rotation: 0, name: PlanMarkup.nextName(type), reticId: null, props: PLAN_DEFS.defaults(type) };
+      const el = { id: AppState.planGenId('pmel'), type, x: p.x, y: p.y, rotation: 0, name: PlanMarkup.nextName(type), reticId: null, props: PLAN_DEFS.defaults(type, p) };
       pm.elements.push(el); placed.push(el);
     }
     // Wire them with one final-circuit route (lights → lighting circuit).
@@ -1551,7 +1551,7 @@ PlanTools._placeGrid = function (type, x0, y0, x1, y1, cols, rows) {
     for (let c = 0; c < cols; c++) {
       const x = cols > 1 ? x0 + (x1 - x0) * c / (cols - 1) : (x0 + x1) / 2;
       const y = rows > 1 ? y0 + (y1 - y0) * r / (rows - 1) : (y0 + y1) / 2;
-      const el = { id: AppState.planGenId('pmel'), type, x, y, rotation: 0, name: PlanMarkup.nextName(type), reticId: null, props: PLAN_DEFS.defaults(type) };
+      const el = { id: AppState.planGenId('pmel'), type, x, y, rotation: 0, name: PlanMarkup.nextName(type), reticId: null, props: PLAN_DEFS.defaults(type, { x, y }) };
       pm.elements.push(el); placed.push(el);
     }
   }

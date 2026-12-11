@@ -799,9 +799,9 @@ const Light3D = {
       if (!libs.length) { UI.toast('Add a luminaire to the Luminaire library first (button in the bar).', 'info', 6000); return; }
       const last = this.lums(room).map(el => el.props && el.props.photoId).filter(id => PhotoLib.get(id)).pop();
       const ph = PhotoLib.get(last) || libs[0];
-      const base = PLAN_DEFS.defaults('bd_light');
+      const base = PLAN_DEFS.defaults('bd_light', at);
       const el = { id: AppState.planGenId('pmel'), type: 'bd_light', x: at.x, y: at.y, rotation: 0, name: PlanMarkup.nextName('bd_light'), reticId: null,
-        props: Object.assign({}, base, { photoId: ph.id, watts: Math.round(ph.watts || base.watts || 0), lumens: '', mount: 'recessed', fluxPct: 100 }) };
+        props: Object.assign({}, base, { photoId: ph.id, watts: Math.round(ph.watts || base.watts || 0), lumens: '', mount: base.kind === 'area' ? base.mount : 'recessed', fluxPct: 100 }) };
       AppState.planMarkup.elements.push(el);
       this.sel = 'l:' + el.id;
     }

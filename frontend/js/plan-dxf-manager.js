@@ -34,7 +34,7 @@ const PlanDxfManager = {
       [/FLOOD/, 'bd_light', { kind: 'floodlight' }],
       [/HIGH ?BAY|\bHB\b/, 'bd_light', { kind: 'highbay' }],
       [/BATTEN|LINEAR|FLUOR|\bT5\b|\bT8\b|STRIP/, 'bd_light', { kind: 'batten' }],
-      [/BULKHEAD|WALL ?LIGHT|WALL ?LT/, 'bd_light', { kind: 'wall' }],
+      [/BULKHEAD|WALL ?LIGHT|WALL ?LT/, 'bd_light', { kind: 'wall', mount: 'wall', hangH: 2.4, wallAim: 0 }],
       [/LIGHT|LUM|LAMP|LTG|FITTING|\bLED\b|PANEL|CEIL/, 'bd_light', { kind: 'ceiling' }],
       [/USB/, 'bd_socket', { outlets: 'double_usb' }],
       // OUTLETPOINT before the generic OUTLET→socket rule below (it's a substring match).
