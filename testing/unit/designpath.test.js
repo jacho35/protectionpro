@@ -82,6 +82,10 @@ ok('Next steps card: headline from the counts, targets only for tabs that are on
   assert.deepStrictEqual(c.items.map(i => i.ws), ['cctv', 'quantities']);
   assert.strictEqual(D.nextSteps('cctv', m, () => true), null);
   assert.strictEqual(D.nextSteps('plan', m, () => true), null);
+  // the PV arrays' card is on the Solar PV tab
+  const sol = D.build(Object.assign(pm(base), { settings: { solar: { roofs: [{ array: true }] } } }), {});
+  assert.match(D.nextSteps('solar', sol, () => true).head, /1 PV array laid out/);
+  assert.strictEqual(D.nextSteps('plan', sol, () => true), null);
 });
 
 console.log(n + ' tests passed');

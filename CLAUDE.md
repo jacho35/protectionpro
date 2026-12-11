@@ -39,7 +39,7 @@ docs/                            CODEMAP.md (every file, what it owns), ENGINES.
 module's ownership rules, invariants and node tests. **Before changing an engine or endpoint, read its section in
 `docs/ENGINES.md`.** Update the entry in the same PR when behaviour changes; a new file gets a new entry.
 
-Solar roofs and arrays have one toolbar across the top of the Plan (mode **Solar**, `solar-bar.js`): every action on the plan or its 3D view goes there, not in the palette.
+Solar roofs and arrays have their own tab, **Solar PV** (workspace `solar`: the plan in mode Solar, with Underlays beside it; Floor plans / Site plan never show that mode), and one toolbar across its top (`solar-bar.js`): every action on the plan or its 3D view goes there, not in the palette.
 
 Frontend areas by file prefix: single line `canvas/wiring/symbols/properties/components/undo`; results `resultview/resultspanel/issues/fixes`;
 site plan `plan-*.js`; Demand / reticulation `retic*.js`; street & road lighting `streetlight/sl-*/roadlight/roadplan*/roadsections*`;

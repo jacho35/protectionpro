@@ -215,6 +215,7 @@ const Overview = {
       cards.push(this._minisubCard());
       if (this._vis('streetlight') && Workspaces.roadCircuitsOn()) cards.push(this._circuitCard());
       if (this._vis('plan')) cards.push(this._planCard('retic'));
+      if (this._vis('solar')) cards.push(this._solarCard());
       if (sld) cards.push(this._studiesCard(false));
     } else if (type === 'building') {
       if (this._vis('schedules') || this.boardRows().length) cards.push(this._boardCard());
@@ -223,6 +224,7 @@ const Overview = {
         cards.push(this._roadCard());
         if (Workspaces.roadCircuitsOn()) cards.push(this._circuitCard());
       }
+      if (this._vis('solar')) cards.push(this._solarCard());
       if (this._vis('plan')) cards.push(this._planCard('building'));
       if (sld) cards.push(this._studiesCard(false));
     } else {
@@ -396,6 +398,22 @@ const Overview = {
     return this._card('plan', Workspaces.label('plan'), 'plan', this._kv(pairs));
   },
 
+  // Solar PV: the roofs and arrays, what is laid out, and the last size run (Design & report) with its state.
+  _solarCard() {
+    const roofs = typeof PlanSolar !== 'undefined' ? PlanSolar.roofs().filter(r => r.use !== false) : [];
+    let tot = null; try { tot = typeof PlanSolarArray !== 'undefined' ? PlanSolarArray.totals() : null; } catch (_) { tot = null; }
+    const st = typeof Solar !== 'undefined' ? Solar._store() : null, run = st && st.results && st.results.res;
+    const stale = run && typeof Solar !== 'undefined' && Solar.staleReasons ? (Solar.staleReasons() || []).length > 0 : false;
+    const pairs = [
+      ['Roofs and ground arrays in use', String(roofs.length)],
+      ['Panels laid out', tot && tot.n ? `${tot.n} · ${tot.kwp.toFixed(1)} kWp` : 'none yet'],
+      ['Sized (Design & report)', !run ? this._bad('not yet', roofs.length > 0) : `${run.kwp} kWp · ${(run.annual_kwh / 1000).toFixed(1)} MWh a year`],
+    ];
+    if (run) pairs.push(['State', stale ? '<span class="ov-pill stale">out of date</span>' : '<span class="ov-pill ok">current</span>']);
+    return this._card('solar', Workspaces.label('solar'), 'solar', this._kv(pairs),
+      roofs.length ? '<button type="button" class="btn-small" data-ov="solarreport">Design &amp; report…</button>' : '<span class="ov-hint">No roof yet — draw or detect one on the Solar PV tab.</span>');
+  },
+
   _studiesCard(full) {
     const rows = this.studyRows();
     const when = (at) => at ? new Date(at).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '—';
@@ -516,6 +534,7 @@ const Overview = {
     if (a === 'calc') await this.calcAll();
     if (a === 'lightpdf' && typeof LightReport !== 'undefined') LightReport.export();
     if (a === 'photolib' && typeof PhotoLib !== 'undefined') PhotoLib.open();
+    if (a === 'solarreport' && typeof SolarReport !== 'undefined') SolarReport.open();
   },
 
   // Bring every workspace's results up to date, one after another.

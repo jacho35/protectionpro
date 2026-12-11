@@ -16,7 +16,7 @@
  * Not drawn on phones (the toolbar is hidden there).
  */
 const DesignPath = (() => {
-  const WS = ['plan', 'lighting', 'sports', 'wifi', 'cctv'];
+  const WS = ['plan', 'solar', 'lighting', 'sports', 'wifi', 'cctv'];
   const NAMES = { lighting: 'Lighting', wifi: 'WiFi', cctv: 'CCTV', solar: 'Solar PV' };
   const isRoom = (r) => !!r && (!r.kind || r.kind === 'room');
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -68,7 +68,7 @@ const DesignPath = (() => {
     if (vis('cctv') && cams) studies.push({ id: 'cctv', ws: 'cctv', name: NAMES.cctv, n: cams, run: cams, stale: false, live: true });
     if (arrays.length) {
       const sr = env.solarRun || null;
-      studies.push({ id: 'solar', ws: 'plan', name: NAMES.solar, n: arrays.length, run: sr ? arrays.length : 0, stale: !!(sr && sr.stale), live: false });
+      studies.push({ id: 'solar', ws: 'solar', name: NAMES.solar, n: arrays.length, run: sr ? arrays.length : 0, stale: !!(sr && sr.stale), live: false });
     }
     const notRun = studies.filter(s => s.run === 0 && !s.live);
     const stale = studies.filter(s => s.stale);
@@ -110,7 +110,7 @@ const DesignPath = (() => {
     lighting: [['wifi', 'Check WiFi coverage on the same rooms', 'Uses the rooms, walls and uses already drawn'], ['cctv', 'Check CCTV coverage on the same rooms', 'Uses the same rooms and walls'], ['quantities', 'Add the fittings to the Quantities bill', 'Takes the placed fittings']],
     wifi: [['cctv', 'Check CCTV coverage on the same rooms', 'Uses the same rooms and walls'], ['lighting', 'Light the same rooms', 'Uses the shared room use and height'], ['quantities', 'Add the access points to the Quantities bill', 'Takes the placed devices']],
     cctv: [['wifi', 'Check WiFi coverage on the same rooms', 'Uses the same rooms and walls'], ['lighting', 'Light the same rooms', 'Scene light for the cameras comes from it'], ['quantities', 'Add the cameras to the Quantities bill', 'Takes the placed devices']],
-    plan: [['sld', 'See the array on the single line', 'The PV array, its breaker and step-up transformer'], ['quantities', 'Add the array to the Quantities bill', 'Piles, cable, modules']],
+    solar: [['sld', 'See the array on the single line', 'The PV array, its breaker and step-up transformer'], ['quantities', 'Add the array to the Quantities bill', 'Piles, cable, modules']],
   };
   function nextSteps(ws, model, vis) {
     vis = vis || (() => true);
@@ -120,7 +120,7 @@ const DesignPath = (() => {
     if (key === 'lighting') { const s = model.studies.find(x => x.id === 'lighting'); if (s) head = s.run ? `${plural(s.run, 'room or area')} calculated of ${s.n}` + (s.stale ? ' (some out of date)' : '') : `${plural(s.n, 'room or area')} ready to calculate`; }
     else if (key === 'wifi') head = c.aps ? `${plural(c.aps, 'access point')} placed` : null;
     else if (key === 'cctv') head = c.cams ? `${plural(c.cams, 'camera')} placed` : null;
-    else if (key === 'plan') { const s = model.studies.find(x => x.id === 'solar'); head = s ? (s.run ? `${plural(s.n, 'PV array')} sized` + (s.stale ? ' (out of date)' : '') : `${plural(s.n, 'PV array')} laid out, not sized`) : null; }
+    else if (key === 'solar') { const s = model.studies.find(x => x.id === 'solar'); head = s ? (s.run ? `${plural(s.n, 'PV array')} sized` + (s.stale ? ' (out of date)' : '') : `${plural(s.n, 'PV array')} laid out, not sized`) : null; }
     if (!head) return null;
     return { head, items: (FLOW[key] || []).filter(([ws2]) => vis(ws2)).map(([ws2, label, note]) => ({ ws: ws2, label, note })) };
   }

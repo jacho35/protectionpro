@@ -45,7 +45,7 @@ const Workspaces = {
     building: {
       label: 'Site and buildings',
       desc: 'One project for the whole site, or lighting design on its own: floors, rooms, outdoor areas, sports fields, roads, boards and circuits, with the studies you switch on.',
-      core: ['overview', 'plan', 'spaces', 'sld', 'schedules', 'lighting', 'sports', 'streetlight', 'wifi', 'cctv', 'quantities'],
+      core: ['overview', 'plan', 'spaces', 'sld', 'schedules', 'lighting', 'sports', 'streetlight', 'solar', 'wifi', 'cctv', 'quantities'],
       planDomain: 'building',
     },
     network: {
@@ -58,8 +58,8 @@ const Workspaces = {
   // The studies of a Site and buildings project, as switches (the rest — Overview, Floor plans — are its spine).
   // On until unticked (AppState.hiddenWorkspaces), except OPT_IN ones: off until ticked (AppState.extraWorkspaces).
   // A tab that holds data stays visible either way.
-  SWITCHABLE: { building: ['spaces', 'sld', 'schedules', 'lighting', 'sports', 'streetlight', 'wifi', 'cctv', 'quantities'] },
-  OPT_IN: { building: ['sports', 'streetlight'] },
+  SWITCHABLE: { building: ['spaces', 'sld', 'schedules', 'lighting', 'sports', 'streetlight', 'solar', 'wifi', 'cctv', 'quantities'] },
+  OPT_IN: { building: ['sports', 'streetlight', 'solar'] },
   switchable(type) { return this.SWITCHABLE[type] || []; },
   optIn(type) { return this.OPT_IN[type] || []; },
   hiddenList() { return Array.isArray(AppState.hiddenWorkspaces) ? AppState.hiddenWorkspaces : []; },
@@ -75,11 +75,11 @@ const Workspaces = {
     return { hidden: sw.filter(ws => !opt.includes(ws) && !ticked.includes(ws)), extras: opt.filter(ws => ticked.includes(ws)) };
   },
   // Canonical order for workspaces outside a type's core set.
-  ORDER: ['overview', 'plan', 'spaces', 'retic', 'streetlight', 'sld', 'tcc', 'schedules', 'lighting', 'sports', 'wifi', 'cctv', 'interlock', 'quantities'],
+  ORDER: ['overview', 'plan', 'spaces', 'retic', 'streetlight', 'sld', 'tcc', 'schedules', 'lighting', 'sports', 'solar', 'wifi', 'cctv', 'interlock', 'quantities'],
   TAB_IDS: {
     sld: 'btn-workspace-sld', tcc: 'btn-workspace-tcc', retic: 'btn-workspace-retic', streetlight: 'btn-workspace-streetlight', plan: 'btn-workspace-plan',
     interlock: 'btn-workspace-interlock', schedules: 'btn-workspace-schedules', quantities: 'btn-workspace-quantities', lighting: 'btn-workspace-lighting', wifi: 'btn-workspace-wifi', cctv: 'btn-workspace-cctv',
-    sports: 'btn-workspace-sports', overview: 'btn-workspace-overview', spaces: 'btn-workspace-spaces',
+    sports: 'btn-workspace-sports', overview: 'btn-workspace-overview', spaces: 'btn-workspace-spaces', solar: 'btn-workspace-solar',
   },
   DESCS: {
     plan: 'Site or floor plans with devices, routes and circuits',
@@ -96,6 +96,7 @@ const Workspaces = {
     overview: 'Is the project OK? Every workspace with its results and verdict, Calculate all and the issues',
     spaces: 'Every room, outdoor area, fence and roof on every floor: set the use and ceiling once, and see each study\'s target',
     sports: 'Sports fields: masts, aimed floods, stands and TV (Eh, U₂, GR)',
+    solar: 'Solar PV: roofs and ground arrays, panels and aisles, 3D, yield and the solar report',
   },
 
   // ── Type ────────────────────────────────────────────────────────────
@@ -175,6 +176,8 @@ const Workspaces = {
       // Rooms only: a sports field keeps the Sports fields tab (or, with that tab off, shows in Lighting).
       case 'lighting': return typeof LightingWS !== 'undefined' && LightingWS.hasData('rooms');
       case 'sports': return this.kindHasData('sports');
+      // Roofs or ground arrays drawn for Solar keep the Solar PV tab.
+      case 'solar': { const pm = AppState.planMarkup, sol = pm && pm.settings && pm.settings.solar; return !!(sol && Array.isArray(sol.roofs) && sol.roofs.length); }
       // A project that already priced something keeps its Quantities tab.
       case 'quantities': { const L = AppState.rateLibrary; return !!(L && ((L.items && Object.keys(L.items).length) || (L.custom && Object.keys(L.custom).length))); }
       default: return false;
@@ -279,11 +282,19 @@ const Workspaces = {
     this.fit();
   },
   onProjectChanged() { this.refresh(); },
+  // Switch a study's tab on (off by default, or unticked): it leaves the hidden list and joins the extras.
+  showStudy(ws) {
+    if (this.isVisible(ws)) { this.refresh(); return; }   // shown by its data: the bar may not know yet
+    AppState.hiddenWorkspaces = this.hiddenList().filter(w => w !== ws);
+    if (!this.extrasList().includes(ws)) AppState.extraWorkspaces = this.extrasList().concat([ws]);
+    AppState.dirty = true;
+    this.refresh();
+  },
 
   // ── The design bar: groups, status dots, More ▾ ─────────────────────
   // The group a tab belongs to; a divider is drawn where it changes.
   GROUP: { overview: 'site', plan: 'site', spaces: 'site', retic: 'site', streetlight: 'studies', sld: 'electrical', tcc: 'electrical',
-    schedules: 'electrical', interlock: 'electrical', lighting: 'studies', sports: 'studies', wifi: 'studies', cctv: 'studies', quantities: 'bill' },
+    schedules: 'electrical', interlock: 'electrical', lighting: 'studies', sports: 'studies', solar: 'studies', wifi: 'studies', cctv: 'studies', quantities: 'bill' },
   GROUP_NAMES: { site: 'Site', electrical: 'Electrical', studies: 'Studies', bill: 'Bill' },
   STATUS_TEXT: { done: 'Done and up to date', warn: 'Needs attention', todo: 'Not started' },
   // done / warn / todo for a tab: warn when the Issues list has anything for it (or, for the rooms, a room without a use);
@@ -464,7 +475,7 @@ const Workspaces = {
   _coreLabel(type, ws) {
     if (ws === 'plan') return type === 'building' ? 'Floor plans' : 'Site plan';
     if (ws === 'streetlight' && type !== 'retic') return 'Road lighting';
-    return { overview: 'Overview', sld: 'Single-line', tcc: 'TCC', retic: 'Demand', streetlight: 'Street lighting', schedules: 'Schedules', spaces: 'Spaces', interlock: 'Interlocking', quantities: 'Quantities', lighting: 'Lighting', sports: 'Sports fields', wifi: 'WiFi', cctv: 'CCTV' }[ws];
+    return { overview: 'Overview', sld: 'Single-line', tcc: 'TCC', retic: 'Demand', streetlight: 'Street lighting', schedules: 'Schedules', spaces: 'Spaces', interlock: 'Interlocking', quantities: 'Quantities', lighting: 'Lighting', sports: 'Sports fields', solar: 'Solar PV', wifi: 'WiFi', cctv: 'CCTV' }[ws];
   },
 
   _lastDialog() {

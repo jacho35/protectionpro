@@ -155,7 +155,7 @@ const SpacesWS = (() => {
     if (e.target.closest('[data-sp="schedule"]')) { if (typeof RoomSchedule !== 'undefined') RoomSchedule.open({ onClose: () => refresh() }); return; }
     const go = e.target.closest('[data-sp-go]'); if (!go) return;
     const id = go.dataset.spGo;
-    if (go.dataset.kind === 'roof') { window.switchWorkspace('plan'); setTimeout(() => { const b = [...document.querySelectorAll('.plan-mode-btn')].find(x => x.textContent.trim() === 'Solar'); if (b) b.click(); }, 60); return; }
+    if (go.dataset.kind === 'roof') { window.switchWorkspace('solar'); return; }   // roofs live on the Solar PV tab
     window.switchWorkspace('plan');
     setTimeout(() => { if (!roomOn(go.dataset.floor, id)) return; PlanMarkup.selectOnly(id); if (PlanMarkup.zoomToSelection) PlanMarkup.zoomToSelection(); }, 60);
   }

@@ -103,11 +103,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const lWs = document.getElementById('lighting-workspace');
     const ovWs = document.getElementById('overview-workspace');
     const spWs = document.getElementById('spaces-workspace');
-    // Rooms ('lighting') and Sports fields ('sports') share the Lighting pane.
+    // Going to Solar PV (a roof in Spaces, the 3D roof editor, the solar report) switches the study on if it was off.
+    if (name === 'solar' && typeof Workspaces !== 'undefined' && !Workspaces.isVisible('solar')) Workspaces.showStudy('solar');
+    // Rooms ('lighting') and Sports fields ('sports') share the Lighting pane; Floor plans ('plan') and Solar PV ('solar') the plan.
     const lightPane = name === 'lighting' || name === 'sports';
+    const planPane = name === 'plan' || name === 'solar';
     // Stand down whichever secondary workspace we're leaving.
     if (typeof Retic !== 'undefined' && Retic._active && name !== 'retic') Retic.deactivate();
-    if (typeof PlanMarkup !== 'undefined' && PlanMarkup._active && name !== 'plan') PlanMarkup.deactivate();
+    if (typeof PlanMarkup !== 'undefined' && PlanMarkup._active && !planPane) PlanMarkup.deactivate();
     if (typeof Interlocking !== 'undefined' && Interlocking._active && name !== 'interlock') Interlocking.deactivate();
     if (typeof Schedules !== 'undefined' && Schedules._active && name !== 'schedules') Schedules.deactivate();
     if (typeof StreetLight !== 'undefined' && StreetLight._active && name !== 'streetlight') StreetLight.deactivate();
@@ -122,7 +125,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     appc.style.display = (name === 'sld') ? '' : 'none';
     if (reticWs) reticWs.style.display = (name === 'retic') ? 'flex' : 'none';
-    if (planWs) planWs.style.display = (name === 'plan') ? 'flex' : 'none';
+    if (planWs) planWs.style.display = planPane ? 'flex' : 'none';
     if (interlockWs) interlockWs.style.display = (name === 'interlock') ? 'flex' : 'none';
     if (schedWs) schedWs.style.display = (name === 'schedules') ? 'flex' : 'none';
     if (slWs) slWs.style.display = (name === 'streetlight') ? 'flex' : 'none';
@@ -152,7 +155,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (name === 'sld') { if (typeof Canvas !== 'undefined') Canvas.render(); }
     else if (name === 'retic') { Retic.activate(); }
-    else if (name === 'plan' && typeof PlanMarkup !== 'undefined') { PlanMarkup.activate(); }
+    else if (planPane && typeof PlanMarkup !== 'undefined') {
+      PlanMarkup.activate();
+      // the Solar PV tab is the plan in Solar mode; Floor plans never is
+      if (name === 'solar' || PlanMarkup.mode === 'solar') PlanMarkup.setMode(name === 'solar' ? 'solar' : 'draw');
+      else PlanMarkup.setMode(PlanMarkup.mode);
+    }
     else if (name === 'interlock' && typeof Interlocking !== 'undefined') { Interlocking.activate(); }
     else if (name === 'schedules' && typeof Schedules !== 'undefined') { Schedules.activate(); }
     else if (name === 'streetlight' && typeof StreetLight !== 'undefined') { StreetLight.activate(); }
@@ -180,6 +188,7 @@ document.addEventListener('DOMContentLoaded', () => {
     ['cctv', 'btn-workspace-cctv'],
     ['lighting', 'btn-workspace-lighting'],
     ['sports', 'btn-workspace-sports'],
+    ['solar', 'btn-workspace-solar'],
     ['overview', 'btn-workspace-overview'],
     ['spaces', 'btn-workspace-spaces'],
     ['tcc', 'btn-workspace-tcc'],
