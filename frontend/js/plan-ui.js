@@ -1205,6 +1205,7 @@ const PlanUI = {
         else if (key === 'symScale') { if (val > 0 && val !== 1) item.scale = Math.min(10, val); else delete item.scale; }
         else {
           item.props = item.props || {}; item.props[key] = val;
+          if (commit) PLAN_DEFS.afterPropSet(item, key);   // the panel re-renders on commit below
           if (/^(circuitDbId|circuitNo|poles|load_va)$/.test(key)) {
             circuitTouched = true;
             if (key === 'circuitDbId' || key === 'circuitNo') delete item.props.circuitWid;
@@ -1874,6 +1875,7 @@ const PlanUI = {
       if (key === 'name' || key === 'rotation') item[key] = val;
       else if (key === 'symScale') { if (val > 0 && val !== 1) item.scale = Math.min(10, val); else delete item.scale; }
       else { item.props = item.props || {}; item.props[key] = val; }
+      if (commit && PLAN_DEFS.afterPropSet(item, key)) { PlanEngine.requestDraw({ fg: true }); PlanMarkup.snapshot(); PlanMarkup.markDirty(); this.renderProps(); return; }
       if (item.type === 'load' && typeof PlanLoads !== 'undefined') PlanLoads.pushToRow(item, key, val);
       if (key === 'unserviced' && item.type === 'erf' && commit && typeof PlanSync !== 'undefined') {
         PlanSync.unservicedToast(1, val, PlanSync.setUnserviced([item], val));

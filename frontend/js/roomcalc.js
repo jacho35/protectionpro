@@ -657,6 +657,12 @@ const RoomCalc = {
           [-ey0[0] * Math.sin(th), -ey0[1] * Math.sin(th), Math.cos(th)]];
       }
     }
+    // outdoors (in no room): the pose the area calculation uses — on an outside wall it faces out
+    if (typeof AreaCalc !== 'undefined' && AreaCalc._isOutdoorLight(el)) {
+      const P = AreaCalc.pose(el, f), r = P.rotate * D, th = P.tilt * D, ey0 = [-Math.sin(r), Math.cos(r), 0];
+      return [[Math.cos(r), Math.sin(r), 0], [ey0[0] * Math.cos(th), ey0[1] * Math.cos(th), Math.sin(th)],
+        [-ey0[0] * Math.sin(th), -ey0[1] * Math.sin(th), Math.cos(th)]];
+    }
     const ph0 = PhotoLib.get(pr.photoId);
     const a = -((el.rotation || 0) + (ph0 && ph0.lengthAxis === 'C90' ? 90 : 0)) * D;   // C90 along the length: turn the web 90°
     return [[Math.cos(a), Math.sin(a), 0], [-Math.sin(a), Math.cos(a), 0], [0, 0, 1]];
