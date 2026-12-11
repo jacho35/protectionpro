@@ -24,14 +24,14 @@ const Area3D = {
     const out = [];
     for (const el of AppState.planMarkup.elements || []) {
       if (!AreaCalc._isOutdoorLight(el)) continue;
-      const pr = el.props || {};
-      out.push({ id: el.id, x: el.x * f, y: -el.y * f, h: Number(pr.mountH) > 0 ? Number(pr.mountH) : 8, rotate: -(el.rotation || 0),
-        tilt: Number(pr.tilt) || 0, fluxPct: pr.fluxPct != null && pr.fluxPct !== '' ? Number(pr.fluxPct) : 100 });
+      const pr = el.props || {}, P = AreaCalc.pose(el, f);
+      out.push({ id: el.id, x: el.x * f, y: -el.y * f, h: P.h, rotate: P.rotate, wall: P.wall,
+        tilt: P.tilt, fluxPct: pr.fluxPct != null && pr.fluxPct !== '' ? Number(pr.fluxPct) : 100 });
     }
     if (typeof SportsCalc !== 'undefined') out.push(...SportsCalc.allFloods(f).lums);
     return out;
   },
-  // Light fittings standing in the area whose kind is not Floodlight / Area light
+  // Light fittings standing in the area that do not light it (not Floodlight / Area light / outside-wall bulkhead)
   // (a ceiling downlight, say): the calculation ignores them, so say so.
   _strays(room) {
     if (!room.points || room.points.length < 3) return [];
@@ -121,7 +121,7 @@ const Area3D = {
     // luminaires on poles
     const lums = this._lums(f).filter(l => l.x > B.min[0] - 1 && l.x < B.max[0] + 1 && l.y > B.min[1] - 1 && l.y < B.max[1] + 1);
     for (const l of lums) {
-      const on = L3.sel === 'l:' + l.id, pick = 'l:' + l.id, h = Math.max(1, l.h || 8);
+      const on = L3.sel === 'l:' + l.id, pick = 'l:' + l.id, h = l.wall ? Math.max(0.3, l.h || 2) : Math.max(1, l.h || 8);
       const th = (l.tilt || 0) * Math.PI / 180, rot = (l.rotate || 0) * Math.PI / 180;
       const fr = [-Math.sin(rot), Math.cos(rot)];
       v.line({ pts: [[l.x, l.y, 0], [l.x, l.y, h]], stroke: on ? this.SEL : (night ? '#6b7280' : '#475569'), lw: on ? 4 : 3, layer: 1.3, pick });
@@ -136,7 +136,7 @@ const Area3D = {
         const to = [hx + fr[0] * Math.sin(th) * k, hy + fr[1] * Math.sin(th) * k, 0.03];
         v.line({ pts: [[hx, hy, h - 0.1], to], stroke: on ? 'rgba(232,89,12,.85)' : (night ? 'rgba(255,214,90,.35)' : 'rgba(214,150,20,.55)'), lw: on ? 1.4 : 1, dash: [5, 4], layer: 2 });
       }
-      if (on) v.label({ at: [l.x, l.y, h + 0.7], text: `${h} m · tilt ${(+l.tilt || 0).toFixed(0)}°`, color: '#005fa3', size: 12, bold: true });
+      if (on) v.label({ at: [l.x, l.y, h + 0.7], text: l.wall ? `on the wall · ${h} m · aim ${(+l.tilt || 0).toFixed(0)}°` : `${h} m · tilt ${(+l.tilt || 0).toFixed(0)}°`, color: '#005fa3', size: 12, bold: true });
     }
   },
 
@@ -184,7 +184,7 @@ const Area3D = {
   // ─── Panels ────────────────────────────────────────────────────────────
   _strayNote(room) {
     const n = this._strays(room).length;
-    return n ? `<p class="l3-muted"><b>${n} light fitting${n === 1 ? '' : 's'} in this area ${n === 1 ? 'is' : 'are'} not Floodlight / Area light</b> (shown grey), so ${n === 1 ? 'it is' : 'they are'} left out of the calculation.</p>
+    return n ? `<p class="l3-muted"><b>${n} light fitting${n === 1 ? '' : 's'} in this area ${n === 1 ? 'is' : 'are'} not Floodlight / Area light or a Wall / bulkhead on an outside wall</b> (shown grey), so ${n === 1 ? 'it is' : 'they are'} left out of the calculation.</p>
       <div class="l3-btns"><button type="button" class="plan-tb-btn" data-a3="outdoor">Make ${n === 1 ? 'it an' : 'them'} Area light${n === 1 ? '' : 's'}</button></div>` : '';
   },
 
@@ -220,13 +220,15 @@ const Area3D = {
         <p class="l3-muted">Targets, task and the calculation grid are in the area's properties on the Plan view.</p>
       </div>`;
     }
-    const p = el.props || {};
+    const p = el.props || {}, f = PlanEngine.factor(), wall = !!(f && AreaCalc.pose(el, f).wall);
     const num = (key, label, val, step, extra = '') => `<label class="l3-field"><span>${label}</span><input type="number" data-a3p="${escHtml(key)}" value="${escHtml(val)}" step="${step}" ${extra}></label>`;
-    return `<div class="l3-props-head"><i style="background:#fff2b8"></i><div><b>${escHtml(el.name || 'Luminaire')}</b><small>Outdoor luminaire</small></div>
+    const flux = num('fluxPct', 'Output, %', p.fluxPct != null && p.fluxPct !== '' ? p.fluxPct : 100, 5, 'min="0" max="100"');
+    return `<div class="l3-props-head"><i style="background:#fff2b8"></i><div><b>${escHtml(el.name || 'Luminaire')}</b><small>${wall ? 'On the wall, facing out' : 'Outdoor luminaire'}</small></div>
         <button type="button" class="l3-icon l3-del" data-l3="del" aria-label="Delete" title="Delete">✕</button></div>
       <div class="l3-props-body"><div class="l3-grid2">
-        ${num('mountH', 'Height, m', Number(p.mountH) > 0 ? Number(p.mountH) : 8, 0.5, 'min="1"')}${num('tilt', 'Tilt, °', Number(p.tilt) || 0, 5, 'min="-45" max="90"')}
-        ${num('fluxPct', 'Output, %', p.fluxPct != null && p.fluxPct !== '' ? p.fluxPct : 100, 5, 'min="0" max="100"')}${num('rotation', 'Heading, °', Math.round(el.rotation || 0), 15)}
+        ${wall ? `${num('hangH', 'Height, m', Number(p.hangH) > 0 ? Number(p.hangH) : 2, 0.1, 'min="0.3"')}${num('wallAim', 'Aim, ° (0 down)', Number(p.wallAim) || 0, 15, 'min="0" max="90"')}${flux}`
+    : `${num('mountH', 'Height, m', Number(p.mountH) > 0 ? Number(p.mountH) : 8, 0.5, 'min="1"')}${num('tilt', 'Tilt, °', Number(p.tilt) || 0, 5, 'min="-45" max="90"')}
+        ${flux}${num('rotation', 'Heading, °', Math.round(el.rotation || 0), 15)}`}
       </div></div>`;
   },
 
@@ -281,7 +283,7 @@ const Area3D = {
     const val = parseFloat(t.value);
     if (!Number.isFinite(val)) return;
     if (k === 'rotation') el.rotation = val;
-    else el.props = Object.assign({}, el.props, { [k]: k === 'mountH' ? Math.max(1, val) : k === 'fluxPct' ? Math.max(0, Math.min(100, val)) : val });
+    else el.props = Object.assign({}, el.props, { [k]: k === 'mountH' ? Math.max(1, val) : k === 'hangH' ? Math.max(0.3, val) : k === 'wallAim' ? Math.max(0, Math.min(90, val)) : k === 'fluxPct' ? Math.max(0, Math.min(100, val)) : val });
     this._commit(L3);
   },
 };
