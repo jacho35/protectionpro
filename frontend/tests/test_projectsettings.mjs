@@ -46,7 +46,7 @@ test('length unit: km or m', () => {
 });
 test('electrical values apply to Network, or once the single line has components', () => {
   ctx._type = 'network'; assert.strictEqual(P.electricalApplies(), true);
-  ctx._type = 'lighting'; assert.strictEqual(P.electricalApplies(), false);
+  ctx._type = 'building'; assert.strictEqual(P.electricalApplies(), false);
   ctx.AppState.components.set('bus_1', {}); assert.strictEqual(P.electricalApplies(), true);
 });
 

@@ -34,9 +34,8 @@ const HELP_GUIDE_GROUPS = [
 // every other guide stays in its group below).
 const HELP_GUIDES_FOR_TYPE = {
   retic: ['project-types', 'demand-plan', 'plan-dxf', 'auto-layout', 'solar-design', 'plan-select', 'plan-place', 'street-light', 'road-lighting', 'retic-earth-fault', 'overview-issues', 'quoted'],
-  building: ['project-types', 'db-schedule', 'db-single-line', 'db-sections', 'db-ga', 'plan-dxf', 'plan-select', 'plan-place', 'fire-detection', 'overview-issues', 'quoted'],
+  building: ['project-types', 'db-schedule', 'db-single-line', 'db-sections', 'db-ga', 'plan-dxf', 'plan-select', 'plan-place', 'fire-detection', 'road-lighting', 'overview-issues', 'quoted'],
   network: ['project-types', 'sld-draw', 'sld-edit', 'study-fault', 'study-loadflow', 'study-cable', 'study-duty', 'study-arcflash', 'tcc-read', 'tcc-coordination', 'results-panel', 'overview-issues'],
-  lighting: ['project-types', 'road-lighting', 'street-light', 'plan-dxf', 'plan-select'],
 };
 
 const HELP_GUIDES = [
@@ -1086,21 +1085,21 @@ const HELP_GUIDES = [
   intro: 'The project type decides which workspace tabs you see, in the order you will use them. Start blank, or open the type’s sample to see a finished project calculated. Nothing is deleted when a workspace is hidden.',
   steps: [
     { title: 'Pick the type first',
-      html: '<strong>Project ▸ New Project</strong> opens the start screen. <strong>Reticulation</strong> is a township or site LV network sized by ADMD: site plan, Demand, street lighting, single line and quantities. <strong>Building</strong> is floors, boards and final circuits: floor plans, single line, schedules, lighting and quantities. <strong>Network / plant</strong> is substations and industrial networks: single line and interlocking. <strong>Lighting</strong> is lighting design on its own. Each starts with an <strong>Overview</strong> tab that sums up the whole project. <strong>Create blank project</strong> shows the tabs you will get and opens on the first one; for Lighting, tick what you are lighting first.',
-      shot: { file: 'project-types-1.png', alt: 'The start screen: four type cards, Start blank, the sample and recent projects',
+      html: '<strong>Project ▸ New Project</strong> opens the start screen. <strong>Reticulation</strong> is a township or site LV network sized by ADMD: site plan, Demand, street lighting, single line and quantities. <strong>Site and buildings</strong> is the whole site, or lighting design on its own: floor plans, spaces, single line, schedules, lighting, sports fields, road lighting, WiFi, CCTV and quantities, each study a tick (Sports fields and Road lighting start off; for lighting on its own, untick the electrical ones). <strong>Network / plant</strong> is substations and industrial networks: single line and interlocking. Each starts with an <strong>Overview</strong> tab that sums up the whole project. <strong>Create blank project</strong> shows the tabs you will get and opens on the first one.',
+      shot: { file: 'project-types-1.png', alt: 'The start screen: three type cards, Start blank with the study ticks, the samples and recent projects',
         setup: 'type-new', clip: 'viewport',
         callouts: [
           { sel: '#start-screen .ws-type-cards', label: 'Pick the type: each card shows its tabs' },
           { sel: '#start-screen .ss-path', label: 'Start blank' },
-          { sel: '#start-screen .ss-sample', label: 'Or open its sample' },
+          { sel: '#start-screen .ss-sample', label: 'Or open a sample' },
           { sel: '#start-screen .ss-side', label: 'Your last five projects' },
         ] } },
     { title: 'Open a sample',
-      html: 'Each type has one sample: <em>Riverside Ext 4</em> (a township), <em>Harbour Office Block</em> (two floors of offices), <em>Kestrel 33/11 kV Substation</em> and <em>Office floor and access road</em>. It opens <strong>unsaved</strong> and calculates with the current engines, then shows its Overview. Most samples have one thing to find, such as an overloaded transformer or a failing circuit; open it from the Overview or <strong>⚠ Issues</strong>. <strong>Save</strong> keeps your own copy; the sample itself never changes.' },
+      html: 'The samples: <em>Riverside Ext 4</em> (a township), <em>Harbour Office Block</em> (two floors of offices) and <em>Office floor and access road</em> (lighting design on its own: rooms and a road) under Site and buildings, and <em>Kestrel 33/11 kV Substation</em>. It opens <strong>unsaved</strong> and calculates with the current engines, then shows its Overview. Most samples have one thing to find, such as an overloaded transformer or a failing circuit; open it from the Overview or <strong>⚠ Issues</strong>. <strong>Save</strong> keeps your own copy; the sample itself never changes.' },
     { title: 'Signing in',
       html: 'The first time you sign in, with no projects yet, the start screen greets you. After that, signing in opens the project you last had open. Untick <strong>When I sign in, open my last project</strong> on the start screen to get the start screen instead. Recent projects and <strong>Open project…</strong> are on its right.' },
     { title: 'Change it later',
-      html: 'Open <strong>Project ▸ Project Type &amp; Workspaces…</strong>. A project opened without a type shows the one its content implies. Tick any other workspace to add it to the tab strip; the ones in the type’s core set are fixed.',
+      html: 'Open <strong>Project ▸ Project Type &amp; Workspaces…</strong>. A project opened without a type shows the one its content implies. Tick any other workspace to add it to the tab strip; a Site and buildings project’s studies are ticks too, and its Overview and Floor plans are fixed.',
       shot: { file: 'project-types-2.png', alt: 'The Project type and workspaces dialog',
         setup: 'type-dialog', clip: 'viewport',
         callouts: [

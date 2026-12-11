@@ -422,7 +422,7 @@ const PlanUI = {
   _lightingPanel() {
     if (typeof LightingWS !== 'undefined' && LightingWS.paletteHtml) return LightingWS.paletteHtml();
     const pm = AppState.planMarkup;
-    // A Lighting project's Rooms / Sports fields tab offers its own tools.
+    // The Lighting tab and the Sports fields tab (while it shows) offer their own tools.
     const scope = typeof LightingWS !== 'undefined' ? LightingWS.scope : 'all';
     const tools = PLAN_DEFS.lightingTools().filter(it => scope === 'sports' ? (it.type === 'sportsfield' || it.type === 'obtrusive')
       : scope === 'rooms' ? it.type !== 'sportsfield' : true);
