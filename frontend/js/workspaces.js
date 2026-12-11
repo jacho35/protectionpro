@@ -39,8 +39,8 @@ const Workspaces = {
       planDomain: 'retic',
     },
     building: {
-      label: 'Building',
-      desc: 'Floors, distribution boards and final circuits, down to each way.',
+      label: 'Site and buildings',
+      desc: 'One project for the whole site: floors, rooms, outdoor areas, boards and circuits, with the studies you switch on (lighting, WiFi, CCTV, solar).',
       core: ['overview', 'plan', 'spaces', 'sld', 'schedules', 'lighting', 'wifi', 'cctv', 'quantities'],
       planDomain: 'building',
     },
@@ -64,6 +64,10 @@ const Workspaces = {
     roads: { label: 'Roads', desc: 'Cross-sections and road plans. SANS 10098 or EN 13201, junctions, TI.', ws: ['streetlight'] },
     sports: { label: 'Sports fields', desc: 'Pitches, masts and aimed floods. Eh, U₂, GR, stands, TV.', ws: ['sports'] },
   },
+  // The studies of a Site and buildings project that can be switched off (the rest are its spine). A tab that holds data stays visible.
+  SWITCHABLE: { building: ['spaces', 'schedules', 'lighting', 'wifi', 'cctv', 'quantities'] },
+  switchable(type) { return this.SWITCHABLE[type] || []; },
+  hiddenList() { return Array.isArray(AppState.hiddenWorkspaces) ? AppState.hiddenWorkspaces : []; },
   // Workspaces that exist only in a Lighting project.
   LIGHTING_ONLY: ['lightov', 'sports'],
   // Workspaces a Lighting project never shows (it has its own Overview).
@@ -106,9 +110,17 @@ const Workspaces = {
     const k = Array.isArray(AppState.lightingKinds) ? AppState.lightingKinds.filter(x => this.KINDS[x]) : [];
     return k.length ? k : Object.keys(this.KINDS);
   },
-  // The type's own tabs, in order.
-  core(type) {
+  // The type's own tabs before any are switched off.
+  coreAll(type) {
     if (type !== 'lighting') return this.TYPES[type].core;
+    return this.core(type);
+  },
+  // The type's own tabs, in order, without the studies switched off (unless they hold data).
+  core(type) {
+    if (type !== 'lighting') {
+      const all = this.TYPES[type].core, sw = this.switchable(type), hid = this.hiddenList();
+      return sw.length && hid.length ? all.filter(ws => !(sw.includes(ws) && hid.includes(ws) && !this.hasData(ws))) : all;
+    }
     const want = new Set(['lightov']);
     for (const k of this.lightingKinds()) for (const ws of this.KINDS[k].ws) want.add(ws);
     return this.TYPES.lighting.core.filter(ws => want.has(ws));
@@ -276,9 +288,10 @@ const Workspaces = {
   onProjectChanged() { this.refresh(); },
 
   // `lighting` ({kinds, circuits}) applies to a Lighting project.
-  setType(type, extras, lighting) {
+  setType(type, extras, lighting, hidden) {
     if (!this.TYPES[type]) return;
     AppState.projectType = type;
+    AppState.hiddenWorkspaces = (hidden || []).filter(ws => this.switchable(type).includes(ws));
     if (type === 'lighting' && lighting) {
       AppState.lightingKinds = (lighting.kinds || []).filter(k => this.KINDS[k]);
       AppState.roadCircuits = !!lighting.circuits;
@@ -412,6 +425,12 @@ const Workspaces = {
     return all[all.length - 1];
   },
 
+  // The studies a Site and buildings project can switch off, as a checklist (the start screen's; ticked = the tab is on).
+  _studiesHtml(type, hidden) {
+    const sw = this.switchable(type); if (!sw.length) return '';
+    return `<div class="ws-studies"><div class="ws-dialog-hint">Studies to switch on (change any time in Project &gt; Project Type &amp; Workspaces)</div><div class="ws-studies-grid">${sw.map(ws => `<label class="ws-study"><input type="checkbox" data-ss-study="${ws}"${(hidden || []).includes(ws) ? '' : ' checked'}> <span>${escHtml(this._coreLabel(type, ws) || ws)}</span><small>${escHtml(this.DESCS[ws] || '')}</small></label>`).join('')}</div></div>`;
+  },
+
   // New project: pick the type. Resolves to { type, lighting?, extras }, or
   // null if cancelled.
   async chooseType() {
@@ -442,7 +461,7 @@ const Workspaces = {
   readChoice(content) {
     const card = content.querySelector('[data-ws-type][aria-pressed="true"]');
     const type = card ? card.dataset.wsType : 'building';
-    if (type !== 'lighting') return { type, extras: [] };
+    if (type !== 'lighting') return { type, extras: [], hidden: [...content.querySelectorAll('[data-ss-study]')].filter(i => !i.checked).map(i => i.dataset.ssStudy) };
     const lighting = this._readLighting(content);
     // The electrical side: circuits on the Roads tab, schedules for rooms, the single line.
     const extras = [];
@@ -459,10 +478,11 @@ const Workspaces = {
     const cur = this.type();
     const extras = Array.isArray(AppState.extraWorkspaces) ? AppState.extraWorkspaces : [];
     const row = (type, ws, label, desc) => {
-      const core = this.core(type).includes(ws);
-      const data = !core && this.hasData(ws);
-      const on = core || data || extras.includes(ws);
-      const note = core ? `Part of ${this.TYPES[type].label} projects` : data ? 'Holds data, so it stays visible' : '';
+      const sw = this.switchable(type).includes(ws), all = this.coreAll(type).includes(ws);
+      const core = all && !sw, hid = sw && type === cur && this.hiddenList().includes(ws);
+      const data = (!all || sw) && this.hasData(ws);
+      const on = core || data || (sw && !hid) || extras.includes(ws);
+      const note = core ? `Part of ${this.TYPES[type].label} projects` : data ? 'Holds data, so it stays visible' : sw ? 'A study: untick it if this job does not need it' : '';
       return `<label class="ws-row${core || data ? ' locked' : ''}">
         <input type="checkbox" data-ws="${ws}" ${on ? 'checked' : ''} ${core || data ? 'disabled' : ''}>
         <span class="ws-row-text"><span class="ws-row-name">${escHtml(label || this._coreLabel(type, ws) || ws)}</span>
@@ -522,7 +542,8 @@ const Workspaces = {
       lighting = this._readLighting(result);
       lighting.circuits = !!result.querySelector('[data-ws-circuits]:checked');
     }
-    this.setType(type, picked, lighting);
+    const hidden = this.switchable(type).filter(ws => !picked.includes(ws) && !this.hasData(ws));
+    this.setType(type, picked, lighting, hidden);
     return true;
   },
 

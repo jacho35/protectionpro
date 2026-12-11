@@ -1309,6 +1309,7 @@ const AppState = {
     this.symbolSet = 'iec';
     if (typeof Sidebar !== 'undefined') Sidebar.syncSymbolSet();
     this.extraWorkspaces = [];   // workspaces switched on beyond the type's own
+    this.hiddenWorkspaces = [];  // a Site and buildings project's studies switched off (Workspaces.SWITCHABLE); a tab that holds data stays visible
     this.dirty = false;
     this.projectDetails = {
       projectNumber: '', client: '', company: '', engineerName: '',
@@ -1579,6 +1580,7 @@ const AppState = {
       roadCircuits: this.projectType === 'lighting' && this.roadCircuits ? true : undefined,
       symbolSet: this.symbolSet,
       extraWorkspaces: (this.extraWorkspaces && this.extraWorkspaces.length) ? this.extraWorkspaces : undefined,
+      hiddenWorkspaces: (this.hiddenWorkspaces && this.hiddenWorkspaces.length) ? this.hiddenWorkspaces : undefined,
       projectDetails: this.projectDetails,
       baseMVA: this.baseMVA,
       frequency: this.frequency,
@@ -2068,6 +2070,7 @@ const AppState = {
     this.lightingKinds = Array.isArray(data.lightingKinds) ? data.lightingKinds.filter(k => ['rooms', 'roads', 'sports'].includes(k)) : null;
     this.roadCircuits = data.roadCircuits === true;
     this.extraWorkspaces = Array.isArray(data.extraWorkspaces) ? data.extraWorkspaces.filter(w => typeof w === 'string') : [];
+    this.hiddenWorkspaces = Array.isArray(data.hiddenWorkspaces) ? data.hiddenWorkspaces.filter(w => typeof w === 'string') : [];
     // One cable library: rewrite retired names. Custom/edited library entries the project
     // uses are compared with YOUR libraries and offered, never applied silently.
     if (typeof CableLib !== 'undefined') CableLib.onProjectLoaded();
