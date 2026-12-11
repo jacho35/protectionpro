@@ -70,6 +70,7 @@ const Issues = {
     if (sig === this._sig) return;
     this._sig = sig;
     this.renderBadge();
+    if (typeof Workspaces !== 'undefined' && Workspaces.refreshDots) { Workspaces.refreshDots(); Workspaces.fit(); }   // the tabs' status dots; the Issues button may have come or gone
     if (typeof ResultsPanel !== 'undefined' && ResultsPanel.render) ResultsPanel.render(true);
     if (typeof Overview !== 'undefined' && Overview._active) Overview.render();
     if (typeof MobileUI !== 'undefined' && MobileUI.onIssues) MobileUI.onIssues();

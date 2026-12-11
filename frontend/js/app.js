@@ -34,7 +34,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // over the pre-run validation dialog and hid its Continue Anyway button.
     menu.querySelector('.toolbar-menu-panel').addEventListener('click', (e) => {
       e.stopPropagation();
-      if (menu.id === 'menu-analyse' && e.target.closest('button.dropdown-item')) window.closeAllToolbarMenus();
+      if (['menu-analyse', 'menu-account', 'menu-ws-more'].includes(menu.id) && e.target.closest('button.dropdown-item')) window.closeAllToolbarMenus();
     });
   });
   document.addEventListener('click', () => window.closeAllToolbarMenus());

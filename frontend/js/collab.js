@@ -646,12 +646,13 @@ const Collab = {
   _renderPeers() {
     let el = document.getElementById('collab-peers');
     if (!el) {
-      const anchor = document.getElementById('project-name-display');
+      // who is here sits with Share, on the right of the project bar
+      const anchor = document.getElementById('btn-top-share') || document.getElementById('project-name-display');
       if (!anchor) return;
       el = document.createElement('span');
       el.id = 'collab-peers';
       el.className = 'collab-peers';
-      anchor.insertAdjacentElement('afterend', el);
+      anchor.insertAdjacentElement(anchor.id === 'btn-top-share' ? 'beforebegin' : 'afterend', el);
     }
     el.textContent = '';
     if (!this.live) { el.hidden = true; return; }

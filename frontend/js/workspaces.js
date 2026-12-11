@@ -243,21 +243,30 @@ const Workspaces = {
     // Visible tabs first, in display order; hidden ones after, so the
     // `.workspace-tab + .workspace-tab` divider rule stays correct.
     const ordered = vis.concat(this.ORDER.filter(ws => !vis.includes(ws)));
+    if (switcher) switcher.querySelectorAll('.ws-group-sep').forEach(x => x.remove());
+    let prevGroup = null;
     for (const ws of ordered) {
       const b = document.getElementById(this.TAB_IDS[ws]);
       if (!b) continue;
       const show = vis.includes(ws);
       b.hidden = !show;
       if (!show && b.classList.contains('active')) activeHidden = true;
-      const n = this.step(ws);
-      b.innerHTML = (n ? `<span class="ws-step" aria-hidden="true">${n}</span>` : '') + escHtml(this.label(ws));
+      b.dataset.ws = ws;
+      b.innerHTML = `<span class="ws-dot" aria-hidden="true"></span><span class="ws-lab">${escHtml(this.label(ws))}</span>`;
+      // a thin divider where the group changes (Site · Electrical · Studies · Bill)
+      if (switcher && show && prevGroup && this.GROUP[ws] !== prevGroup) {
+        const sep = document.createElement('span'); sep.className = 'ws-group-sep'; sep.setAttribute('aria-hidden', 'true'); switcher.appendChild(sep);
+      }
+      if (show) prevGroup = this.GROUP[ws];
       if (switcher) switcher.appendChild(b);
     }
+    this.refreshDots();
     const netOv = document.getElementById('btn-network-overview');   // Output › Network overview… (Demand projects)
     if (netOv) netOv.hidden = !vis.includes('retic');
     const chip = document.getElementById('project-type-chip');
     if (chip) {
-      chip.textContent = this.TYPES[this.type()].label;
+      const tl = this.TYPES[this.type()].label;
+      chip.innerHTML = `<span class="tc-long">${escHtml(tl)}</span><span class="tc-short" aria-hidden="true">${escHtml(tl.charAt(0))}</span>`;   // the initial on a narrow bar
       chip.title = (this.isExplicit() ? 'Project type' : 'Project type (inferred from the content)') +
         ' — click to change the type or add workspaces';
     }
@@ -267,8 +276,100 @@ const Workspaces = {
       if (PlanMarkup.refreshFloorBar) PlanMarkup.refreshFloorBar();
     }
     if (activeHidden && typeof window.switchWorkspace === 'function') window.switchWorkspace(vis[0] || 'sld');
+    this.fit();
   },
   onProjectChanged() { this.refresh(); },
+
+  // ── The design bar: groups, status dots, More ▾ ─────────────────────
+  // The group a tab belongs to; a divider is drawn where it changes.
+  GROUP: { overview: 'site', plan: 'site', spaces: 'site', retic: 'site', streetlight: 'studies', sld: 'electrical', tcc: 'electrical',
+    schedules: 'electrical', interlock: 'electrical', lighting: 'studies', sports: 'studies', wifi: 'studies', cctv: 'studies', quantities: 'bill' },
+  GROUP_NAMES: { site: 'Site', electrical: 'Electrical', studies: 'Studies', bill: 'Bill' },
+  STATUS_TEXT: { done: 'Done and up to date', warn: 'Needs attention', todo: 'Not started' },
+  // done / warn / todo for a tab: warn when the Issues list has anything for it (or, for the rooms, a room without a use);
+  // done when the tab holds work; todo otherwise. `env` = { issues: [...], noUse: n, indoor: n } (node-testable).
+  tabStatus(ws, env) {
+    const issues = env.issues || [];
+    const vis = (w) => (env.vis ? env.vis(w) : true);
+    const has = (w) => (env.hasData ? env.hasData(w) : false);
+    if (ws === 'overview') return issues.length ? 'warn' : (this.ORDER.some(w => w !== 'overview' && has(w)) ? 'done' : 'todo');
+    const mine = (i) => i.ws === ws || (ws === 'lighting' && i.ws === 'sports' && !vis('sports')) || (ws === 'sld' && i.ws === 'tcc' && !vis('tcc'));
+    if (issues.some(mine)) return 'warn';
+    const roomsTab = vis('spaces') ? 'spaces' : 'plan';
+    if (ws === roomsTab && env.noUse > 0) return 'warn';
+    if (ws === 'spaces') return env.indoor > 0 ? 'done' : 'todo';
+    if (ws === 'tcc') return has('sld') ? 'done' : 'todo';
+    return has(ws) ? 'done' : 'todo';
+  },
+  _statusEnv() {
+    let issues = [];
+    try { issues = typeof Issues !== 'undefined' && Issues.list ? Issues.list() : []; } catch (_) { /* mid-load */ }
+    let noUse = 0, indoor = 0;
+    try { if (typeof DesignPath !== 'undefined' && AppState.planMarkup) { const c = DesignPath.build(AppState.planMarkup, {}).counts; noUse = c.noUse; indoor = c.indoor; } } catch (_) { /* no plan */ }
+    return { issues, noUse, indoor, vis: (w) => this.isVisible(w), hasData: (w) => { try { return this.hasData(w); } catch (_) { return false; } } };
+  },
+  // The dots and tooltips on the tabs (and in More ▾). Cheap: called after Issues change and by the design path's timer.
+  refreshDots() {
+    const env = this._statusEnv();
+    for (const ws of this.visible()) {
+      const b = document.getElementById(this.TAB_IDS[ws]);
+      if (!b) continue;
+      const st = this.tabStatus(ws, env), dot = b.querySelector('.ws-dot');
+      if (dot) dot.className = 'ws-dot ' + st;
+      b.dataset.status = st;
+      b.title = `${this.label(ws)} (${this.GROUP_NAMES[this.GROUP[ws]] || ''}): ${this.DESCS[ws] || ''}. ${this.STATUS_TEXT[st]}.`;
+    }
+    this._renderMore();
+  },
+  // Fit the tabs to the design bar: compact the Next button and the type chip first, then move tabs from the end
+  // into More ▾. The tab you are on always stays on the bar.
+  fit() {
+    const bar = document.getElementById('design-bar'), sw = bar && bar.querySelector('.workspace-switch');
+    if (!bar || !sw || !bar.offsetParent) return;
+    const tabs = [...sw.querySelectorAll('.workspace-tab')].filter(b => !b.hidden);
+    tabs.forEach(b => b.classList.remove('ws-over'));
+    bar.classList.remove('db-compact');
+    const more = document.getElementById('menu-ws-more');
+    if (more) more.hidden = true;
+    const over = () => bar.scrollWidth > bar.clientWidth + 1;
+    if (over()) bar.classList.add('db-compact');
+    if (over() && more) {
+      more.hidden = false;
+      for (let i = tabs.length - 1; i >= 0 && over(); i--) {
+        if (tabs[i].classList.contains('active')) continue;
+        tabs[i].classList.add('ws-over');
+      }
+    }
+    // a divider with nothing after it on the bar goes too
+    for (const sep of sw.querySelectorAll('.ws-group-sep')) {
+      let n = sep.nextElementSibling; while (n && n.classList.contains('ws-over')) n = n.nextElementSibling;
+      sep.classList.toggle('ws-over', !n || !n.classList.contains('workspace-tab'));
+    }
+    this._renderMore();
+  },
+  _renderMore() {
+    const more = document.getElementById('menu-ws-more');
+    if (!more) return;
+    const over = [...document.querySelectorAll('#design-bar .workspace-tab.ws-over')].filter(b => !b.hidden);
+    more.hidden = !over.length;
+    const n = more.querySelector('.ws-more-n'); if (n) n.textContent = over.length || '';
+    const panel = more.querySelector('.ws-more-panel');
+    if (panel) panel.innerHTML = over.map(b => `<button type="button" class="dropdown-item" data-ws-more="${escHtml(b.id)}" title="${escHtml(b.title)}"><span class="ws-dot ${escHtml(b.dataset.status || 'todo')}" aria-hidden="true"></span>${escHtml(b.querySelector('.ws-lab') ? b.querySelector('.ws-lab').textContent : b.textContent)}</button>`).join('');
+  },
+  _bindBar() {
+    const more = document.getElementById('menu-ws-more');
+    const morePanel = more && more.querySelector('.ws-more-panel');   // the panel: app.js stops clicks there from reaching the menu
+    if (morePanel) morePanel.addEventListener('click', (e) => { const it = e.target.closest('[data-ws-more]'); if (!it) return; const b = document.getElementById(it.dataset.wsMore); if (b) b.click(); });
+    const bar = document.getElementById('design-bar');
+    let raf = 0;
+    const again = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => this.fit()); };
+    if (bar && typeof ResizeObserver !== 'undefined') new ResizeObserver(again).observe(bar);
+    window.addEventListener('resize', again);
+    // a tab switched to from More ▾ must come onto the bar
+    const sw = bar && bar.querySelector('.workspace-switch');
+    if (sw && typeof MutationObserver !== 'undefined') new MutationObserver((m) => { if (m.some(r => r.attributeName === 'class' && r.target.classList.contains('active') && r.target.classList.contains('ws-over'))) again(); })
+      .observe(sw, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  },
 
   // `lighting` ({kinds, circuits}) applies to a Lighting project.
   // `extras`: workspaces outside the type, plus its opt-in studies that are on; `hidden`: its studies switched off.
@@ -489,6 +590,7 @@ const Workspaces = {
     if (btn) btn.addEventListener('click', () => this.openSettings());
     const chip = document.getElementById('project-type-chip');
     if (chip) chip.addEventListener('click', () => this.openSettings());
+    this._bindBar();
     this.refresh();
   },
 };

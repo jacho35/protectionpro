@@ -1,40 +1,21 @@
-/* Design path strip (design-path.js): under the app bar on the Plan, Lighting, WiFi and CCTV tabs. */
-:root { --dp-h: 34px; }
-body.dp-collapsed { --dp-h: 22px; }
-#design-path {
-  position: fixed; left: 0; right: 0; top: var(--toolbar-height); height: var(--dp-h); z-index: 90;
-  display: flex; align-items: center; gap: 6px; padding: 0 10px; box-sizing: border-box; overflow: visible;
-  background: var(--bg-primary); border-bottom: 1px solid var(--border-color); font: 12px/1 var(--font-family); color: var(--text-primary);
-}
-#design-path[hidden] { display: none; }
-/* The tab panes start below the strip. */
-body.dp-on #plan-workspace, body.dp-on #lighting-workspace, body.dp-on #wifi-workspace, body.dp-on #cctv-workspace { top: calc(var(--toolbar-height) + var(--dp-h)); }
-#design-path .dp-title { color: var(--text-secondary); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; margin-right: 4px; white-space: nowrap; }
-#design-path .dp-sep { width: 10px; height: 1px; background: var(--border-color); flex: none; }
-#design-path .dp-fill { flex: 1 1 auto; }
-#design-path button { font: inherit; cursor: pointer; }
-#design-path .dp-step { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 4px; border-radius: 12px; border: 1.5px solid var(--border-color); background: var(--bg-primary); color: var(--text-primary); white-space: nowrap; min-width: 0; }
-#design-path .dp-step:hover { background: var(--bg-secondary); }
-#design-path .dp-mark { width: 16px; height: 16px; border-radius: 50%; background: var(--text-secondary); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; flex: none; }
-#design-path .dp-det { color: var(--text-secondary); font-size: 11px; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
-#design-path .dp-done { border-color: #16a34a; } #design-path .dp-done .dp-mark { background: #16a34a; }
-#design-path .dp-warn { border-color: #d97706; } #design-path .dp-warn .dp-mark { background: #d97706; }
-#design-path .dp-now { border-color: #2563eb; background: rgba(37, 99, 235, .08); } #design-path .dp-now .dp-mark { background: #2563eb; }
-#design-path .dp-act { height: 24px; padding: 0 12px; border-radius: 12px; border: 1.5px solid #2563eb; background: #2563eb; color: #fff; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
-#design-path .dp-act:hover { background: #1d4ed8; }
-#design-path .dp-allset { color: #16a34a; font-weight: 600; white-space: nowrap; }
-#design-path .dp-toggle { height: 22px; min-width: 22px; padding: 0 6px; border: 0; background: transparent; color: var(--text-secondary); border-radius: 4px; }
-#design-path .dp-toggle:hover { background: var(--bg-secondary); }
-#design-path .dp-wrap { position: relative; }
-#design-path .dp-next-btn { height: 24px; padding: 0 10px; border-radius: 12px; border: 1.5px solid var(--border-color); background: var(--bg-primary); color: var(--text-primary); }
-#design-path .dp-next-btn:hover { background: var(--bg-secondary); }
-#design-path .dp-card { position: absolute; right: 0; top: 30px; width: 340px; background: var(--bg-primary); border: 1.5px solid #16a34a; border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); padding: 10px; z-index: 95; display: flex; flex-direction: column; gap: 4px; }
-#design-path .dp-card-h { font-weight: 600; margin-bottom: 4px; line-height: 1.3; }
-#design-path .dp-card-i { text-align: left; border: 0; background: transparent; padding: 6px 4px; border-radius: 5px; color: #2563eb; display: flex; flex-direction: column; gap: 2px; }
-#design-path .dp-card-i:hover { background: var(--bg-secondary); }
-#design-path .dp-card-i small { color: var(--text-secondary); font-size: 10.5px; }
-#design-path .dp-card-n { color: var(--text-secondary); }
-@media (max-width: 1250px) { #design-path .dp-det { display: none; } }
-@media (max-width: 899px), (max-height: 519px) { #design-path { display: none !important; } body.dp-on #plan-workspace, body.dp-on #lighting-workspace, body.dp-on #wifi-workspace, body.dp-on #cctv-workspace { top: var(--toolbar-height); } }
-@media print { #design-path { display: none !important; } }
+/* Design path (design-path.js): the Next slot at the right end of the design bar, and its Next steps card. */
+#design-next { display: flex; align-items: center; gap: 6px; flex: none; position: relative; }
+#design-next:empty { display: none; }
+#design-next button { font: 600 12px var(--font-family); cursor: pointer; white-space: nowrap; }
+#design-next .dn-act { height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+#design-next .dn-act:hover { background: var(--accent-hover); }
+#design-next .dn-short { display: none; }
+#design-bar.db-compact #design-next .dn-long { display: none; }
+#design-bar.db-compact #design-next .dn-short { display: inline; }
+#design-bar.db-compact #design-next .dn-steps { display: none; }
+#design-next .dn-allset { color: #16a34a; font: 600 12px var(--font-family); white-space: nowrap; }
+#design-next .dn-steps { height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-primary); color: var(--text-primary); font-weight: 500; }
+#design-next .dn-steps:hover { background: var(--bg-tertiary); }
+#design-next .dp-wrap { position: relative; }
+#design-next .dp-card { position: fixed; right: 12px; top: calc(var(--app-bar-height) + var(--design-bar-height) + 4px); width: 340px; background: var(--bg-primary); border: 1.5px solid #16a34a; border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); padding: 10px; z-index: 1200; display: flex; flex-direction: column; gap: 4px; font: 12px var(--font-family); color: var(--text-primary); }
+#design-next .dp-card-h { font-weight: 600; margin-bottom: 4px; line-height: 1.3; }
+#design-next .dp-card-i { text-align: left; border: 0; background: transparent; padding: 6px 4px; border-radius: 5px; color: #2563eb; display: flex; flex-direction: column; gap: 2px; font-weight: 500; white-space: normal; }
+#design-next .dp-card-i:hover { background: var(--bg-secondary); }
+#design-next .dp-card-i small { color: var(--text-secondary); font-size: 10.5px; }
+#design-next .dp-card-n { color: var(--text-secondary); }
 #toast-container .toast { white-space: pre-line; }
