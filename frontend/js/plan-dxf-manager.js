@@ -71,6 +71,7 @@ const PlanDxfManager = {
       [/MINI ?SUB|\bMSS\b|\bMS\b|TRANSF|\bTX\b|XFMR/, 'minisub'],
       [/KIOSK|\bMK\b|\bLVK\b|\bMV?K\b/, 'kiosk'],
       [/\bRMU\b|RING ?MAIN/, 'rmu'],
+      [/SUB ?STATION|\bSUBSTN\b|\bSS\b|SWITCHING ?STATION/, 'substation'],
       [/POLE|STREET ?LIGHT|\bSL\b|LUMINAIRE|LIGHT|LAMP/, 'pole'],
       [/MAN ?HOLE|\bMH\b|HAND ?HOLE|\bPIT\b|CHAMBER/, 'manhole'],
       [/ERF|STAND|PLOT|\bSTN\b|CONNECTION|METER/, 'erf'],

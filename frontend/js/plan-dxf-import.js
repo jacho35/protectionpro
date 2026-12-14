@@ -189,6 +189,7 @@ const PlanDxfImport = {
     else if (type === 'bd_socket') { const m = /^(double_usb|double|single)(wp)?$/.exec(v); if (m) { props.outlets = m[1]; if (m[2]) props.weatherproof = true; } }
     else if (type === 'bd_switch') { const m = /^(.+)g(\d)$/.exec(v); if (m) { props.kind = m[1]; props.gangs = m[2]; } }
     else if (type === 'bd_switchboard') { const m = /^s(\d+)$/.exec(v); if (m) props.sections = +m[1]; }
+    else if (type === 'substation' && typeof PlanSubstation !== 'undefined') Object.assign(props, PlanSubstation.fromVariant(v) || PLAN_DEFS.defaults(type));   // type and size from the block name
     if (a.CIRCUIT) props.circuitNo = a.CIRCUIT;
     if (a.PHASE) props.poles = (a.PHASE === '3P') ? '3P' : '1P';
     if (a.CABLE) props.cableType = a.CABLE;

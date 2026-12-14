@@ -696,6 +696,8 @@ const PlanMarkup = {
         const s = p.snappedTo && ids.has(p.snappedTo) && elById[p.snappedTo];
         if (s) { p.x = s.x; p.y = s.y; }
       }
+      const ea = elById[r.fromId], eb = elById[r.toId];   // a route touched by the move that ends on a substation: that end stops at its outline
+      if ((a || b) && ((ea && ea.type === 'substation') || (eb && eb.type === 'substation'))) PlanSubstation.clipRoute(r, id => elById[id]);
     }
   },
 

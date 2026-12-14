@@ -446,6 +446,8 @@ const HELP_GUIDES = [
         callouts: [
           { sel: '#plan-props', label: 'Properties of the whole selection' },
         ] } },
+    { title: 'Draw a substation to scale',
+      html: 'Substation, in the Plant group of a site plan, is drawn at its real size, not as a symbol. Click to drop it at the preset size of its type, or drag a box to draw the size you need (it goes up in 0.5 m steps). Its <strong>Type</strong> (indoor building, outdoor yard, switching station, consumer substation, bulk intake, custom outline) sets what is drawn inside it and its starting size. Select it and drag a corner or a side to resize it, or type the length and width; the yard fence, rooms and dimensions can be switched off. A cable that ends on a substation stops at its outline, and the DXF export draws it at true size.' },
     { title: 'Make symbols bigger or smaller',
       html: 'The <strong>Symbols ×</strong> chip under the canvas scales every symbol on the plan (0.25 to 5). A selected item also has its own <strong>Symbol scale ×</strong>, which multiplies with the plan-wide value. Drawing exports keep the standard size.',
       shot: { file: 'plan-select-4.png', alt: 'The Symbols chip under the canvas and a symbol scale on a selected item',

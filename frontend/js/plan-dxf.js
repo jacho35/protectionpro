@@ -26,6 +26,7 @@ const PlanDXF = {
       case 'bd_socket': return (p.outlets || 'single') + (p.weatherproof ? 'wp' : '');
       case 'bd_switch': return (p.kind || 'standard') + 'g' + (p.gangs || '1');
       case 'bd_switchboard': return 's' + (p.sections || (p.props && p.props.sections) || 1);
+      case 'substation': return PlanSubstation.variantKey(p);   // one block per type and size: the block is the footprint at true size
       default: return '';
     }
   },

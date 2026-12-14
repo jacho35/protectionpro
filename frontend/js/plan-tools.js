@@ -139,7 +139,7 @@ const PlanTools = {
     // element anchors (centres)
     if (s.snapEl && o.wantElements !== false) {
       const el = PlanEngine.findElementAt(pt, 12);
-      if (el && !ignore.has(el.id)) return { x: el.x, y: el.y, snapped: 'el', targetId: el.id };
+      if (el && !ignore.has(el.id)) return { ...PlanSubstation.anchor(el, pt), snapped: 'el', targetId: el.id };   // a part's centre; a substation: the point in it
     }
     // route vertices
     if (s.snapVtx) {
@@ -218,6 +218,9 @@ PlanTools.register({
     // Remember the press point so pointer-UP can tell a tap from a drag (UX-6).
     this._downWorld = { x: pt.x, y: pt.y };
 
+    // 0a) a corner or side handle of the one selected substation: drag to resize it (the opposite corner / side stays)
+    const sh = PlanSubstation.handleAt(pt, z);
+    if (sh) { this._drag = sh; return; }
     // 0) rotate handle of a single selected rotatable element
     const rot = this._rotateHandle();
     if (rot && Math.hypot(pt.x - rot.hx, pt.y - rot.hy) <= 9 / z) {
@@ -408,12 +411,14 @@ PlanTools.register({
       if (!this._drag.moved && Math.hypot(pt.x - this._downWorld.x, pt.y - this._downWorld.y) < 3 / PlanEngine.view.zoom) return;   // a click, not a drag
       PlanSolar.moveSelected(dx, dy); this._drag.last = { x: pt.x, y: pt.y }; this._drag.moved = true; return;
     }
+    if (this._drag.kind === 'subhandle') { if (PlanSubstation.dragHandle(this._drag, pt)) { PlanMarkup.reconcileRoutes(new Set([this._drag.el.id])); PlanEngine.requestDraw({ fg: true }); } return; }
     if (this._drag.kind === 'aim') { SportsCalc.dragAim(this._drag, pt); PlanEngine.requestDraw({ fg: true }); return; }
     if (this._drag.kind === 'rotate') {
       const el = this._drag.el;
       let deg = Math.atan2(pt.x - el.x, -(pt.y - el.y)) * 180 / Math.PI; // 0 = straight up
       el.rotation = ((Math.round(deg) % 360) + 360) % 360;
       this._drag.moved = true;
+      if (el.type === 'substation') PlanMarkup.reconcileRoutes(new Set([el.id]));   // its cables stay on the turned outline
       PlanEngine.requestDraw({ fg: true });
       return;
     }
@@ -491,6 +496,7 @@ PlanTools.register({
     if (this._drag && this._drag.moved && this._drag.kind === 'wallnode') { PlanWalls.endNode(this._drag); this._drag = null; this._maybeTapDrawer(pt); return; }
     if (this._drag && this._drag.moved && this._drag.kind === 'wallmove') PlanWalls.rebuild();
     if (this._drag && this._drag.moved && this._drag.kind === 'ridge') { const r = this._drag.roof; this._drag = null; PlanSolar.afterSlopeEdit(r); return; }
+    if (this._drag && this._drag.moved && this._drag.kind === 'vertex') PlanMarkup.reconcileRoutes(new Set([this._drag.route.fromId, this._drag.route.toId].filter(Boolean)));   // a bend moved: an end on a substation follows it round the outline
     if (this._drag && this._drag.moved) { PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps(); }
     this._drag = null;
     this._maybeTapDrawer(pt);
@@ -570,7 +576,7 @@ PlanTools.register({
     if (!f || f.kind !== 'element') return null;
     const def = PLAN_DEFS.element(f.item.type);
     if (!def || !def.rotatable) return null;
-    const half = PlanEngine.glyphHalf(f.item.type, f.item.props, f.item);
+    const half = f.item.type === 'substation' ? PlanSubstation.bounds(f.item).hy : PlanEngine.glyphHalf(f.item.type, f.item.props, f.item);
     return { el: f.item, hx: f.item.x, hy: f.item.y - half - 18 / PlanEngine.view.zoom };
   },
 
@@ -644,7 +650,8 @@ PlanTools.register({
     if (rot) {
       ctx.save();
       ctx.strokeStyle = '#2563eb'; ctx.fillStyle = '#fff'; ctx.lineWidth = 1.5 / zoom;
-      ctx.beginPath(); ctx.moveTo(rot.el.x, rot.el.y); ctx.lineTo(rot.hx, rot.hy); ctx.stroke();
+      const y0 = rot.el.type === 'substation' ? rot.el.y - PlanSubstation.bounds(rot.el).hy : rot.el.y;   // a substation's stem starts at its top, not across its rooms
+      ctx.beginPath(); ctx.moveTo(rot.el.x, y0); ctx.lineTo(rot.hx, rot.hy); ctx.stroke();
       ctx.beginPath(); ctx.arc(rot.hx, rot.hy, 5 / zoom, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.restore();
     }
@@ -657,12 +664,13 @@ PlanTools.register({
 PlanTools.register({
   id: 'place', cursor: 'crosshair',
   _ghost: null,
-  onActivate(opts) { this._type = opts.type; this._loadType = opts.loadType || null; this._ghost = null; },
+  onActivate(opts) { this._type = opts.type; this._loadType = opts.loadType || null; this._ghost = null; this._sub = null; },
   cancel() { this._ghost = null; if (typeof PlanMarkup !== 'undefined') PlanTools.set('select'); },
 
   onMove(pt) {
     const s = PlanTools.snap(pt, { wantElements: false });
     this._ghost = s;
+    if (this._type === 'substation') PlanSubstation.placeMove(this, s);
     PlanEngine.requestDraw({ fg: true });
   },
 
@@ -671,6 +679,7 @@ PlanTools.register({
     const type = this._type;
     const def = PLAN_DEFS.element(type);
     if (!def) return;
+    if (type === 'substation') { PlanSubstation.placeDown(this, s); return; }   // made on release: a click drops the preset, a drag draws the size
     const el = {
       id: AppState.planGenId('pmel'),
       type, x: s.x, y: s.y, rotation: 0,
@@ -684,9 +693,19 @@ PlanTools.register({
     PlanEngine.requestDraw({ fg: true });
   },
 
-  onKey(e) { if (e.key === 'Escape') { this.cancel(); return true; } return false; },
+  onUp() {
+    if (this._type !== 'substation' || !this._sub) return;
+    const el = PlanSubstation.placeUp(this);
+    if (!el) return;
+    PlanMarkup.selectOnly(el.id);
+    PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps();
+    PlanEngine.requestDraw({ fg: true });
+  },
+
+  onKey(e) { if (e.key === 'Escape') { this._sub = null; this.cancel(); return true; } return false; },
 
   drawOverlay(ctx, zoom) {
+    if (this._type === 'substation') { PlanSubstation.placeOverlay(ctx, this, this._ghost, zoom); if (this._ghost) PlanTools._drawSnapRing(ctx, this._ghost.x, this._ghost.y, this._ghost.snapped, zoom); return; }
     if (!this._ghost) return;
     const def = PLAN_DEFS.element(this._type);
     const lt = this._type === 'load' && this._loadType ? PlanLoads.get(this._loadType) : null;
@@ -793,7 +812,7 @@ PlanTools.register({
   // kiosk must not take the kiosk's cable).
   _snap(pt) {
     const el = PlanEngine.findElementsAt(pt, 12)[0];
-    return el ? { x: el.x, y: el.y, snapped: 'el', targetId: el.id } : PlanTools.snap(pt, { wantElements: false });
+    return el ? { ...PlanSubstation.anchor(el, pt), snapped: 'el', targetId: el.id } : PlanTools.snap(pt, { wantElements: false });
   },
 
   onMove(pt) {
@@ -856,6 +875,7 @@ PlanTools.register({
     // route there (insert a shared vertex) so the network is connected.
     this._tJunction(route.points[0], route.id);
     this._tJunction(route.points[route.points.length - 1], route.id);
+    PlanMarkup.reconcileRoutes(new Set([route.fromId, route.toId].filter(Boolean)));   // an end on a substation stops at its outline
     this._draft = null;
     PlanMarkup.selectOnly(route.id);
     PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps();

@@ -628,6 +628,7 @@ const PlanEngine = {
   // Scaled by the plan-wide Symbol scale (settings.symbolScale) and, when `el`
   // is given, that element's own scale (el.scale) — the two multiply.
   glyphHalf(type, props, el) {
+    if (type === 'substation' && typeof PlanSubstation !== 'undefined') return PlanSubstation.halfWorld(props);   // drawn to scale: no symbol scale
     const base = (typeof PlanSymbols !== 'undefined' ? PlanSymbols.size(type, props) : 24) / 2;
     return base * this.symbolScale(el);
   },
@@ -648,10 +649,12 @@ const PlanEngine = {
     ctx.globalAlpha = this._emphasis('visibleElementTypes', el.type, el);
     ctx.translate(el.x, el.y);
     if (el.rotation) ctx.rotate(el.rotation * Math.PI / 180);
+    const sub = el.type === 'substation' && typeof PlanSubstation !== 'undefined';
+    if (sub) PlanSubstation.draw(ctx, el, { color, bg, label: this._cssVar('--plan-label', '#334155'), zoom: this.view.zoom, selected });   // the footprint to scale, its own handles
     // Source-matched glyph; fall back to the registry primitive if absent.
     const fac = this.factor(), body = (fac && typeof PlanSymbols !== 'undefined') ? PlanSymbols.linearBody(el) : null;
-    let drew;
-    if (body) {                       // a fitting at its real length and width (plan scale), at least 3 screen px thick
+    let drew = sub;
+    if (sub) { /* drawn above */ } else if (body) {                       // a fitting at its real length and width (plan scale), at least 3 screen px thick
       const L = Math.max(body.length / fac, 3 / this.view.zoom), W = Math.max(body.width / fac, 3 / this.view.zoom);
       ctx.fillStyle = color + '55'; ctx.strokeStyle = color; ctx.lineWidth = 1.2 / this.view.zoom;
       if (body.round) {
@@ -674,7 +677,7 @@ const PlanEngine = {
     // Label + selection ring in unrotated space
     ctx.save();
     ctx.globalAlpha = this._emphasis('visibleElementTypes', el.type, el);
-    if (selected) {
+    if (selected && !sub) {
       const pad = 4 / this.view.zoom;
       ctx.strokeStyle = '#2563eb';
       ctx.lineWidth = 1.5 / this.view.zoom;
@@ -694,7 +697,10 @@ const PlanEngine = {
       ctx.fillStyle = this._cssVar('--plan-label', '#334155');
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       const plant = ['Plant', 'Power'].includes((def && def.group) || '');
-      this._lbl(ctx, el.name, el.x, el.y + half + 2 / this.view.zoom, selected ? 0 : plant ? 1 : 3);
+      if (sub) {   // a substation's name sits above its top-left corner (the dimensions are below it, the rotate handle above the middle)
+        const b = PlanSubstation.bounds(el); ctx.font = `600 ${12 / this.view.zoom}px system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+        this._lbl(ctx, el.name, el.x - b.hx, el.y - b.hy - 3 / this.view.zoom, selected ? 0 : 1);
+      } else this._lbl(ctx, el.name, el.x, el.y + half + 2 / this.view.zoom, selected ? 0 : plant ? 1 : 3);
       if (el.type === 'load') {
         ctx.font = `${9 / this.view.zoom}px system-ui, sans-serif`;
         this._lbl(ctx, `${PlanLoads.kw(el)} kW`, el.x, el.y + half + 2 / this.view.zoom + fpx, selected ? 0 : 3);
@@ -985,15 +991,21 @@ const PlanEngine = {
 
   findElementAt(pt, tolPx) {
     const pm = AppState.planMarkup;
+    const tol = (tolPx != null ? tolPx : 6) / this.view.zoom;
     for (let i = pm.elements.length - 1; i >= 0; i--) {
       const el = pm.elements[i];
-      if (!PlanLayers.pickableEl(el)) continue;
+      if (el.type === 'substation' || !PlanLayers.pickableEl(el)) continue;
       const half = this.glyphHalf(el.type, el.props, el);
-      const tol = (tolPx != null ? tolPx : 6) / this.view.zoom;
       if (Math.abs(pt.x - el.x) <= half + tol && Math.abs(pt.y - el.y) <= half + tol) return el;
+    }
+    // a substation covers its whole footprint: only where no part placed in it is under the point
+    for (let i = pm.elements.length - 1; i >= 0; i--) {
+      const el = pm.elements[i];
+      if (el.type === 'substation' && PlanLayers.pickableEl(el) && PlanSubstation.hit(el, pt, tol * this.factorOr())) return el;
     }
     return null;
   },
+  factorOr() { return this.factor() || 0.05; },   // metres per world unit, the 1 m = 20 units fallback on an uncalibrated plan
 
   // Every element whose glyph (plus tolerance) covers the point, nearest
   // centre first (ties: topmost). Stacked / near-touching glyphs all appear so
@@ -1005,6 +1017,11 @@ const PlanEngine = {
     for (let i = pm.elements.length - 1; i >= 0; i--) {
       const el = pm.elements[i];
       if (!PlanLayers.pickableEl(el)) continue;
+      if (el.type === 'substation') {   // its footprint: inside it, or (strict test, tolPx 0) only on its outline so the cables and parts in it come first
+        const tm = tol * this.factorOr(), inside = PlanSubstation.hit(el, pt, tm);
+        if (inside && (tolPx !== 0 || PlanSubstation.onEdge(el, pt, 6 * this.factorOr() / this.view.zoom))) hits.push({ el, dist: 1e12, order: pm.elements.length - i });
+        continue;
+      }
       const half = this.glyphHalf(el.type, el.props, el);
       if (Math.abs(pt.x - el.x) <= half + tol && Math.abs(pt.y - el.y) <= half + tol) {
         hits.push({ el, dist: Math.hypot(pt.x - el.x, pt.y - el.y), order: pm.elements.length - i });
