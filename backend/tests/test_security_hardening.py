@@ -303,3 +303,56 @@ def test_admin_cleanup_sweeps_every_users_stale_orphans(client):
     s.close()
     assert client.post("/api/plan-images/cleanup", headers=_h(a)).json() == {"deleted": 1}
     assert client.get(f"/api/plan-images/{ib}", headers=_h(b)).status_code == 404
+
+
+# ── security audit 2026-12-14 ──
+
+def test_registration_does_not_reveal_existing_accounts_without_an_invite(client):
+    auth_routes._reset_limits()
+    a, _b = _users(client)
+    # No invite / a bad invite: the same answer whether or not the address has an account.
+    for code in (None, "not-a-real-code"):
+        known, unknown = _reg(client, "b@x.com", invite=code), _reg(client, "nobody@x.com", invite=code)
+        assert known.status_code == unknown.status_code == 400
+        assert known.json()["detail"] == unknown.json()["detail"]
+        assert "already exists" not in known.json()["detail"]
+    # A valid invite still gets told, and the invite is not spent by the refusal.
+    code = client.post("/api/auth/invites", json={}, headers=_h(a)).json()["code"]
+    r = _reg(client, "b@x.com", invite=code)
+    assert r.status_code == 400 and "already exists" in r.json()["detail"]
+    assert _reg(client, "c@x.com", invite=code).status_code == 200
+
+
+def test_transfer_closes_the_former_owners_live_sockets(client, monkeypatch):
+    from backend.routes import admin as admin_routes
+    auth_routes._reset_limits()
+    a, b = _users(client)
+    calls = []
+    monkeypatch.setattr(admin_routes, "revoke_access", lambda uid, pid=None: calls.append((uid, pid)))
+    a_id = client.get("/api/auth/me", headers=_h(a)).json()["id"]
+    b_id = client.get("/api/auth/me", headers=_h(b)).json()["id"]
+    pid = _project(client, b)
+    r = client.post(f"/api/admin/projects/{pid}/transfer",
+                    json={"to_user_id": a_id, "keep_access": False}, headers=_h(a))
+    assert r.status_code == 200 and calls == [(b_id, pid)]
+    # Kept on as an editor: the live socket's edit role is still right, nothing to close.
+    calls.clear()
+    r = client.post(f"/api/admin/projects/{pid}/transfer",
+                    json={"to_user_id": b_id, "keep_access": True}, headers=_h(a))
+    assert r.status_code == 200 and r.json()["previous_owner_kept_edit"] and calls == []
+
+
+def test_oauth_token_body_is_small_urlencoded_only(client):
+    from backend.routes import oauth as oauth_routes
+    auth_routes._reset_limits()
+    big = {"grant_type": "refresh_token", "client_id": "x", "refresh_token": "r" * (oauth_routes.MAX_FORM_BYTES + 1)}
+    r = client.post("/oauth/token", data=big)
+    assert r.status_code == 400 and r.json()["error"] == "invalid_request"
+    r = client.post("/oauth/token", files={"grant_type": (None, "refresh_token")})   # multipart
+    assert r.status_code == 400 and r.json()["error"] == "invalid_request"
+    r = client.post("/oauth/revoke", json={"token": "t"})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_request"
+    # The normal small form still reaches the grant logic.
+    r = client.post("/oauth/token", data={"grant_type": "refresh_token", "client_id": "x", "refresh_token": "r"})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_grant"
+    assert client.post("/oauth/revoke", data={"token": "t", "client_id": "x"}).status_code == 200

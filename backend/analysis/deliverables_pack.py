@@ -160,11 +160,11 @@ def build_pack(project_name, parts, details=None, revisions=None):
         for pg in p["reader"].pages:
             w.add_page(pg)
         if p["group"] and p["group"] != last_group:
-            parent = w.add_outline_item(p["group"], start)
+            parent = w.add_outline_item(title=p["group"], page_number=start)
             last_group = p["group"]
         elif not p["group"]:
             parent, last_group = None, None
-        w.add_outline_item(p["title"], start, parent=parent)
+        w.add_outline_item(title=p["title"], page_number=start, parent=parent)
     for i, pg in enumerate(w.pages):
         if i == 0:
             continue

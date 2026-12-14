@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..auth import require_admin
 from ..models.database import get_db, User, Project, ProjectShare
 from ..models.schemas import TransferRequest
+from .collab import revoke_access
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -54,4 +55,6 @@ def transfer_project(project_id: int, data: TransferRequest, admin: User = Depen
         db.add(ProjectShare(project_id=project.id, user_id=old.id, role="edit"))
         kept = True
     db.commit()
+    if old_id and not kept:
+        revoke_access(old_id, project.id)   # an open live socket still holds the owner's edit role
     return {"ok": True, "owner_id": target.id, "previous_owner_kept_edit": kept}
