@@ -28,7 +28,7 @@
   <link rel="stylesheet" href="css/ws-steps.css?v=2.808">
   <link rel="stylesheet" href="css/startscreen.css?v=2.811">
   <link rel="stylesheet" href="css/projectsettings.css?v=2.594">
-  <link rel="stylesheet" href="css/savestate.css?v=2.595">
+  <link rel="stylesheet" href="css/savestate.css?v=2.821">
   <link rel="stylesheet" href="css/analysemenu.css?v=2.602">
   <link rel="stylesheet" href="css/wshead.css?v=2.602">
   <link rel="stylesheet" href="css/history.css?v=2.602">
@@ -106,6 +106,9 @@
         <button class="tb-status save-chip" id="save-chip" data-state="new" title="Where your work stands: click to save">
           <span class="sc-dot" aria-hidden="true"></span>
           <span class="sc-text">Not saved yet</span>
+        </button><label class="save-auto" title="Autosave is off: save with Ctrl+S or a click on the chip. Click to turn it on."><input type="checkbox" role="switch" id="save-auto"><span class="sa-track" aria-hidden="true"></span><span class="sa-text">Auto</span></label><button type="button" id="btn-top-history" aria-label="Revision history" title="Revision history: go back to an earlier save" aria-haspopup="dialog" aria-expanded="false">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 8a5.5 5.5 0 105.5-5.5A5.5 5.5 0 003.6 4.7"/><path d="M3.3 2v2.9h2.9"/><path d="M8 5v3.2l2.2 1.4"/></svg>
+          <span class="tb-sr">History</span>
         </button><button aria-label="Notifications" id="btn-notifications" title="Notifications" aria-haspopup="dialog" aria-expanded="false">
           <svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5a4 4 0 00-4 4c0 3-1.5 4-1.5 4h11S12 8.5 12 5.5a4 4 0 00-4-4zM6.5 12.5a1.5 1.5 0 003 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span class="notif-badge" id="notif-badge" hidden></span>
@@ -3095,11 +3098,11 @@
   <script src="js/reports.js?v=3.5.274"></script>
   <script src="js/verification-templates.js?v=1.571b"></script>
   <script src="js/templates.js?v=2.591"></script>
-  <script src="js/standard-data.js?v=2.811"></script>
+  <script src="js/standard-data.js?v=2.821"></script>
   <script src="js/shared-libs.js?v=3.5.274"></script>
   <script src="js/undo.js?v=2.793"></script>
   <script src="js/arrange.js?v=2.765"></script>
-  <script src="js/revisions.js?v=3.5.274"></script>
+  <script src="js/revisions.js?v=2.821"></script>
   <script src="js/minimap.js?v=3.5.274"></script>
   <script src="js/contextmenu.js?v=2.765"></script>
   <script src="js/vendor-cascading.js?v=1.0"></script>
@@ -3236,7 +3239,7 @@
   <script src="js/ws-steps.js?v=2.808"></script>
   <script src="js/startscreen.js?v=2.811"></script>
   <script src="js/projectsettings.js?v=2.594"></script>
-  <script src="js/savestate.js?v=2.595"></script>
+  <script src="js/savestate.js?v=2.821"></script>
   <script src="js/studyoptions.js?v=2.602"></script>
   <script src="js/analysemenu.js?v=2.602"></script>
   <script src="js/undonames.js?v=2.797"></script>
@@ -3261,7 +3264,7 @@
   <script src="js/help-protect.js?v=2.594"></script>
   <script src="js/help-cables.js?v=3.5.274"></script>
   <script src="js/help-design.js?v=2.817"></script>
-  <script src="js/help-workflow.js?v=2.703"></script>
+  <script src="js/help-workflow.js?v=2.821"></script>
   <script src="js/help-guides.js?v=2.818"></script>
   <script src="js/automation.js?v=2.780"></script>
   <script src="js/app.js?v=2.813"></script>
