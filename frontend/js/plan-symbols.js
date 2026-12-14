@@ -140,6 +140,7 @@ const PlanSymbols = {
     if (type === 'bd_switch') return 22;
     if (type === 'bd_switchboard') return Math.min(64, 40 + (Math.max(1, parseInt(props.sections, 10) || 1) - 1) * 10);
     if (type === 'load') return 28;
+    if (type === 'substation' && typeof PlanSubstation !== 'undefined') return PlanSubstation.sizeWorld(props);   // true size (plan-substation.js)
     const r = this.RECIPES[type];
     return r ? r.size : 24;
   },
@@ -270,13 +271,14 @@ const PlanSymbols = {
     if (type === 'bd_switch') return this._switch(props);
     if (type === 'bd_switchboard') return this._switchboard(props);
     if (type === 'load') return this._load(props);
+    if (type === 'substation' && typeof PlanSubstation !== 'undefined') return PlanSubstation.prims(props);
     const r = this.RECIPES[type];
     if (!r) return null;
     return (typeof r.prims === 'string') ? this._procedural(r.prims) : r.prims;
   },
 
   // Family types have no static RECIPE entry — report them as drawable.
-  has(type) { return ['bd_light', 'bd_socket', 'bd_switch', 'bd_switchboard', 'load'].includes(type) || !!this.RECIPES[type]; },
+  has(type) { return ['bd_light', 'bd_socket', 'bd_switch', 'bd_switchboard', 'load', 'substation'].includes(type) || !!this.RECIPES[type]; },
 
   _resolve(v, ctxCol, bg) {
     if (v === 'col') return ctxCol;

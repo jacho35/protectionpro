@@ -49,7 +49,7 @@ const PLAN_DXF_SHEETS = [
 const PLAN_DXF_LAYERS = {
   // plan symbols (element type → [layer, sheets])
   elements: {
-    minisub: ['EL_MV', ['MV', 'LV']], rmu: ['EL_MV', ['MV', 'LV']], kiosk: ['EL_LV', ['MV', 'LV']],
+    minisub: ['EL_MV', ['MV', 'LV']], substation: ['EL_MV', ['MV', 'LV']], rmu: ['EL_MV', ['MV', 'LV']], kiosk: ['EL_LV', ['MV', 'LV']],
     cam: ['EL_CCTV', ['ELV']], camhub: ['EL_CCTV', ['ELV']], pole: ['EL_SL', ['SL']], erf: ['EL_ERF', ['LV']], load: ['EL_LOAD', ['LV']], manhole: ['EL_FI', ['FIBRE']],
     bd_utility: ['EL_POWER', ['MV', 'LV']], bd_transformer: ['EL_POWER', ['MV', 'LV']], bd_generator: ['EL_POWER', ['MV', 'LV']],
     bd_switchboard: ['EL_POWER', ['MV', 'LV']], bd_jb: ['EL_POWER', ['MV', 'LV']],
@@ -138,6 +138,27 @@ const PLAN_DEFS = {
       schedule: null, namePrefix: 'RMU',
       defaults: {},
       fields: [{ key: 'name', label: 'Name', type: 'text' }],
+    },
+    // A footprint drawn to scale (plan-substation.js): length × width in metres, its Type draws the rooms / bays inside.
+    substation: {
+      name: 'Substation', domain: 'retic', group: 'Plant', color: '#0f766e', scale: 1,
+      symbol: 'substation', dxf: { shape: 'square', sizeM: 14 }, rotatable: true, trueSize: true,
+      schedule: null, namePrefix: 'SS',
+      defaults: { kind: 'building', lengthM: 14, widthM: 9, fenceM: 2, rooms: true, fence: true, dims: true, voltage: '11/0.4 kV', transformers: '' },
+      desc: 'Drawn to scale: click to drop the preset size, or drag a box',
+      fields: [
+        { key: 'name', label: 'Name', type: 'text' },
+        { key: 'kind', label: 'Type', type: 'select', options: (typeof PlanSubstation !== 'undefined' ? PlanSubstation.kindOptions() : []) },
+        { key: 'lengthM', label: 'Length', type: 'number', unit: 'm', min: 1, max: 1000, step: 0.5 },
+        { key: 'widthM', label: 'Width', type: 'number', unit: 'm', min: 1, max: 1000, step: 0.5 },
+        { key: 'rotation', label: 'Rotation', type: 'number', unit: '°', min: 0, max: 359, step: 1 },
+        { key: 'fenceM', label: 'Yard clearance (fence out from the footprint)', type: 'number', unit: 'm', min: 0, max: 50, step: 0.5 },
+        { key: 'voltage', label: 'Voltage (MV / LV)', type: 'text' },
+        { key: 'transformers', label: 'Transformers (e.g. 2 × 1000 kVA)', type: 'text' },
+        { key: 'rooms', label: 'Show rooms and bays', type: 'checkbox' },
+        { key: 'fence', label: 'Show yard fence', type: 'checkbox' },
+        { key: 'dims', label: 'Show dimensions', type: 'checkbox' },
+      ],
     },
     pole: {
       name: 'Streetlight Pole', domain: 'retic', group: 'Street Lighting', color: '#f59e0b', scale: 1,
@@ -405,6 +426,7 @@ const PLAN_DEFS = {
   // when other fields changed (the panel re-renders). A light made Wall / bulkhead goes on
   // the wall (2.4 m, aimed down); one taken off that type comes off the wall.
   afterPropSet(item, key) {
+    if (item && item.type === 'substation' && typeof PlanSubstation !== 'undefined') return PlanSubstation.afterPropSet(item, key);
     if (!item || item.type !== 'bd_light' || key !== 'kind') return false;
     const p = item.props = item.props || {};
     if (p.kind === 'wall') {
@@ -474,7 +496,7 @@ const PLAN_DEFS = {
         for (const t of lt) push('Loads', { type, kind: 'element', name: t.name, color: t.color, loadType: t.id });
         continue;
       }
-      push(def.group || 'Other', { type, kind: 'element', name: def.name, color: def.color });
+      push(def.group || 'Other', { type, kind: 'element', name: def.name, color: def.color, ...(def.desc ? { desc: def.desc } : {}) });
     }
     for (const [type, def] of Object.entries(this.routes)) {
       if (def.domain !== domain) continue;
@@ -549,17 +571,17 @@ const PLAN_DEFAULT_LOAD_TYPES = [{
 const PLAN_DEFAULT_LAYERS = [
   {
     id: 'mv', name: 'MV Reticulation', discipline: 'mv', color: '#ef4444',
-    visibleElementTypes: ['minisub', 'rmu'], routeTypes: ['mv'],
+    visibleElementTypes: ['substation', 'minisub', 'rmu'], routeTypes: ['mv'],
     trenchTypes: ['MV', 'MV/LV/SL'], showCrossings: true, drawingNo: '', revision: '',
   },
   {
     id: 'lv', name: 'LV Reticulation', discipline: 'lv', color: '#3b82f6',
-    visibleElementTypes: ['minisub', 'kiosk', 'erf', 'load'], routeTypes: ['lv', 'service', 'street'],
+    visibleElementTypes: ['substation', 'minisub', 'kiosk', 'erf', 'load'], routeTypes: ['lv', 'service', 'street'],
     trenchTypes: ['LV/SL', 'MV/LV/SL'], showCrossings: true, drawingNo: '', revision: '',
   },
   {
     id: 'trenching', name: 'Trenching Layout', discipline: 'trenching', color: '#7c3aed',
-    visibleElementTypes: ['minisub', 'kiosk', 'manhole', 'rmu'], routeTypes: [],
+    visibleElementTypes: ['substation', 'minisub', 'kiosk', 'manhole', 'rmu'], routeTypes: [],
     trenchTypes: ['MV', 'LV/SL', 'MV/LV/SL', 'FI'], showCrossings: true, drawingNo: '', revision: '',
   },
   {
@@ -626,7 +648,7 @@ const PLAN_DEFAULT_LAYERS = [
 const PLAN_DEFAULT_STYLES = {
   elementColors: {
     kiosk: '#22c55e', minisub: '#3b82f6', manhole: '#a855f7',
-    pole: '#f59e0b', rmu: '#ef4444', erf: '#6b7280',
+    pole: '#f59e0b', rmu: '#ef4444', erf: '#6b7280', substation: '#0f766e',
   },
   elementScales: { kiosk: 1, minisub: 1, manhole: 1, pole: 1, rmu: 1, erf: 1 },
   routeColors: {

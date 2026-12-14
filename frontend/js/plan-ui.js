@@ -134,6 +134,7 @@ const PlanUI = {
     else if (kind === 'measurement') g = `<path d="M3 12 L12 3 L15 6 L6 15 Z M6 9 L8 11 M9 6 L11 8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/>`;
     else if (kind === 'roomschedule') g = `<path d="M3 3.5 H15 V14.5 H3 Z M3 7 H15 M3 10.5 H15 M7.5 3.5 V14.5" stroke="${c}" stroke-width="1.4" fill="none" stroke-linejoin="round"/>`;
     else if (kind === 'erfdetect' || kind === 'layout' || kind === 'sllayout') g = `<path d="M3 3 H8 V8 H3 Z M10 3 H15 V8 H10 Z M3 10 H8 V15 H3 Z M12.5 10 V15 M10 12.5 H15" stroke="${c}" stroke-width="1.5" fill="none" stroke-linecap="round"/>`;
+    else if (sym === 'substation') g = `<rect x="2" y="4" width="14" height="10" fill="${c}" fill-opacity=".15" stroke="${c}" stroke-width="1.8"/><path d="M6.5 4 V14 M11 4 V14" stroke="${c}" stroke-width="1.2"/>`;
     else if (sym === 'x') g = `<path d="M4 4 L14 14 M14 4 L4 14" stroke="${c}" stroke-width="1.8" stroke-linecap="round"/>`;
     else if (sym === 'circle' || kind === 'element' && !sym) g = `<circle cx="9" cy="9" r="6" fill="${c}" fill-opacity=".2" stroke="${c}" stroke-width="1.6"/>`;
     else g = `<rect x="3" y="3" width="12" height="12" rx="2.5" fill="${c}" fill-opacity=".2" stroke="${c}" stroke-width="1.6"/>`;
@@ -785,7 +786,8 @@ const PlanUI = {
       const def = PLAN_DEFS.element(item.type);
       title = def ? def.name : item.type;
       fields = (item.type === 'load' && typeof PlanLoads !== 'undefined') ? PlanLoads.fieldsFor(item) : ((def && def.fields) || []);
-      fields = fields.concat([{ key: 'symScale', label: 'Symbol scale ×', type: 'number', min: 0.25, max: 10, step: 0.25 }]);
+      if (def && def.trueSize && typeof PlanSubstation !== 'undefined') title += PlanSubstation.areaNote(item);   // drawn to scale: its size, no symbol scale
+      else fields = fields.concat([{ key: 'symScale', label: 'Symbol scale ×', type: 'number', min: 0.25, max: 10, step: 0.25 }]);
       getVal = (k) => (k === 'symScale') ? (item.scale || '') : (k === 'name' || k === 'rotation') ? item[k] : (item.props ? item.props[k] : undefined);
     } else if (kind === 'route') {
       const def = PLAN_DEFS.route(item.type);
@@ -1119,7 +1121,7 @@ const PlanUI = {
     if (kind === 'element') {
       const def = PLAN_DEFS.element(item.type);
       return { title: def ? def.name : item.type,
-        fields: ((def && def.fields) || []).concat([{ key: 'symScale', label: 'Symbol scale ×', type: 'number', min: 0.25, max: 10, step: 0.25 }]),
+        fields: ((def && def.fields) || []).concat(def && def.trueSize ? [] : [{ key: 'symScale', label: 'Symbol scale ×', type: 'number', min: 0.25, max: 10, step: 0.25 }]),
         get: (it, k) => (k === 'symScale') ? (it.scale || '') : (k === 'rotation') ? it.rotation : (it.props ? it.props[k] : undefined) };
     }
     if (kind === 'route') {
@@ -1506,6 +1508,12 @@ const PlanUI = {
         : AppState.keepInSync !== false ? 'Not in Demand yet — connect it to a minisub through LV cables.'
         : 'Not linked to Demand yet — use → Push to Schedules.';
       rows.push(`<div class="plan-demand-row"><span>${escHtml(why)}</span></div>`);
+      return `<div class="plan-demand"><div class="plan-demand-title">Cable · Demand</div>${rows.join('')}</div>`;
+    }
+    if (link.key === 'mvCable') {                        // MV cable → the minisub it supplies (from a substation, RMU or another minisub)
+      const m = link.row, len = Number(m.mvLength) || 0;
+      row('Supplies', escHtml(m.name || 'minisub') + ' (MV, in Demand)');
+      if (len) row('Length in Demand', `${num(len, 1)} m`);
       return `<div class="plan-demand"><div class="plan-demand-title">Cable · Demand</div>${rows.join('')}</div>`;
     }
     if (link.key === 'cableType') {                      // service cable → erf
