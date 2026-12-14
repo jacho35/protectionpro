@@ -231,3 +231,33 @@ def test_three_phase_max_at_kiosk_and_busbar():
     ms = res["minisubs"][0]
     assert ms["ik3A"] == pytest.approx(1.10 * 230 / ze_mag, abs=1)
     assert ms["ik1A"] == pytest.approx(0.95 * 230 / ze_mag, abs=1)
+
+
+def test_bulk_lv_cable_straight_off_the_minisub():
+    """A bulk LV erf (site plan): one cable off the minisub's board, loop = Ze + that cable alone."""
+    r = req()
+    r["minisubs"][0]["direct"] = [{"id": "erfB", "name": "Erf 9", "cable": CU95, "earth": CU25_E, "lengthM": 120}]
+    res = run_retic_earth_check(r)
+    d = res["minisubs"][0]["direct"][0]
+    ze = 0.045 * 420 ** 2 / 500000
+    rr = ze / math.sqrt(1 + 36)
+    z = complex(rr, 6 * rr) + complex((0.2461 + 0.87) * 0.12, 0.08 * 0.12)
+    assert d["loop"]["zsOhm"] == pytest.approx(abs(z), abs=1e-3)
+    assert d["loop"]["deviceSource"] == "minisub"               # no way of its own: the minisub's device
+    assert d["loop"]["status"] == "pass" and d["ecc"]["status"] == "pass"
+    # Its own way on the board clears it; a long run on a 400 A MCCB does not.
+    r["minisubs"][0]["direct"][0].update({"device": MCCB400, "lengthM": 900})
+    d = run_retic_earth_check(r)["minisubs"][0]["direct"][0]
+    assert d["loop"]["deviceSource"] == "erf" and d["loop"]["status"] == "fail"
+    assert run_retic_earth_check(r)["status"] == "fail"
+
+
+def test_bulk_lv_cable_without_a_length_is_info():
+    r = req()
+    r["minisubs"][0]["direct"] = [{"id": "erfB", "cable": CU95, "lengthM": 0}]
+    d = run_retic_earth_check(r)["minisubs"][0]["direct"][0]
+    assert d["loop"]["status"] == "info" and d["ecc"] is None
+    r["minisubs"][0]["device"] = None
+    r["minisubs"][0]["direct"][0]["lengthM"] = 50
+    d = run_retic_earth_check(r)["minisubs"][0]["direct"][0]
+    assert d["loop"]["status"] == "info" and "protection at the minisub" in d["loop"]["note"]

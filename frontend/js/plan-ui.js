@@ -1300,7 +1300,7 @@ const PlanUI = {
   _searchifyCables(root) {
     if (typeof SearchSelect === 'undefined') return;
     root.querySelectorAll('select[data-cable-select]').forEach(sel =>
-      SearchSelect.attach(sel, { placeholder: 'No cable — type to search, e.g. 16 cu, 25*xlpe' }));
+      SearchSelect.attach(sel, { placeholder: sel.dataset.ssPlaceholder || 'No cable — type to search, e.g. 16 cu, 25*xlpe' }));
   },
 
   // Live read-out of the Reticulation (Demand) row behind a linked site-plan
@@ -1365,7 +1365,7 @@ const PlanUI = {
     if (kind === 'route') return this._demandRouteBlock(item);
     if (typeof Retic === 'undefined' || !AppState.reticulation) return '';
     if (kind !== 'element' || !['erf', 'kiosk', 'minisub'].includes(item.type)) return '';
-    if (typeof PlanMvErf !== 'undefined' && PlanMvErf.isMv(item)) return '';   // its demand is its NMD, on its minisubs (the Supply card)
+    if (typeof PlanMvErf !== 'undefined' && PlanMvErf.noKiosk(item)) return '';   // its demand is its NMD, on its minisub(s) (the Supply card)
     const R = AppState.reticulation, res = AppState.reticResults;
     const rows = [], chips = [];
     const row = (k, v, cls) => rows.push(`<div class="plan-demand-row${cls ? ' ' + cls : ''}"><span>${escHtml(k)}</span><b>${v}</b></div>`);
@@ -1797,7 +1797,7 @@ const PlanUI = {
   _demandLinkField(item, kind) {
     if (kind !== 'element' || typeof PlanSync === 'undefined' || !AppState.reticulation) return '';
     if (!['minisub', 'kiosk', 'erf'].includes(item.type)) return '';
-    if (typeof PlanMvErf !== 'undefined' && PlanMvErf.isMv(item)) return '';   // an erf supplied at MV has no kiosk erf row to link to
+    if (typeof PlanMvErf !== 'undefined' && PlanMvErf.noKiosk(item)) return '';   // an erf supplied at MV or bulk LV has no kiosk erf row to link to
     const cands = PlanSync.demandLinkCandidates(item);
     const live = !!PlanSync._demandRow(item);
     let opts = `<option value=""${live ? '' : ' selected'}>— not linked —</option>`;

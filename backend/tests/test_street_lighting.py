@@ -305,3 +305,15 @@ def test_mv_customer_kva_is_a_fixed_load_on_the_minisub():
     assert m["totalKVA"] == pytest.approx(m0["totalKVA"] + 800.0)
     assert m["currentA"] > m0["currentA"]
     assert res["total"]["mvCustomerKVA"] == pytest.approx(800.0)
+
+
+def test_bulk_lv_kva_is_a_fixed_load_on_the_minisub():
+    """A bulk LV erf: its NMD rides on the minisub it is fed from, fixed and undiversified."""
+    from backend.analysis.admd import run_admd
+    base = run_admd({"kiosks": [{"id": "K", "fedFrom": "ms", "erfs": []}], "minisubs": [{"id": "ms", "name": "MS"}]})
+    res = run_admd({"kiosks": [{"id": "K", "fedFrom": "ms", "erfs": []}],
+                    "minisubs": [{"id": "ms", "name": "MS", "bulkLvKVA": 250.0, "mvCustomerKVA": 100.0}]})
+    m0, m = base["minisubs"][0], res["minisubs"][0]
+    assert m["bulkLvKVA"] == pytest.approx(250.0)
+    assert m["totalKVA"] == pytest.approx(m0["totalKVA"] + 350.0)
+    assert res["total"]["bulkLvKVA"] == pytest.approx(250.0)

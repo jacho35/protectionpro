@@ -622,7 +622,7 @@ def run_admd(request):
 
     ms_results = []
     sum_kva = 0.0
-    tot_override = tot_sl = tot_cl = tot_mv = 0.0
+    tot_override = tot_sl = tot_cl = tot_mv = tot_bulk = 0.0
     tot_conns = 0
     for m in minisubs:
         mid = _get(m, "id")
@@ -655,6 +655,15 @@ def run_admd(request):
             d["currentA"] = _round2(d["totalKVA"] * 1000.0 / (math.sqrt(3) * V_3PH_LINE))
             if "worstPhaseA" in d:
                 d["worstPhaseA"] = _round2(d["worstPhaseA"] + ms_mv * 1000.0 / (3 * V_1PH))
+        # Bulk LV erven (site plan): one cable straight off the minisub's LV
+        # board, their notified maximum demand fixed and undiversified.
+        ms_bulk = float(_get(m, "bulkLvKVA", 0) or 0)
+        if ms_bulk:
+            d["totalKVA"] = _round2(d["totalKVA"] + ms_bulk)
+            d["bulkLvKVA"] = _round2(ms_bulk)
+            d["currentA"] = _round2(d["totalKVA"] * 1000.0 / (math.sqrt(3) * V_3PH_LINE))
+            if "worstPhaseA" in d:
+                d["worstPhaseA"] = _round2(d["worstPhaseA"] + ms_bulk * 1000.0 / (3 * V_1PH))
         if "worstPhaseA" in d:
             d["currentA"] = d["worstPhaseA"]
         ms_results.append({"minisubId": mid, "name": _get(m, "name", ""), **d})
@@ -663,6 +672,7 @@ def run_admd(request):
         tot_sl += d["streetLightKVA"]
         tot_cl += d.get("customLoadKVA", 0)
         tot_mv += d.get("mvCustomerKVA", 0)
+        tot_bulk += d.get("bulkLvKVA", 0)
         tot_conns += d["conns"]
 
     try:
@@ -679,6 +689,7 @@ def run_admd(request):
         "streetLightKVA": _round2(tot_sl),
         "customLoadKVA": _round2(tot_cl),
         "mvCustomerKVA": _round2(tot_mv),
+        "bulkLvKVA": _round2(tot_bulk),
         "conns": tot_conns,
         "numKiosks": len(kiosks),
         "sumKVA": _round2(sum_kva),           # Σ minisub demands before NDF

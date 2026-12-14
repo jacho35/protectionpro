@@ -1,4 +1,5 @@
-// Tests for frontend/js/plan-mverf.js (erven supplied at MV: NMD shared between their minisubs, erf lookups, Issues).
+// Tests for frontend/js/plan-mverf.js (erven supplied at MV: NMD shared between their minisubs, erf lookups, Issues;
+// bulk LV erven: the minisub they are fed from, their NMD per Demand row, volt drop and Issues).
 //   node testing/unit/mverf.test.js
 const assert = require('assert');
 global.escHtml = (s) => String(s);
@@ -60,6 +61,36 @@ ok('strays: a minisub inside the erf supplying no erf is offered; one already as
   const s1 = ms('S1', 'TX-07', 50, 50), s2 = ms('S2', 'TX-05', 60, 60, { servesErf: 'Z' }), s3 = ms('S3', 'TX-99', 150, 50);
   setup([e, s1, s2, s3]);
   assert.deepStrictEqual(M.strays(e).map(m => m.id), ['S1']);
+});
+
+ok('bulk LV: a drawn LV cable from a minisub sets the source over fedFrom; Demand gets the NMD on that row', () => {
+  const b = erf('B', '1300', sq(0, 0, 100, 100), { supply: 'bulk', nmdKva: 250, fedFrom: 'M1', cableType: '95 Al' });
+  const nonmd = erf('C', '1301', sq(200, 0, 300, 100), { supply: 'bulk', fedFrom: 'M1' });
+  const m1 = ms('M1', 'TX-01', 400, 50), m2 = ms('M2', 'TX-02', 150, 50);
+  setup([b, nonmd, m1, m2], [{ id: 'row_M1' }, { id: 'row_M2' }]);
+  assert.strictEqual(M.bulkSource(b).id, 'M1'); assert.strictEqual(M.bulkCable(b), '95 Al');
+  assert.strictEqual(M.supplyOf(b), 'bulk'); assert(M.noKiosk(b) && !M.isMv(b));
+  AppState.planMarkup.routes.push({ id: 'r1', type: 'lv', fromId: 'M2', toId: 'B', cableType: '185 Al', points: [] });
+  assert.strictEqual(M.bulkSource(b).id, 'M2'); assert.strictEqual(M.bulkCable(b), '185 Al');
+  const d = M.bulkByRow();
+  near(d.row_M2.kva, 250); assert(!d.row_M1, 'no NMD: nothing on the row');
+  assert.deepStrictEqual(M.minisubsByDistance(nonmd).map(m => m.id), ['M2', 'M1']);
+  near(M.bulkList().find(x => x.erf === b).amps, 250000 / (Math.sqrt(3) * 400));
+});
+ok('bulk LV Issues: no minisub, no NMD, no cable, volt drop over the feeder limit, an earth-loop fail', () => {
+  const a = erf('A', '1', sq(0, 0, 10, 10), { supply: 'bulk', nmdKva: 100, lengthM: 400, cableType: '16 Cu' });
+  const b = erf('B', '2', sq(20, 0, 30, 10), { supply: 'bulk', fedFrom: 'M' });
+  const c = erf('C', '3', sq(40, 0, 50, 10), { supply: 'bulk', fedFrom: 'M', nmdKva: 50, cableType: '95 Al', lengthM: 80 });
+  const m = ms('M', 'TX-01', 100, 100);
+  setup([a, b, c, m], [{ id: 'row_M' }]);
+  delete a.props.fedFrom;
+  Retic.settings = { maxFeederVD: 7 };
+  Retic._vdPercent = (cab, amps, len) => cab === '95 Al' ? 9 : 2;
+  AppState.reticResults = { earth: { minisubs: [{ minisubId: 'row_M', direct: [{ id: 'C', loop: { status: 'fail', note: 'no trip' }, ecc: null }] }] } };
+  const keys = M.issues().map(i => i.key).sort();
+  assert.deepStrictEqual(keys, ['bulk-cable:B', 'bulk-earth:C', 'bulk-nmd:B', 'bulk-none:A', 'bulk-vd:C']);
+  assert.strictEqual(M.issues().find(i => i.key === 'bulk-vd:C').sev, 'fail');
+  const vd = M.bulkVd(M.bulkList().find(x => x.erf === c)); assert(vd && !vd.ok && vd.lim === 7);
 });
 
 console.log(`${n} passed`);
