@@ -117,9 +117,11 @@ const PLAN_DEFS = {
       symbol: 'square', dxf: { shape: 'square', sizeM: 2.5 }, rotatable: true,
       schedule: 'minisub', namePrefix: 'TX',
       defaults: {},
+      // openPoint: the MV ring is open here (plan-mvnet.js: the network walk stops at it, drawn as a circle with a slash)
       fields: [
         { key: 'name', label: 'Name', type: 'text' },
         { key: 'rotation', label: 'Rotation', type: 'number', unit: '°', min: 0, max: 355, step: 5 },
+        { key: 'openPoint', label: 'Open point at this minisub (the MV ring is open here)', type: 'checkbox' },
       ],
     },
     kiosk: {
@@ -137,7 +139,7 @@ const PLAN_DEFS = {
       symbol: 'square', dxf: { shape: 'square', sizeM: 1.8 }, rotatable: true,
       schedule: null, namePrefix: 'RMU',
       defaults: {},
-      fields: [{ key: 'name', label: 'Name', type: 'text' }],
+      fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'openPoint', label: 'Open point at this RMU (the MV ring is open here)', type: 'checkbox' }],
     },
     // A footprint drawn to scale (plan-substation.js): length × width in metres, its Type draws the rooms / bays inside.
     substation: {
@@ -427,6 +429,7 @@ const PLAN_DEFS = {
   // the wall (2.4 m, aimed down); one taken off that type comes off the wall.
   afterPropSet(item, key) {
     if (item && item.type === 'substation' && typeof PlanSubstation !== 'undefined') return PlanSubstation.afterPropSet(item, key);
+    if (key === 'openPoint' && typeof PlanMvNet !== 'undefined') { PlanMvNet.invalidate(); return true; }   // the ring splits somewhere else: neighbours and tags change
     if (!item || item.type !== 'bd_light' || key !== 'kind') return false;
     const p = item.props = item.props || {};
     if (p.kind === 'wall') {

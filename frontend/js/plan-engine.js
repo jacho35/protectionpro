@@ -405,6 +405,7 @@ const PlanEngine = {
     if (typeof RoadSectionsUI !== 'undefined' && RoadSectionsUI.overlayOn() && PlanLayers.alpha('routeTypes', ['street'])) RoadSectionsUI.drawOverlay(ctx, z);   // roads in their road section's colour   // kerb lines and kerb returns of the streets that have a carriageway
     this._drawLoadFeeds(ctx);
     for (const el of pm.elements) this._drawElementEntity(ctx, el, sel.has(el.id));
+    if (typeof PlanMvNet !== 'undefined') PlanMvNet.draw(ctx, z);   // MV open points; with the network colouring on, position tags and minisubs with no MV cable
     if (typeof WifiWS !== 'undefined' && WifiWS.ownsMarker(false)) WifiWS.drawMarkers(ctx, z, sel);   // access points over the heat map
     this._drawServedOver(ctx, served, z);
     for (const tx of pm.texts) this._drawText(ctx, tx, sel.has(tx.id));
@@ -642,11 +643,12 @@ const PlanEngine = {
   _drawElementEntity(ctx, el, selected) {
     if (el.type === 'bd_wap' && typeof WifiWS !== 'undefined' && WifiWS.ownsMarker(this._exportingWifi)) return;   // the WiFi tab draws its own marker over the heat map
     const def = PLAN_DEFS.element(el.type);
-    const color = this._colourOf(el.id) || (el.type === 'load' ? PlanLoads.color(el) : PLAN_DEFS.elementColor(el.type, AppState.planMarkup.styles));
+    const color = this._colourOf(el.id) || (typeof PlanMvNet !== 'undefined' && PlanMvNet.elementColour(el)) || (el.type === 'load' ? PlanLoads.color(el) : PLAN_DEFS.elementColor(el.type, AppState.planMarkup.styles));
+    const mvA = typeof PlanMvNet !== 'undefined' ? PlanMvNet.alphaOfElement(el) : 1;
     const half = this.glyphHalf(el.type, el.props, el);
     const bg = this._cssVar('--plan-stage-bg', '#ffffff');
     ctx.save();
-    ctx.globalAlpha = this._emphasis('visibleElementTypes', el.type, el);
+    ctx.globalAlpha = this._emphasis('visibleElementTypes', el.type, el) * mvA;
     ctx.translate(el.x, el.y);
     if (el.rotation) ctx.rotate(el.rotation * Math.PI / 180);
     const sub = el.type === 'substation' && typeof PlanSubstation !== 'undefined';
@@ -676,7 +678,7 @@ const PlanEngine = {
     ctx.restore();
     // Label + selection ring in unrotated space
     ctx.save();
-    ctx.globalAlpha = this._emphasis('visibleElementTypes', el.type, el);
+    ctx.globalAlpha = this._emphasis('visibleElementTypes', el.type, el) * mvA;
     if (selected && !sub) {
       const pad = 4 / this.view.zoom;
       ctx.strokeStyle = '#2563eb';
@@ -729,13 +731,13 @@ const PlanEngine = {
     ctx.restore();
   },
 
-  _routeColor(r) { return this._colourOf(r.id) || PLAN_DEFS.routeColor(r.type, AppState.planMarkup.styles); },
+  _routeColor(r) { return this._colourOf(r.id) || (typeof PlanMvNet !== 'undefined' && PlanMvNet.routeColour(r)) || PLAN_DEFS.routeColor(r.type, AppState.planMarkup.styles); },
 
   _drawRoute(ctx, r, selected) {
     if (!r.points || r.points.length < 1) return;
     const def = PLAN_DEFS.route(r.type);
     ctx.save();
-    ctx.globalAlpha = this._emphasis('routeTypes', r.type);
+    ctx.globalAlpha = this._emphasis('routeTypes', r.type) * (typeof PlanMvNet !== 'undefined' ? PlanMvNet.alphaOfRoute(r) : 1);   // a network picked in MV networks: the others dim
     ctx.strokeStyle = this._routeColor(r);
     ctx.lineWidth = ((def && def.width) || 2) * (selected ? 2 : 1) * (this._colourOf(r.id) ? 1.7 : 1) / this.view.zoom;
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -924,6 +926,7 @@ const PlanEngine = {
     // DXF drawings, coloured for the export's white sheet.
     if (typeof PlanDxfImport !== 'undefined') PlanDxfImport.draw(ctx, scale, worldRect, { dark: false, fg: '#1f2937' });
     // Markup, same z-order as the screen (no selection/tool overlay)
+    if (typeof PlanMvNet !== 'undefined') PlanMvNet._export = true;   // no hover dimming on a sheet
     this._lq = null;   // sheets draw every label (the screen's declutter queue is not used)
     for (const rm of (pm.rooms || [])) this._drawRoom(ctx, rm, false);
     if (typeof PlanWalls !== 'undefined') PlanWalls.draw(ctx, scale, { noSel: true });
@@ -935,10 +938,12 @@ const PlanEngine = {
     this._drawLoadFeeds(ctx);
     this._exportingWifi = true;
     try { for (const el of pm.elements) this._drawElementEntity(ctx, el, false); } finally { this._exportingWifi = false; }
+    if (typeof PlanMvNet !== 'undefined') PlanMvNet.draw(ctx, scale);   // open points (and the network tags when the colouring is on)
     if (typeof WifiWS !== 'undefined' && WifiWS.ownsMarker(true)) WifiWS.drawMarkers(ctx, scale, new Set());
     for (const tx of pm.texts) this._drawText(ctx, tx, false);
     for (const m of pm.measurements) this._drawMeasurement(ctx, m, false);
     } finally {
+      if (typeof PlanMvNet !== 'undefined') PlanMvNet._export = false;
       ctx.restore();
       this.view = savedView;
       pm.activeLayerId = savedLayer;

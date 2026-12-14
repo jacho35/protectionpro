@@ -67,6 +67,7 @@ const PlanMarkup = {
           <button type="button" class="plan-mode-btn active" data-mode="draw" aria-pressed="true" title="Place devices, draw routes and annotate">Draw</button>
           <button type="button" class="plan-mode-btn" data-mode="solar" aria-pressed="false" title="Solar roofs, arrays and maintenance aisles: the solar toolbar and the design parameters" hidden>Solar</button>
           <button type="button" class="plan-mode-btn" data-mode="roads" aria-pressed="false" title="The road sections: what each road is made of, given to roads by selecting them">Roads</button>
+          <button type="button" class="plan-mode-btn" data-mode="mv" aria-pressed="false" title="MV networks: each ring or radial in its own colour, the open points, and the minisubs with no MV cable">MV networks</button>
           <button type="button" class="plan-mode-btn" data-mode="underlays" aria-pressed="false" title="Import plans and DXFs, set the scale, move and align them">Underlays</button>
           <button type="button" class="plan-mode-btn" data-mode="output" aria-pressed="false" title="Sync with the other workspaces, set the print area and export">Output</button>
         </div>
@@ -149,7 +150,8 @@ const PlanMarkup = {
     // Roads (road sections, roadsections-ui.js) is a site plan of a reticulation: not on a building plan
     const roadsOk = ((AppState.planMarkup && AppState.planMarkup.settings && AppState.planMarkup.settings.domain) || 'retic') !== 'building' && !!(AppState.reticulation && AppState.reticulation.streetLighting);
     const solarOk = ['retic', 'building'].includes((AppState.planMarkup && AppState.planMarkup.settings && AppState.planMarkup.settings.domain) || 'retic');   // the Solar toolbar: roofs and arrays on a reticulation or building plan
-    if (!['draw', 'roads', 'underlays', 'output', 'solar'].includes(mode) || (mode === 'roads' && !roadsOk) || (mode === 'solar' && !solarOk)) mode = 'draw';
+    const mvOk = ((AppState.planMarkup && AppState.planMarkup.settings && AppState.planMarkup.settings.domain) || 'retic') === 'retic';   // MV networks: a reticulation site plan
+    if (!['draw', 'roads', 'mv', 'underlays', 'output', 'solar'].includes(mode) || (mode === 'roads' && !roadsOk) || (mode === 'mv' && !mvOk) || (mode === 'solar' && !solarOk)) mode = 'draw';
     // Solar is its own tab (Solar PV): there the plan offers Solar and Underlays; on Floor plans / Site plan, the drawing modes only.
     const solarTab = typeof window !== 'undefined' && window.activeWorkspace === 'solar';
     if (solarTab && !['solar', 'underlays'].includes(mode)) mode = 'solar';
@@ -158,13 +160,16 @@ const PlanMarkup = {
     const pw = document.getElementById('plan-workspace'); if (pw) pw.classList.toggle('plan-solar-on', mode === 'solar');
     document.querySelectorAll('#plan-toolbar .plan-mode-btn').forEach(b => {
       if (b.dataset.mode === 'roads') b.hidden = !roadsOk || solarTab;
+      if (b.dataset.mode === 'mv') b.hidden = !mvOk || solarTab;
       if (b.dataset.mode === 'solar') b.hidden = !solarOk || !solarTab;
       if (b.dataset.mode === 'draw' || b.dataset.mode === 'output') b.hidden = solarTab;
       const on = b.dataset.mode === mode;
       b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
     if (typeof PlanTools !== 'undefined' && PlanTools.active && PlanTools.active.id !== 'select') PlanTools.set('select');
+    if (typeof PlanMvNet !== 'undefined' && mode !== 'mv') { PlanMvNet.focus = null; PlanMvNet.pinned = null; }
     if (typeof PlanUI !== 'undefined') { PlanUI.renderPalette(); PlanUI.renderProps(); }
+    if (typeof PlanEngine !== 'undefined' && PlanEngine.requestDraw) PlanEngine.requestDraw({ fg: true });   // the MV network colours come and go with the mode
     this.refreshEmptyState();                                                   // the start card speaks the mode (Solar: trace or draw a roof)
     if (typeof SolarBar !== 'undefined') SolarBar.sync();
     if (typeof PlanEngine !== 'undefined' && PlanEngine.resize) setTimeout(() => PlanEngine.resize(), 0);     // the toolbar changes the stage's height
@@ -389,6 +394,7 @@ const PlanMarkup = {
   markDirty() {
     AppState.dirty = true;
     if (typeof PlanEngine !== 'undefined') PlanEngine._cmap = null;
+    if (this.mode === 'mv' && this.context === 'plan' && typeof PlanUI !== 'undefined' && typeof PlanMvNet !== 'undefined' && !PlanMvNet._editing) PlanUI.renderPalette();   // the MV networks panel follows each edit
     this.refreshEmptyState();
     // The Lighting tab recalculates the item being worked on (Live results).
     if (this.context === 'lighting' && typeof LightingWS !== 'undefined' && LightingWS.liveKick) LightingWS.liveKick();

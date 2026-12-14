@@ -17,6 +17,16 @@ const PlanUI = {
     if (clean) clean.addEventListener('click', () => this._cleanup());
     paletteEl.addEventListener('click', (e) => this._onPaletteClick(e));
     paletteEl.addEventListener('input', (e) => this._onPaletteInput(e));
+    // The MV networks panel (plan-mvnet.js): hover picks a network out, the rename box commits on Enter / leaving it, the colour switch on change.
+    paletteEl.addEventListener('pointerover', (e) => { if (PlanMarkup.mode === 'mv' && typeof PlanMvNet !== 'undefined') PlanMvNet.onPanelHover(e); });
+    paletteEl.addEventListener('pointerleave', () => { if (typeof PlanMvNet !== 'undefined' && PlanMvNet.focus) { PlanMvNet.focus = null; PlanEngine.requestDraw({ fg: true }); } });
+    paletteEl.addEventListener('change', (e) => { if (typeof PlanMvNet !== 'undefined' && e.target.closest('[data-mvn-act]')) PlanMvNet.onPanelChange(e); });
+    paletteEl.addEventListener('focusout', (e) => { if (typeof PlanMvNet !== 'undefined' && e.target.matches && e.target.matches('[data-mvn-name]') && PlanMvNet._editing) PlanMvNet.commitName(e.target); });
+    paletteEl.addEventListener('keydown', (e) => {
+      if (typeof PlanMvNet === 'undefined' || !e.target.matches || !e.target.matches('[data-mvn-name]')) return;
+      if (e.key === 'Enter') { e.preventDefault(); PlanMvNet.commitName(e.target); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); PlanMvNet._editing = null; this.renderPalette(); }
+    });
     paletteEl.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && e.target.dataset && e.target.dataset.role === 'search' && this._search) { e.preventDefault(); e.stopPropagation(); this._search = ''; this.renderPalette(); const b = paletteEl.querySelector('[data-role="search"]'); if (b) b.focus(); }
     });
@@ -29,6 +39,8 @@ const PlanUI = {
     propsEl.addEventListener('input', (e) => this._onPropsChange(e));
     propsEl.addEventListener('click', (e) => {
       if (e.target.closest('[data-role="delete"]')) { PlanMarkup.deleteSelected(); return; }
+      const mvb = e.target.closest('[data-mvn-act]');
+      if (mvb && typeof PlanMvNet !== 'undefined') { PlanMvNet.onPanelClick(e); return; }
       if (typeof PlanWalls !== 'undefined' && e.target.closest('[data-pw]') && PlanWalls.onPanel(e)) return;
       if (e.target.closest('[data-ps]') && typeof PlanSpace !== 'undefined') return;
       if (e.target.closest('[data-wd]') && typeof PlanWallDetect !== 'undefined' && PlanWallDetect.onPanel(e)) return;
@@ -87,6 +99,7 @@ const PlanUI = {
     if (ctx === 'lighting') { el.setAttribute('aria-label', 'Lighting tools'); html = this._lightingPanel(); }
     else if (ctx === 'wifi' && typeof WifiWS !== 'undefined') { el.setAttribute('aria-label', 'WiFi tools'); html = WifiWS.panelHtml(); }
     else if (ctx === 'cctv' && typeof CctvWS !== 'undefined') { el.setAttribute('aria-label', 'CCTV tools'); html = CctvWS.panelHtml(); }
+    else if (mode === 'mv' && typeof PlanMvNet !== 'undefined') { el.setAttribute('aria-label', 'MV networks'); html = PlanMvNet.panelHtml(); }
     else if (mode === 'roads' && typeof RoadSectionsUI !== 'undefined') { el.setAttribute('aria-label', 'Road sections'); html = RoadSectionsUI.panelHtml(); }
     else if (mode === 'underlays') { el.setAttribute('aria-label', 'Underlays'); html = this._underlaysPanel(); }
     else if (mode === 'output') { el.setAttribute('aria-label', 'Sync and export'); html = this._outputPanel(); }
@@ -489,6 +502,7 @@ const PlanUI = {
 
   _onPaletteClick(e) {
     if (PlanMarkup.context === 'lighting' && typeof LightingWS !== 'undefined' && LightingWS.onPaletteClick && LightingWS.onPaletteClick(e)) return;
+    if (PlanMarkup.mode === 'mv' && typeof PlanMvNet !== 'undefined' && PlanMvNet.onPanelClick(e)) return;
     const rsp = e.target.closest('[data-rsp]');
     if (rsp && typeof RoadSectionsUI !== 'undefined') { RoadSectionsUI.onPanelClick(rsp); return; }
     const actBtn = e.target.closest('[data-act]');
@@ -873,6 +887,7 @@ const PlanUI = {
     html += this._defaultCableButton(item, kind);
     this._pendingVerdicts = '';
     html += this._demandBlock(item, kind);
+    if (kind === 'element' && typeof PlanMvNet !== 'undefined') html += PlanMvNet.propsHtml(item);   // its MV network, position and neighbours
     html += this._demandLinkField(item, kind);
     html += this._roadLightBlock(item, kind);
     html += this._sldLinkField(item, kind);

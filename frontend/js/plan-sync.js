@@ -603,85 +603,40 @@ const PlanSync = {
   },
 
   // MV routes → each minisub's `mvFedFrom` (upstream minisub), mvLength and
-  // mvCable. Within a connected MV group the upstream end is the minisub no
-  // other one feeds already (an existing Demand choice is kept), else the
-  // first in Demand's list. Non-minisub elements (RMUs, joints) are walked
-  // through; the nearest minisub back along the path is the parent.
+  // mvCable, from the MV networks (plan-mvnet.js): each network is walked from
+  // its supply (a substation, else the intake RMU, else the minisub no other one
+  // feeds, then Demand order) and never on past an open point, so a ring splits
+  // where it is open. A minisub reached straight from the supply has no MV
+  // fed-from and carries the supply cable's length and cable. Non-minisub
+  // elements (RMUs, joints) are walked through.
   _walkMvFeeds(pm, elById, factor, R, summary) {
-    const adj = {};
-    const addEdge = (u, v, r) => { (adj[u] = adj[u] || []).push({ other: v, route: r }); };
-    for (const r of pm.routes) {
-      if (r.type !== 'mv' || !r.fromId || !r.toId) continue;
-      addEdge(r.fromId, r.toId, r); addEdge(r.toId, r.fromId, r);
-    }
     const rowOf = (id) => { const el = elById[id]; return el && el.type === 'minisub' && el.reticId
       ? R.minisubs.find(m => m.id === el.reticId) || null : null; };
-    const order = (row) => R.minisubs.indexOf(row);
-    const seen = new Set();
-    for (const startId of Object.keys(adj)) {
-      if (seen.has(startId)) continue;
-      const comp = []; const stack = [startId]; seen.add(startId);
-      while (stack.length) {
-        const id = stack.pop(); comp.push(id);
-        for (const e of adj[id]) if (!seen.has(e.other)) { seen.add(e.other); stack.push(e.other); }
-      }
-      const rows = comp.map(rowOf).filter(Boolean);
-      if (!rows.length) continue;
-      const inComp = new Set(rows.map(r => r.id));
-      const roots = rows.filter(r => !inComp.has(r.mvFedFrom));
-      const rootRow = (roots.length ? roots : rows).sort((a, b) => order(a) - order(b))[0];
-      const rootId = comp.find(id => rowOf(id) === rootRow);
-      rootRow.mvFedFrom = '';
-      if (adj[rootId] && adj[rootId][0]) this._reticFed['ms:' + rootRow.id] = adj[rootId][0].route.id;
-      this._mvSupplyCable(adj, elById, rootId, rootRow, factor);
-      if (rows.length < 2) continue;
-      const visited = new Set([rootId]);
-      const q = [{ id: rootId, parent: rootRow, len: 0, cable: '' }];
-      while (q.length) {
-        const cur = q.shift();
-        for (const e of adj[cur.id] || []) {
-          if (visited.has(e.other)) continue;
-          visited.add(e.other);
-          const len = +(cur.len + (this._routeLenM(e.route, factor) || 0)).toFixed(2);
-          const cable = cur.cable || e.route.cableType || '';
-          const row = rowOf(e.other);
-          if (row && row !== cur.parent) {
-            row.mvFedFrom = cur.parent.id;
-            this._reticFed['ms:' + row.id] = e.route.id;
-            if (len) row.mvLength = this._len('len:mv:' + row.id, len, row.mvLength);
-            if (cable) row.mvCable = cable;
-            summary.mvFeeds = (summary.mvFeeds || 0) + 1;
-            q.push({ id: e.other, parent: row, len: 0, cable: '' });
-          } else {
-            q.push({ id: e.other, parent: cur.parent, len, cable });
-          }
-        }
+    const N = PlanMvNet.build({
+      elements: Object.values(elById), routes: pm.routes,
+      lenM: (r) => this._routeLenM(r, factor),
+      rank: (el, compEls) => {
+        const row = rowOf(el.id); if (!row) return [2, 1e9];
+        const inComp = new Set(compEls.map(e => e.reticId).filter(Boolean));
+        return [inComp.has(row.mvFedFrom) ? 1 : 0, R.minisubs.indexOf(row)];
+      },
+    });
+    for (const net of N.nets) {
+      if (!net.minisubs.some(rowOf)) continue;
+      for (const id of net.minisubs) {
+        const row = rowOf(id), f = net.feeds[id];
+        if (!row || !f) continue;                          // not reached: past an open point at the end of a radial
+        if (f.via) this._reticFed['ms:' + row.id] = f.via;
+        if (f.root) { row.mvFedFrom = ''; continue; }
+        const parent = f.parent ? rowOf(f.parent) : null;
+        if (f.parent && !parent) continue;                 // fed from a minisub Demand does not have yet
+        row.mvFedFrom = parent ? parent.id : '';
+        if (f.len) row.mvLength = this._len('len:mv:' + row.id, f.len, row.mvLength);
+        if (f.cable) row.mvCable = f.cable;
+        if (parent) summary.mvFeeds = (summary.mvFeeds || 0) + 1;
       }
     }
-  },
-
-  // The feeding end of the MV network: the top minisub of a group reached from
-  // an RMU (through joints) carries that supply cable's length and cable.
-  _mvSupplyCable(adj, elById, rootId, rootRow, factor) {
-    const visited = new Set([rootId]);
-    const q = [{ id: rootId, len: 0, cable: '' }];
-    while (q.length) {
-      const cur = q.shift();
-      for (const e of adj[cur.id] || []) {
-        if (visited.has(e.other)) continue;
-        visited.add(e.other);
-        const el = elById[e.other];
-        if (!el || el.type === 'minisub') continue;
-        const len = +(cur.len + (this._routeLenM(e.route, factor) || 0)).toFixed(2);
-        const cable = cur.cable || e.route.cableType || '';
-        if (el.type === 'rmu') {
-          if (len) rootRow.mvLength = this._len('len:mv:' + rootRow.id, len, rootRow.mvLength);
-          if (cable) rootRow.mvCable = cable;
-          return;
-        }
-        q.push({ id: e.other, len, cable });
-      }
-    }
+    PlanMvNet.invalidate();
   },
 
   // ─── Reticulation kept in sync (Settings › Keep workspaces in sync) ───
