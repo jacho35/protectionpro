@@ -121,9 +121,6 @@ def _register_locked(data: RegisterRequest, background: BackgroundTasks, db: Ses
     email = _norm_email(data.email)
     if "@" not in email or len(email) < 3:
         raise HTTPException(status_code=400, detail="A valid email is required")
-    if db.query(User).filter(User.email == email).first():
-        raise HTTPException(status_code=400, detail="An account with that email already exists")
-
     first_user = db.query(User).count() == 0
     setup_key = os.environ.get("BOOTSTRAP_TOKEN", "")
     if first_user and setup_key and not secrets.compare_digest(
@@ -145,6 +142,10 @@ def _register_locked(data: RegisterRequest, background: BackgroundTasks, db: Ses
         if invite.email and _norm_email(invite.email) != email:
             raise HTTPException(status_code=400,
                                 detail="This invite is for a different email address")
+    # Only after the invite (or setup key) checks out: an unauthenticated caller must not be
+    # able to learn which addresses have accounts.
+    if db.query(User).filter(User.email == email).first():
+        raise HTTPException(status_code=400, detail="An account with that email already exists")
 
     user = User(
         email=email,

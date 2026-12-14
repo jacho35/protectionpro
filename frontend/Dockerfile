@@ -5,6 +5,8 @@ RUN rm /etc/nginx/conf.d/default.conf
 
 # Copy custom nginx config
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Writes /etc/nginx/real-ip.conf from PP_TRUSTED_PROXIES at start-up (see nginx.conf)
+COPY real-ip.sh /docker-entrypoint.d/40-real-ip.sh
 
 # Copy frontend files
 COPY index.html /usr/share/nginx/html/

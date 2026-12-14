@@ -14,7 +14,7 @@ import json
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -54,6 +54,36 @@ def public_url(request: Request) -> str:
     proto = request.headers.get("x-forwarded-proto") or request.url.scheme
     host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
     return f"{proto}://{host}"
+
+
+# The token and revoke endpoints are public. Their bodies are a few short urlencoded fields
+# (RFC 6749 §4.1.3 / RFC 7009 §2.1), so they're read here with a hard size cap and never go
+# through the multipart parser.
+MAX_FORM_BYTES = 8 * 1024
+
+
+class _FormError(Exception):
+    pass
+
+
+async def _small_form(request: Request) -> dict:
+    ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if ctype != "application/x-www-form-urlencoded":
+        raise _FormError("Body must be application/x-www-form-urlencoded")
+    try:
+        if int(request.headers.get("content-length") or 0) > MAX_FORM_BYTES:
+            raise _FormError("Request body too large")
+    except ValueError:
+        raise _FormError("Bad Content-Length")
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf += chunk
+        if len(buf) > MAX_FORM_BYTES:
+            raise _FormError("Request body too large")
+    try:
+        return dict(parse_qsl(buf.decode("utf-8"), keep_blank_values=True, max_num_fields=20))
+    except (UnicodeDecodeError, ValueError):
+        raise _FormError("Malformed form body")
 
 
 def _oauth_error(error: str, desc: str = "", status: int = 400):
@@ -267,7 +297,10 @@ def _revoke_grant(db: Session, grant: OAuthGrant, why: str):
 @public.post("/oauth/token")
 async def token(request: Request, db: Session = Depends(get_db)):
     _ip_limit(request, "oauth")
-    form = await request.form()
+    try:
+        form = await _small_form(request)
+    except _FormError as e:
+        return _oauth_error("invalid_request", str(e))
     gt = form.get("grant_type")
     client_id = form.get("client_id") or ""
     now = _now()
@@ -329,7 +362,10 @@ async def token(request: Request, db: Session = Depends(get_db)):
 async def revoke(request: Request, db: Session = Depends(get_db)):
     """RFC 7009: always 200, whether or not the token was known."""
     _ip_limit(request, "oauth")
-    form = await request.form()
+    try:
+        form = await _small_form(request)
+    except _FormError as e:
+        return _oauth_error("invalid_request", str(e))
     digest = _sha(form.get("token") or "")
     grant = db.query(OAuthGrant).filter(
         (OAuthGrant.refresh_hash == digest) | (OAuthGrant.prev_hash == digest)).first()

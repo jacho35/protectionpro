@@ -24,6 +24,7 @@ docker-compose up --build
 - The first account registered on an empty database becomes the administrator. Create it yourself before the server is reachable by anyone else (and again after wiping the data volume). To close the race, set `BOOTSTRAP_TOKEN` in the environment: the first account then needs that value as a setup key.
 - The server speaks plain HTTP on port 8095. Put it behind a reverse proxy that terminates TLS; sign-in tokens and passwords cross the wire in the clear otherwise.
 - The upstream proxy must pass the client address in `X-Forwarded-For` (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). The app's nginx reads it for the sign-in rate limits; without it everyone counts as one address.
+- Set `PP_TRUSTED_PROXIES` to that proxy's address (CIDR allowed, several separated by spaces or commas). Unset, the forwarded header is believed from any private address, so a machine on the LAN that reaches port 8095 directly can choose its own client address and get round the rate limits. `PP_BIND=<address>` publishes port 8095 on that one interface only.
 - Set `SECRET_KEY` (a long random string) in the environment. Without it the token-signing key is kept in the database, so every backup of the database also contains it.
 - The container runs as an unprivileged user and takes ownership of the `/data` volume on start.
 

@@ -10,6 +10,9 @@ services:
       # is generated once and persisted in the DB, so every copy of the database
       # (backups included) also carries the key that signs sign-in tokens.
       - SECRET_KEY=${SECRET_KEY:-}
+      # Recommended: the setup key the first account must give (the setup wizard asks for it).
+      # Unset ⇒ on an empty database whoever registers first becomes the admin.
+      - BOOTSTRAP_TOKEN=${BOOTSTRAP_TOKEN:-}
       # nginx (the only thing that reaches this port) sets X-Real-IP to the client address.
       - PP_TRUST_PROXY=1
       # The one public address of this server (no trailing slash), used as the OAuth issuer
@@ -41,8 +44,13 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: protectionpro-frontend
+    environment:
+      # Addresses (space or comma separated, CIDR allowed) whose X-Forwarded-For is believed:
+      # set it to the TLS proxy's address. Unset ⇒ every private range (any LAN host).
+      - PP_TRUSTED_PROXIES=${PP_TRUSTED_PROXIES:-}
     ports:
-      - "8095:80"
+      # PP_BIND=<address> publishes the port on one interface only (e.g. the one the proxy reaches).
+      - "${PP_BIND:-0.0.0.0}:8095:80"
     depends_on:
       - backend
     restart: unless-stopped
