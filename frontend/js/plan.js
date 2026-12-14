@@ -1072,7 +1072,7 @@ const PlanMarkup = {
       case 'devpath': return `Path: ${elName(t)} — click points, then ✓ Done / Enter to place. Esc cancels.`;
       case 'route': return `Drawing ${rtName(t)} — click points; ✓ Done / Enter finishes, Esc cancels.`;
       case 'trench': return 'Trench — click points; ✓ Done / Enter finishes. Esc cancels.';
-      case 'measurement': return 'Measure — click points; ✓ Done / Enter finishes. Esc cancels.';
+      case 'measurement': return t === 'area' ? 'Measure area — click ≥3 corners; ✓ Done / Enter closes it. Esc cancels.' : 'Measure — click points; ✓ Done / Enter finishes. Esc cancels.';
       case 'room': return t === 'outdoor' ? 'Outdoor area — click ≥3 points; ✓ Done / Enter closes it. Esc cancels.' : 'Room — click the room’s inside corners (the walls go outside); ✓ Done / Enter closes it. Esc cancels.';
       case 'firezone': return 'Fire zone — click the corners round the rooms it covers; Enter or the first corner closes it, Backspace takes a corner back. Esc cancels.';
       case 'roomrect': return 'Rectangle room — click two opposite inside corners (or drag); the walls go outside. Esc cancels.';

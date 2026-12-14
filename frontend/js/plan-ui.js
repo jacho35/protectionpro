@@ -145,6 +145,7 @@ const PlanUI = {
     else if (kind === 'trench') g = `<rect x="2" y="5" width="14" height="8" rx="2" fill="${c}" stroke="${c}" stroke-width="1.2" stroke-dasharray="3 2"/>`;
     else if (kind === 'crossing') g = `<path d="M3 4 V14 M15 4 V14 M3 9 H15" stroke="${c}" stroke-width="2" stroke-linecap="round" fill="none"/>`;
     else if (kind === 'text') g = `<path d="M4 4 H14 M9 4 V14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/>`;
+    else if (kind === 'measurement' && type === 'area') g = `<path d="M3 5 L13 3 L15 13 L5 15 Z" fill="currentColor" fill-opacity=".15" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.5 1.5" stroke-linejoin="round"/>`;
     else if (kind === 'measurement') g = `<path d="M3 12 L12 3 L15 6 L6 15 Z M6 9 L8 11 M9 6 L11 8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/>`;
     else if (kind === 'roomschedule') g = `<path d="M3 3.5 H15 V14.5 H3 Z M3 7 H15 M3 10.5 H15 M7.5 3.5 V14.5" stroke="${c}" stroke-width="1.4" fill="none" stroke-linejoin="round"/>`;
     else if (kind === 'erfdetect' || kind === 'layout' || kind === 'sllayout') g = `<path d="M3 3 H8 V8 H3 Z M10 3 H15 V8 H10 Z M3 10 H8 V15 H3 Z M12.5 10 V15 M10 12.5 H15" stroke="${c}" stroke-width="1.5" fill="none" stroke-linecap="round"/>`;
@@ -310,13 +311,13 @@ const PlanUI = {
     }
     return this._frame('<span class="pf-name">Draw</span>', { head, right: chip, body, footer: this._drawFoot(domain, D) });
   },
-  // The footer: the armed tool (what a click does, Stop), then Text, Measure and (Reticulation) Load types…
+  // The footer: the armed tool (what a click does, Stop), then Text, Measure, Measure area and (Reticulation) Load types…
   _drawFoot(domain, D) {
     D = D || this._drawData(domain);
     const t = typeof PlanTools !== 'undefined' && PlanTools.active, id = t && t.id, opts = (typeof PlanTools !== 'undefined' && PlanTools.opts) || {};
     const el = (ty) => (PLAN_DEFS.element(ty) || {}).name || ty, rt = (ty) => (PLAN_DEFS.route(ty) || {}).name || ty;
     const TITLES = { place: () => 'Placing ' + el(opts.type), array: () => 'Placing ' + el(opts.type) + ' as an array', devpath: () => 'Placing ' + el(opts.type) + ' along a path', route: () => 'Drawing ' + rt(opts.type),
-      trench: () => 'Drawing a trench', crossing: () => 'Drawing a road crossing', measurement: () => 'Measuring', text: () => 'Adding text', erfdetect: () => 'Detect erven', layout: () => 'Auto layout',
+      trench: () => 'Drawing a trench', crossing: () => 'Drawing a road crossing', measurement: () => opts.type === 'area' ? 'Measuring an area' : 'Measuring', text: () => 'Adding text', erfdetect: () => 'Detect erven', layout: () => 'Auto layout',
       sllayout: () => 'Street lighting layout', firezone: () => 'Drawing fire zones', placeSld: () => 'Placing a linked board', placeRetic: () => 'Placing from Demand' };
     let html = '';
     if (id && TITLES[id]) {
@@ -853,8 +854,10 @@ const PlanUI = {
     } else if (kind === 'measurement') {
       // UX-11: a selected measurement now gets a titled panel (length readout +
       // the standard Delete button) instead of a blank pane.
-      const len = (typeof PlanEngine !== 'undefined') ? PlanEngine._polyLen(item.points) : 0;
-      title = 'Measurement — ' + ((typeof PlanEngine !== 'undefined') ? PlanEngine.lenLabel(len) : `${Math.round(len)} px`);
+      const E = typeof PlanEngine !== 'undefined' ? PlanEngine : null, isArea = item.area && item.points.length >= 3;
+      const len = E ? E._polyLen(item.points, isArea) : 0;
+      title = isArea && E ? `Area — ${E.areaLabel(E._polyArea(item.points))} · perimeter ${E.lenLabel(len)}`
+        : 'Measurement — ' + (E ? E.lenLabel(len) : `${Math.round(len)} px`);
       fields = [];
       getVal = () => '';
     } else {

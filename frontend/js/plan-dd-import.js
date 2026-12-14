@@ -180,7 +180,7 @@ const PlanDdImport = {
         for (const ms of (fp.measurements || [])) {
           const src = ms.points || ms.pts;
           if (!Array.isArray(src) || src.length < 2) continue;
-          D.measurements.push({ id: AppState.planGenId('pmms'), points: src.map(p => shift(p.x, p.y)) });
+          D.measurements.push({ id: AppState.planGenId('pmms'), points: src.map(p => shift(p.x, p.y)), ...(ms.area ? { area: true } : {}) });
         }
 
         newFloors.push(floor);

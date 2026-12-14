@@ -1094,12 +1094,45 @@ PlanTools.register(makePolylineTool('trench', '#7c3aed', (pts, opts) => {
   PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps();
 }));
 
-// MEASURE — persisted dimension line/polyline
-PlanTools.register(makePolylineTool('measurement', '#0ea5e9', (pts) => {
-  const m = { id: AppState.planGenId('pmms'), points: pts };
-  AppState.planMarkup.measurements.push(m);
-  PlanMarkup.snapshot(); PlanMarkup.markDirty();
-}));
+// MEASURE — persisted dimension line/polyline. opts.type 'area' measures an area instead: the points close into an
+// outline (`area: true`) labelled with its area and perimeter.
+(() => {
+  const tool = makePolylineTool('measurement', '#0ea5e9', (pts, opts) => {
+    const area = !!(opts && opts.type === 'area');
+    if (area && pts.length < 3) { UI.toast('An area needs at least 3 points.', 'warn'); return; }
+    const m = { id: AppState.planGenId('pmms'), points: pts };
+    if (area) m.area = true;
+    AppState.planMarkup.measurements.push(m);
+    PlanMarkup.snapshot(); PlanMarkup.markDirty();
+  });
+  const base = tool.drawOverlay;
+  // While drawing: the outline closes back to the first point (area) and the running length or area is shown at the pointer.
+  tool.drawOverlay = function (ctx, zoom) {
+    const area = this._opts && this._opts.type === 'area';
+    const pts = this._pts ? this._pts.concat(this._hover ? [this._hover] : []) : null;
+    if (area && pts && pts.length >= 3) {
+      ctx.save();
+      ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.closePath();
+      ctx.globalAlpha = 0.1; ctx.fillStyle = '#0ea5e9'; ctx.fill(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#0ea5e9'; ctx.lineWidth = 1 / zoom; ctx.setLineDash([3 / zoom, 3 / zoom]);
+      ctx.beginPath(); ctx.moveTo(pts[pts.length - 1].x, pts[pts.length - 1].y); ctx.lineTo(pts[0].x, pts[0].y); ctx.stroke();
+      ctx.restore();
+    }
+    base.call(this, ctx, zoom);
+    if (pts && pts.length >= 2 && this._hover) {
+      const txt = area ? (pts.length >= 3 ? PlanEngine.areaLabel(PlanEngine._polyArea(pts)) : '') : PlanEngine.lenLabel(PlanEngine._polyLen(pts));
+      if (txt) {
+        ctx.save();
+        ctx.font = `600 ${11 / zoom}px system-ui, sans-serif`; ctx.fillStyle = '#0369a1';
+        ctx.fillText(txt, this._hover.x + 10 / zoom, this._hover.y - 8 / zoom);
+        ctx.restore();
+      }
+    }
+  };
+  PlanTools.register(tool);
+})();
 
 // ROOM — closed-polygon zone (Enter closes; needs ≥3 points). opts.type 'outdoor'
 // makes it an outdoor area for the lighting calculation.

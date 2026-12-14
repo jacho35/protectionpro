@@ -876,6 +876,7 @@ const PlanEngine = {
 
   _drawMeasurement(ctx, m, selected) {
     if (!m.points || m.points.length < 2) return;
+    if (m.area && m.points.length >= 3) return this._drawAreaMeasurement(ctx, m, selected);
     ctx.save();
     ctx.strokeStyle = PLAN_DEFS.annotations.measurement.color;
     ctx.lineWidth = (selected ? 2 : 1.5) / this.view.zoom;
@@ -894,7 +895,54 @@ const PlanEngine = {
     ctx.restore();
   },
 
-  _polyLen(pts) {
+  // An area measurement (`m.area`): the closed outline, a light fill, and its area and perimeter at the middle.
+  _drawAreaMeasurement(ctx, m, selected) {
+    const z = this.view.zoom, col = PLAN_DEFS.annotations.measurement.color, pts = m.points;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    ctx.globalAlpha = selected ? 0.18 : 0.1; ctx.fillStyle = col; ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = col; ctx.lineWidth = (selected ? 2 : 1.5) / z;
+    ctx.setLineDash([6 / z, 4 / z]); ctx.stroke(); ctx.setLineDash([]);
+    const c = this._polyCentroid(pts), fpx = 11 / z;
+    ctx.font = `600 ${fpx}px system-ui, sans-serif`; ctx.fillStyle = col; ctx.textAlign = 'center';
+    ctx.fillText(this.areaLabel(this._polyArea(pts)), c.x, c.y);
+    ctx.font = `${fpx * 0.9}px system-ui, sans-serif`;
+    ctx.fillText('perimeter ' + this.lenLabel(this._polyLen(pts, true)), c.x, c.y + fpx * 1.2);
+    ctx.restore();
+  },
+
+  // Shoelace area of a closed outline, in world units².
+  _polyArea(pts) {
+    let a = 0;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
+    return Math.abs(a) / 2;
+  },
+
+  // The area's centroid (falls back to the mean of the corners for a degenerate outline).
+  _polyCentroid(pts) {
+    let a = 0, cx = 0, cy = 0;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const f = pts[j].x * pts[i].y - pts[i].x * pts[j].y;
+      a += f; cx += (pts[j].x + pts[i].x) * f; cy += (pts[j].y + pts[i].y) * f;
+    }
+    if (Math.abs(a) < 1e-9) return { x: pts.reduce((s, p) => s + p.x, 0) / pts.length, y: pts.reduce((s, p) => s + p.y, 0) / pts.length };
+    return { x: cx / (3 * a), y: cy / (3 * a) };
+  },
+
+  // An area in world units² as m² on a scaled plan (ha above 10 000 m²), else px².
+  areaLabel(px2) {
+    const f = this.factor();
+    if (!f) return `${Math.round(px2)} px²`;
+    const m2 = px2 * f * f;
+    return m2 >= 10000 ? `${(m2 / 10000).toFixed(3)} ha (${Math.round(m2).toLocaleString()} m²)` : `${m2.toFixed(m2 < 100 ? 2 : 1)} m²`;
+  },
+
+  _polyLen(pts, closed) {
+    if (closed && pts.length > 2) return this._polyLen(pts) + Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y);
     let d = 0;
     for (let i = 1; i < pts.length; i++) d += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
     return d;
@@ -1059,8 +1107,9 @@ const PlanEngine = {
     const ms = AppState.planMarkup.measurements || [];
     for (let i = ms.length - 1; i >= 0; i--) {
       const m = ms[i];
-      for (let s = 1; s < (m.points || []).length; s++) {
-        if (this._distToSeg(pt, m.points[s - 1], m.points[s]) <= tol) { out.push(m); break; }
+      const P = m.points || [], segs = m.area && P.length >= 3 ? P.length : P.length - 1;   // an area also has its closing side
+      for (let s = 1; s <= segs; s++) {
+        if (this._distToSeg(pt, P[s - 1], P[s % P.length]) <= tol) { out.push(m); break; }
       }
     }
     return out;

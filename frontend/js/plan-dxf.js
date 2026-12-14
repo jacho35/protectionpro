@@ -445,7 +445,7 @@ const PlanDXF = {
         holes: typeof PlanSpace !== 'undefined' ? PlanSpace.holesOf(rm).flatMap(fp => [fp.outer, ...fp.inner]).map(r => r.map(p => [p.x, p.y])) : [] }));   // the building cut out of an outdoor area
     const dimCol = this._hex(PLAN_DEFS.annotations && PLAN_DEFS.annotations.measurement && PLAN_DEFS.annotations.measurement.color) || '#0f766e';
     const measurements = (pm.measurements || []).filter(m => m.points && m.points.length >= 2)
-      .map(m => ({ pts: m.points.map(p => [p.x, p.y]), color: dimCol }));
+      .map(m => ({ pts: m.points.map(p => [p.x, p.y]), color: dimCol, ...(m.area && m.points.length >= 3 ? { closed: true } : {}) }));
     const xst = (PLAN_DEFS.crossings && PLAN_DEFS.crossings.style) || {};
     const crossings = (pm.crossings || []).filter(c => c.p1 && c.p2)
       .map(c => ({ p1: [c.p1.x, c.p1.y], p2: [c.p2.x, c.p2.y], size: c.size || '', name: c.name || '', color: this._hex((xst[c.size] || {}).color || (PLAN_DEFS.crossings && PLAN_DEFS.crossings.color)),
