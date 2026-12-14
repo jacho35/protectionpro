@@ -76,4 +76,13 @@ ok('the DXF block: prims fill the art box, the block name round-trips the type a
   assert.strictEqual(S.fromVariant('rubbish'), null);
 });
 
+ok('the dimension lines measure the overall site (fence included) by default, the building on request', () => {
+  const texts = (props) => { const out = []; const ctx = new Proxy({ measureText: () => ({ width: 10 }), fillText: (s) => out.push(s) }, { get: (o, k) => k in o ? o[k] : () => {}, set: () => true });
+    S.draw(ctx, sub(props), { color: '#000000', zoom: 1 }); return out.filter(s => / m$/.test(s)); };
+  assert.deepStrictEqual(texts({}), ['18.0 m', '13.0 m']);                       // 14 × 9 building, 2 m yard
+  assert.deepStrictEqual(texts({ dimsOn: 'building' }), ['14.0 m', '9.0 m']);
+  assert.deepStrictEqual(texts({ fence: false }), ['14.0 m', '9.0 m']);           // no fence: the site is the building
+  assert(/site 18\.0 × 13\.0 m/.test(S.areaNote(sub({}))));
+});
+
 console.log(`\n${n} passed`);
