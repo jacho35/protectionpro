@@ -97,9 +97,9 @@ select.pf-chip { border: 0; padding-right: 4px; cursor: pointer; max-width: 150p
 .pf-armed > div { flex: 1; min-width: 0; }
 .pf-armed b { display: block; font-size: 13px; color: var(--text-primary); }
 .pf-armed span { display: block; font-size: 12px; color: var(--text-secondary); line-height: 1.4; }
-.pf-tools { display: flex; gap: 6px; }
+.pf-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }   /* Text, Measure, Measure area (and Load types…): two a row */
 .pf-armed + .pf-tools { padding-top: 8px; border-top: 1px solid var(--border-color); }
-.plan-palette .pf-tools .pf-row { flex: 1; justify-content: center; min-height: 34px; border: 1px solid var(--border-color); background: var(--bg-primary); gap: 6px; padding: 0 8px; }
+.plan-palette .pf-tools .pf-row { flex: 1; justify-content: center; white-space: nowrap; min-height: 34px; border: 1px solid var(--border-color); background: var(--bg-primary); gap: 6px; padding: 0 8px; }
 .plan-palette .pf-tools .pf-row .pf-glyph { width: 16px; height: 16px; }
 .plan-palette .pf-tools .pf-row.armed::after { content: none; }
 .plan-palette .pf-tools .pf-btn { flex: 1; }

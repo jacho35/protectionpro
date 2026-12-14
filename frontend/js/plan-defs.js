@@ -515,6 +515,7 @@ const PLAN_DEFS = {
     // escape routes are drawn on the Lighting tab (lightingTools below).
     push('Annotate', { type: 'text', kind: 'text', name: 'Text', color: '#111827' });
     push('Annotate', { type: 'measurement', kind: 'measurement', name: 'Measure', color: this.annotations.measurement.color });
+    push('Annotate', { type: 'area', kind: 'measurement', name: 'Measure area', color: this.annotations.measurement.color });
     return [...groups.entries()].map(([label, items]) => ({ label, items }));
   },
 

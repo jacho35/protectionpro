@@ -661,8 +661,9 @@ def build_dxf(payload: Dict[str, Any], load_image=None, notes: List[str] | None 
     for m in payload.get("measurements", []):
         pts = [(X(p[0]), Y(p[1])) for p in m.get("pts", [])]
         if len(pts) >= 2:
-            ent = msp.add_lwpolyline(pts, dxfattribs={"layer": L_DIM, **_color_attribs(m.get("color"), layer_hex.get(L_DIM))})
-            _set_meta(ent, {"KIND": "measurement"})
+            closed = bool(m.get("closed")) and len(pts) >= 3   # a Measure area outline
+            ent = msp.add_lwpolyline(pts, close=closed, dxfattribs={"layer": L_DIM, **_color_attribs(m.get("color"), layer_hex.get(L_DIM))})
+            _set_meta(ent, {"KIND": "area" if closed else "measurement"})
     # The WiFi tab's predicted-signal contours: one polyline per line, its level in the name tag and a label on the first point.
     L_WIFI = fixed["wifi"]
     for z in payload.get("wifiZones", []):

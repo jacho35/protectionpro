@@ -292,3 +292,10 @@ def test_outdoor_area_writes_its_cut_out():
     room = {"label": "Yard", "pts": [[0, 0], [400, 0], [400, 400], [0, 400]], "holes": [[[100, 100], [300, 100], [300, 300], [100, 300]]]}
     doc = _read(build_dxf(_payload(rooms=[room])))
     assert len(doc.modelspace().query("LWPOLYLINE[layer=='EL_ROOMS']")) == 2
+
+
+def test_measure_area_is_a_closed_polyline_a_measurement_stays_open():
+    doc = _read(build_dxf(_payload(measurements=[{"pts": [[0, 0], [100, 0], [100, 50]], "color": "#0ea5e9", "closed": True},
+                                                  {"pts": [[0, 0], [100, 0], [100, 50]], "color": "#0ea5e9"}])))
+    dims = [e for e in doc.modelspace().query("LWPOLYLINE") if e.dxf.layer == "EL_DIM"]
+    assert sorted(e.closed for e in dims) == [False, True]
