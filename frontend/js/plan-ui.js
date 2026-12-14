@@ -35,10 +35,11 @@ const PlanUI = {
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
       const b = paletteEl.querySelector('[data-role="search"]'); if (b) { e.preventDefault(); b.focus(); }
     });
-    propsEl.addEventListener('change', (e) => this._onPropsChange(e));
-    propsEl.addEventListener('input', (e) => this._onPropsChange(e));
+    propsEl.addEventListener('change', (e) => { if (e.target.closest('[data-mve]') && typeof PlanMvErf !== 'undefined') { PlanMvErf.onProps(e); return; } this._onPropsChange(e); });
+    propsEl.addEventListener('input', (e) => { if (e.target.closest('[data-mve]')) return; this._onPropsChange(e); });
     propsEl.addEventListener('click', (e) => {
       if (e.target.closest('[data-role="delete"]')) { PlanMarkup.deleteSelected(); return; }
+      if (e.target.closest('[data-mve]') && typeof PlanMvErf !== 'undefined') { PlanMvErf.onProps(e); return; }
       const mvb = e.target.closest('[data-mvn-act]');
       if (mvb && typeof PlanMvNet !== 'undefined') { PlanMvNet.onPanelClick(e); return; }
       if (typeof PlanWalls !== 'undefined' && e.target.closest('[data-pw]') && PlanWalls.onPanel(e)) return;
@@ -887,6 +888,7 @@ const PlanUI = {
     html += this._defaultCableButton(item, kind);
     this._pendingVerdicts = '';
     html += this._demandBlock(item, kind);
+    if (kind === 'element' && typeof PlanMvErf !== 'undefined') html += item.type === 'erf' ? PlanMvErf.erfPanelHtml(item) : PlanMvErf.minisubPanelHtml(item);   // the erf's Supply; the MV erf a minisub supplies
     if (kind === 'element' && typeof PlanMvNet !== 'undefined') html += PlanMvNet.propsHtml(item);   // its MV network, position and neighbours
     html += this._demandLinkField(item, kind);
     html += this._roadLightBlock(item, kind);
@@ -1363,6 +1365,7 @@ const PlanUI = {
     if (kind === 'route') return this._demandRouteBlock(item);
     if (typeof Retic === 'undefined' || !AppState.reticulation) return '';
     if (kind !== 'element' || !['erf', 'kiosk', 'minisub'].includes(item.type)) return '';
+    if (typeof PlanMvErf !== 'undefined' && PlanMvErf.isMv(item)) return '';   // its demand is its NMD, on its minisubs (the Supply card)
     const R = AppState.reticulation, res = AppState.reticResults;
     const rows = [], chips = [];
     const row = (k, v, cls) => rows.push(`<div class="plan-demand-row${cls ? ' ' + cls : ''}"><span>${escHtml(k)}</span><b>${v}</b></div>`);
@@ -1794,6 +1797,7 @@ const PlanUI = {
   _demandLinkField(item, kind) {
     if (kind !== 'element' || typeof PlanSync === 'undefined' || !AppState.reticulation) return '';
     if (!['minisub', 'kiosk', 'erf'].includes(item.type)) return '';
+    if (typeof PlanMvErf !== 'undefined' && PlanMvErf.isMv(item)) return '';   // an erf supplied at MV has no kiosk erf row to link to
     const cands = PlanSync.demandLinkCandidates(item);
     const live = !!PlanSync._demandRow(item);
     let opts = `<option value=""${live ? '' : ' selected'}>— not linked —</option>`;

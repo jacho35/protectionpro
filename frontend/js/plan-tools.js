@@ -497,6 +497,9 @@ PlanTools.register({
     if (this._drag && this._drag.moved && this._drag.kind === 'wallmove') PlanWalls.rebuild();
     if (this._drag && this._drag.moved && this._drag.kind === 'ridge') { const r = this._drag.roof; this._drag = null; PlanSolar.afterSlopeEdit(r); return; }
     if (this._drag && this._drag.moved && this._drag.kind === 'vertex') PlanMarkup.reconcileRoutes(new Set([this._drag.route.fromId, this._drag.route.toId].filter(Boolean)));   // a bend moved: an end on a substation follows it round the outline
+    if (this._drag && this._drag.moved && this._drag.kind === 'element' && typeof PlanMvErf !== 'undefined') {   // minisubs moved into an erf supplied at MV
+      PlanMvErf.afterPlaced([...PlanMarkup.selectedIds].map(id => PlanMarkup.findEntityById(id)).filter(f => f && f.kind === 'element').map(f => f.item).concat([this._drag.el]));
+    }
     if (this._drag && this._drag.moved) { PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps(); }
     this._drag = null;
     this._maybeTapDrawer(pt);
@@ -689,6 +692,7 @@ PlanTools.register({
     };
     AppState.planMarkup.elements.push(el);
     PlanMarkup.selectOnly(el.id);
+    if (typeof PlanMvErf !== 'undefined') PlanMvErf.afterPlaced([el]);   // a minisub dropped in an erf supplied at MV supplies it
     PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps();
     PlanEngine.requestDraw({ fg: true });
   },

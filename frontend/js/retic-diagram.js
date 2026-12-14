@@ -956,7 +956,9 @@ const ReticDiagram = {
     const W = this.NODE_W, H = this.NODE_H;
     const name = this._trunc((ms && ms.name) || 'Minisub', 24);
     const l1 = mr ? `${mr.totalKVA} kVA · ${mr.currentA} A` : '—';
-    const l2 = mr ? `${mr.conns} conns · ${mr.numKiosks} kiosk${mr.numKiosks === 1 ? '' : 's'}` : '—';
+    // An erf supplied at MV (site plan): the minisub carries its share of the erf's NMD — shown in place of the kiosk count when it feeds none.
+    const mvc = typeof PlanMvErf !== 'undefined' ? PlanMvErf.demandByRow()[n.id] : null;
+    const l2 = mvc && !(mr && mr.numKiosks) ? `${mvc.erf} · MV customer` : mr ? `${mr.conns} conns · ${mr.numKiosks} kiosk${mr.numKiosks === 1 ? '' : 's'}` : '—';
     const supply = ms && !ms.mvFedFrom && !tree.mvInfo[n.id] && ms.mvLength
       ? [this._cableShort(ms.mvCable), `${ms.mvLength} m`].filter(Boolean).join(' · ') : '';
     // Erven per phase, same chips as a kiosk ("?" only when some have no phase set).
@@ -977,8 +979,8 @@ const ReticDiagram = {
       ERVEN_R: pc.Red, ERVEN_W: pc.White, ERVEN_B: pc.Blue, ERVEN_3P: pc['3 Phase'], ERVEN_UNASSIGNED: pc.other,
       CONNS: mr ? mr.conns : '', KIOSKS: mr ? mr.numKiosks : '', EARTHING: (ms && ms.earthing) || 'TN-S',
       MV_FED_FROM: this._nodeName(tree, ms && ms.mvFedFrom) || 'MV supply', MV_CABLE: (ms && ms.mvCable) || '',
-      MV_LENGTH_M: (ms && ms.mvLength) || '' };
-    return `<g><title>${this._esc(`${name} — diversified demand ${l1}; ${l2}\nErven: R ${pc.Red}, W ${pc.White}, B ${pc.Blue}, 3-phase ${pc['3 Phase']}${pc.other ? `, unassigned ${pc.other}` : ''}`)}</title>
+      MV_LENGTH_M: (ms && ms.mvLength) || '', MV_CUSTOMER: mvc ? `${mvc.erf} ${Math.round(mvc.kva)} kVA` : '' };
+    return `<g><title>${this._esc(`${name} — diversified demand ${l1}; ${l2}${mvc ? `\nSupplies ${mvc.erf} at MV: ${Math.round(mvc.kva)} kVA of its ${Math.round(mvc.nmd)} kVA NMD` : ''}\nErven: R ${pc.Red}, W ${pc.White}, B ${pc.Blue}, 3-phase ${pc['3 Phase']}${pc.other ? `, unassigned ${pc.other}` : ''}`)}</title>
       <g data-dxf-block="MINISUB" data-dxf-at="${n.x},${n.y}" data-dxf-attrs="${this._esc(JSON.stringify(dxf))}">
       <rect x="${n.x}" y="${n.y}" width="${W}" height="${H}" rx="6" fill="${P.msBody}" stroke="${P.border}"/>
       <path d="M ${n.x} ${n.y + 6} a 6 6 0 0 1 6 -6 h ${W - 12} a 6 6 0 0 1 6 6 v 15 h -${W} z" fill="${P.msHead}"/>

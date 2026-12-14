@@ -1463,7 +1463,7 @@ const PlanLayoutUI = {
     const pm = AppState.planMarkup, f = PlanEngine.factor(), L = this.cfg();
     if (!f) return { err: 'Calibrate the plan first: the layout works in metres.' };
     const erven = pm.elements.filter(e => e.type === 'erf' && Array.isArray(e.boundary) && e.boundary.length >= 3)
-      .map(e => ({ id: e.id, poly: e.boundary.map(p => [p.x * f, p.y * f]), unserviced: !!(e.props && e.props.unserviced) }));
+      .map(e => ({ id: e.id, poly: e.boundary.map(p => [p.x * f, p.y * f]), unserviced: !!(e.props && (e.props.unserviced || e.props.supply === 'mv')) }));   // an MV erf (PlanMvErf) takes no LV service: the cables go round it like an unserviced one
     const sr = this.streetsOnPlan();
     if (!sr.length) return { err: 'Draw the roads first: pick Road centreline in the Routes group and click along each road.' };
     if (!erven.length) return { err: 'No erf has a boundary yet. Run Detect erven first (it keeps each erf\'s boundary).' };
