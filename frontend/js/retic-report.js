@@ -89,6 +89,30 @@ const ReticReport = {
       });
     }
 
+    // ── Bulk LV erven (plan-mverf.js): one cable straight off a minisub, their NMD and the checks on the cable ──
+    const bulk = typeof PlanMvErf !== 'undefined' ? PlanMvErf.bulkList() : [];
+    if (bulk.length) {
+      const y0 = doc.lastAutoTable ? doc.lastAutoTable.finalY + 8 : margin + 28;
+      doc.setFontSize(12); doc.setFont('helvetica', 'bold');
+      doc.text('Bulk LV Erven', margin, y0);
+      doc.setFontSize(10); doc.setFont('helvetica', 'normal');
+      doc.autoTable({
+        startY: y0 + 3,
+        margin: { left: margin, right: margin },
+        head: [['Erf', 'Fed from', 'NMD (kVA)', 'Current (A)', 'Supply cable', 'Length (m)', 'Volt drop', 'Earth-fault loop']],
+        body: bulk.map(b => {
+          const vd = PlanMvErf.bulkVd(b), e = PlanMvErf.bulkEarth(b.erf), l = e && e.loop;
+          return [PlanMvErf.erfLabel(b.erf), b.ms ? b.ms.name || 'Minisub' : '—', b.nmd ? String(Math.round(b.nmd)) : '—', b.nmd ? String(Math.round(b.amps)) : '—',
+            b.cable || '—', b.len ? String(Math.round(b.len.m)) : '—', vd ? `${vd.vd.toFixed(2)}% (${vd.ok ? 'OK' : 'over'} ${vd.lim}%)` : '—',
+            l ? `${l.status === 'pass' ? 'Pass' : l.status === 'fail' ? 'FAIL' : '—'}${l.zsOhm != null ? ` · Zs ${l.zsOhm} Ω` : ''}` : '—'];
+        }),
+        styles: { fontSize: 8, cellPadding: 1.5 },
+        headStyles: { fillColor: [0, 120, 215], textColor: 255, fontStyle: 'bold' },
+        alternateRowStyles: { fillColor: [245, 245, 245] },
+        columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 5: { halign: 'right' } },
+      });
+    }
+
     // ── Per-kiosk demand schedule ──
     const byId = {};
     for (const kr of res.kiosks) byId[kr.kioskId] = kr;

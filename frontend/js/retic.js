@@ -155,9 +155,10 @@ const Retic = {
   _directSummaryRows(ms) {
     if (typeof PlanLoads === 'undefined') return '';
     const dm = PlanLoads.demandByRow();
-    const direct = (+ms.streetLightKVA || 0) + (dm[ms.id] ? dm[ms.id].kva : 0);
+    const bk = typeof PlanMvErf !== 'undefined' ? PlanMvErf.bulkByRow()[ms.id] : null;
+    const direct = (+ms.streetLightKVA || 0) + (dm[ms.id] ? dm[ms.id].kva : 0) + (bk ? bk.kva : 0);
     const viaK = this.kiosks.filter(k => this._rootOf(k.id) === ms.id).reduce((a, k) => a + (dm[k.id] ? dm[k.id].kva : 0), 0);
-    return (direct > 0 ? `<div class="summary-row"><span class="k" title="Street lighting and custom loads fed straight from this minisub's LV board (listed at the top of the kiosk list). Included in its demand.">Fed direct</span><span class="v">${direct.toFixed(1)} kVA</span></div>` : '')
+    return (direct > 0 ? `<div class="summary-row"><span class="k" title="Street lighting, custom loads and bulk LV erven fed straight from this minisub's LV board (listed at the top of the kiosk list). Included in its demand.">Fed direct</span><span class="v">${direct.toFixed(1)} kVA</span></div>` : '')
       + (viaK > 0 ? `<div class="summary-row"><span class="k" title="Custom loads fed from this minisub's kiosks (listed on each kiosk). Included in its demand.">Custom loads via kiosks</span><span class="v">${viaK.toFixed(1)} kVA</span></div>` : '');
   },
   // A minisub that supplies an erf at MV (site plan, PlanMvErf): the erf, its NMD share and the loading it gives.
@@ -475,21 +476,47 @@ const Retic = {
     const rows = (o.loads || []).map(l => this._loadRowHtml(o, l)).join('');
     if (!rows && !extraRows) return '';
     return `<table class="erf-table load-table">
-      <thead><tr><th>Load</th><th>Type</th><th title="Blank = the load type's rating">kW</th><th title="Diversity factor of the load type">Div.</th><th>Supply cable</th><th title="Measured on the site plan when the load is drawn">Length (m)</th><th title="kW ÷ pf × diversity">kVA</th><th title="Motor starting check: voltage at the motor terminals and dip on the supply path">Starting</th><th></th></tr></thead>
+      <thead><tr><th>Load</th><th>Type</th><th title="Blank = the load type's rating">kW</th><th title="Diversity factor of the load type">Div.</th><th>Supply cable</th><th title="Measured on the site plan when the load is drawn">Length (m)</th><th title="kW ÷ pf × diversity">kVA</th><th title="Motor starting check (voltage at the motor terminals and dip on the supply path); for a bulk LV erf, the volt drop and earth-fault loop on its cable">Check</th><th></th></tr></thead>
       <tbody>${extraRows || ''}${rows}</tbody></table>`;
+  },
+  // A bulk LV erf in its minisub's "Fed directly from" table (PlanMvErf): the erf is the source of truth, these write to it.
+  _bulkRowHtml(ms, b) {
+    const id = escHtml(b.erf.id), a = `data-action="bulk-erf" data-erf="${id}"`, lbl = PlanMvErf.erfLabel(b.erf);
+    const go = typeof Links !== 'undefined' ? Links.markHtml('plan:' + b.erf.id, 'retic:' + ms.id, 'Show on plan ›', 'retic-plan-tag retic-plan-link') : '';
+    const vd = PlanMvErf.bulkVd(b), lenTxt = b.len ? `${Math.round(b.len.m)}` : '—';
+    const lenTip = b.len ? (b.len.from === 'drawn' ? 'Measured on the cable drawn on the site plan' : b.len.from === 'straight' ? 'Straight line from the minisub on the site plan: draw the cable for its route' : 'Typed on the erf') : 'Set the plan scale or draw the cable';
+    const drawn = PlanMvErf.bulkDrawn(b.erf);
+    return `<tr class="load-bulk" data-bulk-row="${id}">
+      <td data-cell="name" data-label="Load">${escHtml(lbl)} · Bulk LV ${go}</td>
+      <td data-cell="type" data-label="Type"><span class="retic-hint" title="Notified maximum demand: fixed, undiversified">NMD (kVA)</span></td>
+      <td colspan="2"></td>
+      <td data-cell="cable" data-label="Supply cable"><select ${a} data-field="cable" data-cable-select${drawn ? ' title="Writes to the cable drawn on the site plan"' : ''}>${this._cableOptions(b.cable)}</select></td>
+      <td data-cell="len" data-label="Length (m)"><span title="${escHtml(lenTip)}">${lenTxt}</span></td>
+      <td data-cell="kva" data-label="kVA" class="vd-cell"><input type="number" min="0" step="10" ${a} data-field="nmd" value="${numAttr(b.nmd || '')}" placeholder="NMD" aria-label="Notified maximum demand of ${escHtml(lbl)} (kVA)"></td>
+      <td data-cell="chk" data-label="Check" data-earth-direct="${id}">${this._bulkCheckHtml(b)}</td>
+      <td data-cell="act"></td>
+    </tr>`;
+  },
+  // Volt drop and earth-fault loop pills of a bulk LV erf's cable.
+  _bulkCheckHtml(b) {
+    const vd = PlanMvErf.bulkVd(b), e = PlanMvErf.bulkEarth(b.erf);
+    const v = vd ? this._earthPill(vd.ok ? 'pass' : 'fail', `VD ${vd.vd.toFixed(1)} %`, `Volt drop at ${Math.round(b.amps)} A (the NMD) over ${Math.round(b.len.m)} m; limit ${vd.lim} %, the feeder limit`) : '';
+    const ea = e && e.loop ? this._earthPill(this._earthStatus(e), this._earthText(e) || 'earth', 'Earth-fault loop from the transformer. ' + this._earthTip(e)) : '';
+    return [v, ea].filter(Boolean).join(' ');
   },
   // "Fed directly from <minisub>": its own street lighting and custom loads, above its kiosks.
   _directBlocksHtml() {
     if (typeof PlanLoads === 'undefined') return '';
     const dem = PlanLoads.demandByRow();
     return this.minisubs.map(ms => {
-      const sl = +ms.streetLightKVA || 0, d = dem[ms.id], total = sl + (d ? d.kva : 0);
+      const bulk = typeof PlanMvErf !== 'undefined' ? PlanMvErf.bulkList().filter(b => b.row === ms.id) : [];
+      const sl = +ms.streetLightKVA || 0, d = dem[ms.id], total = sl + (d ? d.kva : 0) + bulk.reduce((a, b) => a + (b.nmd || 0), 0);
       const slRow = sl > 0 ? `<tr class="load-sl"><td data-cell="name" data-label="Load">Street lighting ${this._slMarkHtml(ms)}</td><td data-cell="type" data-label="Type"><span class="retic-hint">Fixed kVA</span></td><td colspan="4"></td><td data-cell="kva" data-label="kVA" class="vd-cell">${sl.toFixed(1)}</td><td></td><td></td></tr>` : '';
       return `<div class="retic-direct" data-ms-direct="${escHtml(ms.id)}">
         <div class="retic-direct-head"><b>Fed directly from ${escHtml(ms.name || 'minisub')}</b>
-          <span class="retic-hint">street lighting and custom loads on its LV board</span>
+          <span class="retic-hint">street lighting, custom loads and bulk LV erven on its LV board</span>
           <span class="retic-direct-tot">${total ? total.toFixed(1) + ' kVA' : ''}</span></div>
-        ${this._loadsTableHtml(ms, slRow)}
+        ${this._loadsTableHtml(ms, slRow + bulk.map(b => this._bulkRowHtml(ms, b)).join(''))}
         <div class="retic-toolbar" style="margin-top:6px">
           <button class="retic-btn" data-action="add-load" data-owner="${escHtml(ms.id)}">+ Custom load</button>
           <button class="retic-btn" data-action="load-types" title="Define pumps, motors and other loads: rating, voltage, power factor, diversity, starting method">Load types…</button>
@@ -617,6 +644,18 @@ const Retic = {
       return;
     }
 
+    if (action === 'bulk-erf' && typeof PlanMvErf !== 'undefined') {
+      const erf = PlanMvErf._el(t.dataset.erf);
+      if (!erf) return;
+      erf.props = erf.props || {};
+      if (t.dataset.field === 'nmd') { const v = parseFloat(t.value); if (v > 0) erf.props.nmdKva = v; else delete erf.props.nmdKva; }
+      else if (t.dataset.field === 'cable') { const d = PlanMvErf.bulkDrawn(erf); if (d) d.route.cableType = t.value; else erf.props.cableType = t.value; }
+      PlanMvErf._commit();
+      this._markDirty();
+      this.renderKiosks();
+      this.recompute();
+      return;
+    }
     if (action === 'load-field') {
       const o = this._loadOwner(t.dataset.owner);
       const l = o && (o.loads || []).find(x => x.id === t.dataset.load);
@@ -1869,7 +1908,8 @@ const Retic = {
     if (!R) return '';
     const cl = (typeof PlanLoads !== 'undefined') ? PlanLoads.demandByRow() : {};
     const mvc = (typeof PlanMvErf !== 'undefined') ? PlanMvErf.demandByRow() : {};   // the share of an MV erf's NMD each minisub carries
-    return AppState._hashText(JSON.stringify([R.settings, R.minisubs, R.kiosks, cl, mvc, (typeof PlanLoads !== 'undefined') ? PlanLoads.motorsForDemand() : null],
+    const blk = (typeof PlanMvErf !== 'undefined') ? PlanMvErf.bulkList().map(b => [b.erf.id, b.row, b.nmd, b.cable, b.earth, b.protection, b.len && Math.round(b.len.m * 10)]) : [];   // bulk LV erven: their NMD and cable
+    return AppState._hashText(JSON.stringify([R.settings, R.minisubs, R.kiosks, cl, mvc, blk, (typeof PlanLoads !== 'undefined') ? PlanLoads.motorsForDemand() : null],
       (k, v) => (k === 'collapsed' || k === 'sldOff' ? undefined : v)));
   },
   _resSig: null,
@@ -1911,7 +1951,10 @@ const Retic = {
       // An erf supplied at MV (PlanMvErf): its NMD shared between its minisubs, a fixed load on each.
       const mvc = (typeof PlanMvErf !== 'undefined') ? PlanMvErf.demandByRow() : {};
       const withMv = (rows) => rows.map(r => mvc[r.id] ? { ...r, mvCustomerKVA: mvc[r.id].kva } : r);
-      const res = await API.runAdmd(payload, withCl(this.kiosks), withMv(withCl(this.minisubs)));
+      // A bulk LV erf: its NMD, fixed on the minisub it is fed from.
+      const blk = (typeof PlanMvErf !== 'undefined') ? PlanMvErf.bulkByRow() : {};
+      const withBulk = (rows) => rows.map(r => blk[r.id] ? { ...r, bulkLvKVA: blk[r.id].kva } : r);
+      const res = await API.runAdmd(payload, withCl(this.kiosks), withBulk(withMv(withCl(this.minisubs))));
       const prevEarth = AppState.reticResults && AppState.reticResults.earth;
       const prevMotor = AppState.reticResults && AppState.reticResults.motorStart;
       AppState.reticResults = res;
@@ -2969,6 +3012,12 @@ const Retic = {
           id: ms.id, name: ms.name, earthing: ms.earthing || 'TN-S',
           tx: e ? { kva: tx.kva, zPercent: e.z_percent, xrRatio: e.x_r_ratio, vLvKv: e.voltage_lv_kv } : null,
           device: null,
+          // Bulk LV erven fed straight off its LV board (site plan): their cable's loop from the transformer.
+          direct: (!src && typeof PlanMvErf !== 'undefined' ? PlanMvErf.bulkList().filter(b => b.row === ms.id) : []).map(b => ({
+            id: b.erf.id, name: PlanMvErf.erfLabel(b.erf),
+            device: this._protectionDevice({ protection: b.protection }),
+            cable: this._cableDict(b.cable), earth: this._cableDict(b.earth), lengthM: b.len ? +b.len.m.toFixed(1) : 0,
+          })),
         };
       }),
       kiosks: kiosks.map(k => ({
@@ -3040,7 +3089,8 @@ const Retic = {
   },
 
   async _doEarth() {
-    if (!this.kiosks.length || !AppState.reticResults) return;
+    const bulk = typeof PlanMvErf !== 'undefined' && PlanMvErf.bulkList().some(b => b.row);
+    if ((!this.kiosks.length && !bulk) || !AppState.reticResults) return;
     const stamp = this._earthStamp = (this._earthStamp || 0) + 1;
     try {
       const r = await API.runReticEarth(this._earthPayload());
@@ -3103,6 +3153,11 @@ const Retic = {
       }
     }
     this._fillOpenCalcs('e:');     // the expandable panel carries the earth working too
+    if (typeof PlanMvErf !== 'undefined') for (const b of PlanMvErf.bulkList()) {      // bulk LV erven's cables (Fed directly from)
+      const c = document.querySelector(`[data-earth-direct="${CSS.escape(b.erf.id)}"]`);
+      if (c) this._setHtml(c, this._bulkCheckHtml(b));
+    }
+    if (typeof Issues !== 'undefined' && Issues.refresh) try { Issues.refresh(); } catch (_) { /* not ready */ }
   },
 
   // Working for one erf, appended to its Service VD panel.

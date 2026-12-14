@@ -443,7 +443,7 @@ const PlanSync = {
       const erfEl = a.type === 'erf' ? a : b.type === 'erf' ? b : null;
       if (!kioskEl || !erfEl || !kioskEl.reticId) continue;
       if (this.isUnserviced(erfEl)) continue;  // an unserviced erf has no Demand row
-      if (erfEl.props && erfEl.props.supply === 'mv') continue;   // nor has an erf supplied at MV: its own minisubs carry it (PlanMvErf)
+      if (erfEl.props && (erfEl.props.supply === 'mv' || erfEl.props.supply === 'bulk')) continue;   // nor has an erf supplied at MV (its own minisubs carry it) or at bulk LV (fed straight off a minisub): PlanMvErf
       if (erfSeen.has(erfEl.id)) continue;     // one service cable per erf counts
       erfSeen.add(erfEl.id);
       const krow = R.kiosks.find(k => k.id === kioskEl.reticId);
@@ -597,7 +597,7 @@ const PlanSync = {
             summary.feeders++;
           }
         }
-        if (child && child.type === 'load') continue;   // a load ends its cable (step 6), it feeds nothing
+        if (child && (child.type === 'load' || child.type === 'erf')) continue;   // a load (step 6) or a bulk LV erf (PlanMvErf) ends its cable, it feeds nothing
         queue.push(edge.other);
       }
     }

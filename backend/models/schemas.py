@@ -854,6 +854,7 @@ class AdmdMinisubResult(BaseModel):
     streetLightKVA: float = 0
     customLoadKVA: float = 0
     mvCustomerKVA: float = 0                 # MV erven's NMD carried by the minisub(s) (site plan)
+    bulkLvKVA: float = 0                     # bulk LV erven's NMD fed straight off the minisub (site plan)
     conns: int
     numKiosks: int
 
@@ -865,6 +866,7 @@ class AdmdFeederTotal(BaseModel):
     streetLightKVA: float = 0
     customLoadKVA: float = 0
     mvCustomerKVA: float = 0                 # MV erven's NMD carried by the minisub(s) (site plan)
+    bulkLvKVA: float = 0                     # bulk LV erven's NMD fed straight off the minisub (site plan)
     conns: int
     numKiosks: int
     sumKVA: float = 0                        # Σ per-minisub diversified demands

@@ -396,7 +396,33 @@ def run_retic_earth_check(req: dict) -> dict:
     ms_out = []
     for mid, m in minisubs.items():
         ze = _source_z(m)
-        ms_out.append({"minisubId": mid, "name": m.get("name", ""),
+        # Cables straight off the minisub's LV board (a bulk LV erf, site plan):
+        # the loop is Ze + the cable, cleared by the cable's own way on the board
+        # (else the minisub's device). Earth like a service cable: PEN only on TN-C.
+        direct_out = []
+        for dc in (m.get("direct") or []):
+            dev = dc.get("device") or m.get("device")
+            dleg = leg_of(dc.get("cable"), dc.get("earth"), _num(dc.get("lengthM")), system_of(m) == "TN-C")
+            dr = {"id": dc.get("id"), "name": dc.get("name", "")}
+            if ze is None:
+                dr["loop"] = {"status": "info", "note": "The minisub has no transformer yet (no demand to size one)."}
+                dr["ecc"] = None
+            elif dleg is None:
+                dr["loop"] = {"status": "info", "note": "No supply cable or length — enter them to check this cable."}
+                dr["ecc"] = None
+            else:
+                zd = ze + dleg["z"]
+                st, i_min, t, ia, zs_max, note = _loop_status(dev, zd, u0, t_allow)
+                if not dev:
+                    note = "Choose its protection at the minisub to check disconnection."
+                dr["loop"] = {"status": st, "zsOhm": _round(abs(zd)), "ifA": _round(i_min, 0), "tS": _round(t, 3),
+                              "iaA": _round(ia, 0), "zsMaxOhm": _round(zs_max), "tAllowS": t_allow, "note": note,
+                              "device": (dev or {}).get("name"), "deviceSource": "erf" if dc.get("device") else "minisub",
+                              "withstand": _withstand(dleg)}
+                dr["ecc"] = _leg_ecc(dleg, zd, dev)
+            worst_all = _worst(worst_all, dr["loop"]["status"], (dr["ecc"] or {}).get("status"))
+            direct_out.append(dr)
+        ms_out.append({"minisubId": mid, "name": m.get("name", ""), "direct": direct_out,
                        "zeOhm": _round(abs(ze)) if ze is not None else None,
                        # LV busbar: Ik3 max (c_max) and the earth fault min (c_min, loop = Ze)
                        "ik3A": _round(C_MAX * u0 / abs(ze), 0) if ze else None,
@@ -410,6 +436,11 @@ def run_retic_earth_check(req: dict) -> dict:
         for item in [k["loop"], k["ecc"]] + [x for e in k["erfs"] for x in (e["loop"], e["ecc"])]:
             if item:
                 counts[item["status"]] = counts.get(item["status"], 0) + 1
+    for m in ms_out:
+        for d in m["direct"]:
+            for item in (d["loop"], d["ecc"]):
+                if item:
+                    counts[item["status"]] = counts.get(item["status"], 0) + 1
     return {
         "status": worst_all, "counts": counts,
         "minisubs": ms_out, "kiosks": out_kiosks,
