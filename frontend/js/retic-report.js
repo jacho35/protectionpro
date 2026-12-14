@@ -68,6 +68,27 @@ const ReticReport = {
       });
     }
 
+    // ── MV networks schedule (plan-mvnet.js): each ring / radial drawn on the site plan, in network order ──
+    const mvRows = typeof PlanMvNet !== 'undefined' ? PlanMvNet.scheduleRows() : [];
+    if (mvRows.length) {
+      const y0 = doc.lastAutoTable ? doc.lastAutoTable.finalY + 8 : margin + 28;
+      doc.setFontSize(12); doc.setFont('helvetica', 'bold');
+      doc.text('MV Networks', margin, y0);
+      doc.setFontSize(10); doc.setFont('helvetica', 'normal');
+      const rgb = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+      doc.autoTable({
+        startY: y0 + 3,
+        margin: { left: margin, right: margin },
+        head: [['Network', 'Type', 'Minisubs, in order (‖ = open point)', 'Installed', 'Open point']],
+        body: mvRows.map(r => [r.network, r.type, r.path.replace(/→/g, '>').replace(/‖/g, '||'), r.installed, r.open]),
+        styles: { fontSize: 8, cellPadding: 1.5 },
+        headStyles: { fillColor: [0, 120, 215], textColor: 255, fontStyle: 'bold' },
+        alternateRowStyles: { fillColor: [245, 245, 245] },
+        columnStyles: { 0: { fontStyle: 'bold' }, 2: { cellWidth: 120 }, 3: { halign: 'right' } },
+        didParseCell: (d) => { if (d.section === 'body' && d.column.index === 0 && mvRows[d.row.index]) d.cell.styles.textColor = rgb(mvRows[d.row.index].colour); },
+      });
+    }
+
     // ── Per-kiosk demand schedule ──
     const byId = {};
     for (const kr of res.kiosks) byId[kr.kioskId] = kr;

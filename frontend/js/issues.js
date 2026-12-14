@@ -140,6 +140,7 @@ const Issues = {
     add(this._lighting);
     add(this._sync);
     add(this._roadSections);
+    add(this._mvNetworks);
     add(this._quantities);
     const rank = { fail: 0, warn: 1, stale: 2 };
     const ord = this.order();
@@ -413,6 +414,18 @@ const Issues = {
     for (const m of RoadSections.widthMismatches()) items.push({ key: 'rs-w:' + m.route.id, sev: 'warn', ws: 'plan', where: this.label('plan'), go: 'plan:' + m.route.id,
       text: `${(m.route.props && m.route.props.name) || 'A road'}: its own reserve width is ${m.own.toFixed(1)} m, its road section "${m.sec.name}" is ${m.want.toFixed(1)} m.${m.near ? ` "${m.near.name}" is ${(+m.near.reserve).toFixed(1)} m.` : ''}`,
       act: m.near ? `Give it ${m.near.name}` : 'Use the section\'s', actRun: () => { if (m.near) RoadSections.assign([m.route], m.near.id); else delete m.route.props.width; if (typeof PlanMarkup !== 'undefined') { PlanMarkup.snapshot(); PlanMarkup.markDirty(); } this.kick(); } });
+    this._capped(out, items);
+  },
+
+  // ── MV networks (plan-mvnet.js): a ring with no open point, a minisub with no MV cable ──
+  _mvNetworks(out) {
+    if (typeof PlanMvNet === 'undefined' || !this._vis('plan')) return;
+    const items = PlanMvNet.issues().map(i => {
+      const x = { key: i.key, sev: i.sev, ws: 'plan', where: this.label('plan'), text: i.text };
+      if (i.key.startsWith('mvnet-open:')) x.run = () => { if (window.switchWorkspace) window.switchWorkspace('plan'); PlanMarkup.setMode('mv'); PlanMvNet.pinned = i.key.slice(11); PlanUI.renderPalette(); PlanEngine.requestDraw({ fg: true }); };
+      else x.go = i.go;
+      return x;
+    });
     this._capped(out, items);
   },
 

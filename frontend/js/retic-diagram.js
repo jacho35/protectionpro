@@ -231,11 +231,11 @@ const ReticDiagram = {
         const hops = bfs(a.id, (id) => id === b.id);
         return hops ? split(hops) : null;
       },
-      // Nearest RMU reachable from a top minisub through joints only.
+      // Nearest RMU or substation reachable from a top minisub through joints only (the supply its MV feed comes from).
       supply(row) {
         const b = elOf(row);
         if (!b) return null;
-        const hops = bfs(b.id, (id, st) => id !== st && el[id].type === 'rmu');
+        const hops = bfs(b.id, (id, st) => id !== st && (el[id].type === 'rmu' || el[id].type === 'substation'));
         if (!hops) return null;
         const rmuId = hops[hops.length - 1].id;
         return { rmuId, info: fold(hops), routes: hops.map(h => h.route) };
@@ -272,7 +272,10 @@ const ReticDiagram = {
           const A = walk(r0.fromId, r0), B = walk(r0.toId, r0);
           const from = nodeFor(A.end), to = nodeFor(B.end);
           if (!from || !to || from === to) continue;
-          legs.push({ from, to, info: fold([...A.hops, { route: r0 }, ...B.hops]) });
+          // the open point on this tie: an RMU or minisub on it (either end, or walked through) marked open on the plan
+          const onTie = [A.end, B.end, ...A.hops.map(h => h.id), ...B.hops.map(h => h.id), r0.fromId, r0.toId];
+          const openEl = onTie.map(id => el[id]).find(e => e && e.props && e.props.openPoint && (e.type === 'rmu' || e.type === 'minisub'));
+          legs.push({ from, to, info: fold([...A.hops, { route: r0 }, ...B.hops]), open: openEl ? (openEl.name || 'open point') : '' });
         }
         return legs;
       },
@@ -369,7 +372,7 @@ const ReticDiagram = {
         const e = plan.el[elId];
         if (!e) return null;
         if (e.type === 'minisub') return e.reticId && msIds.has(e.reticId) ? e.reticId : null;
-        return e.type === 'rmu' && placed.has('rmu:' + elId) ? 'rmu:' + elId : null;
+        return (e.type === 'rmu' || e.type === 'substation') && placed.has('rmu:' + elId) ? 'rmu:' + elId : null;
       };
       ring = plan.ringLegs(used, nodeFor);
     }
@@ -739,9 +742,9 @@ const ReticDiagram = {
       const yb = L.baseH + 8 + ri * 22;
       const cable = this._cableShort(t.info.cable);
       const len = t.info.len ? `${t.info.len} m` : '';
-      const sub = ['Ring tie', cable, len].filter(Boolean).join(' · ');
+      const sub = [t.open ? `Ring tie, open at ${t.open}` : 'Ring tie', cable, len].filter(Boolean).join(' · ');
       const lx = (Math.min(xr, xl) + Math.max(xr, xl)) / 2;
-      ringSvg += `<g><title>${this._esc(`Ring tie ${nameOf(t.from)} ↔ ${nameOf(t.to)}: ${cable || 'no cable'}${len ? ', ' + len : ''}`)}</title>`
+      ringSvg += `<g><title>${this._esc(`Ring tie ${nameOf(t.from)} ↔ ${nameOf(t.to)}: ${cable || 'no cable'}${len ? ', ' + len : ''}${t.open ? ', open at ' + t.open : ''}`)}</title>`
         + `<path d="M ${sx} ${sy} H ${xr} V ${yb} H ${xl} V ${ey} H ${ex}" fill="none" stroke="${P.accent}" stroke-width="1.8" stroke-dasharray="6 4"/>`
         + `<text x="${lx}" y="${yb - 4}" text-anchor="middle" font-size="9" font-weight="700" fill="${P.accent}">${this._esc(sub)}</text></g>`;
       ri++;
@@ -936,13 +939,14 @@ const ReticDiagram = {
     const W = this.NODE_W, H = this.NODE_H;
     const name = this._trunc(el.name || 'RMU', 24);
     const nOut = (tree.children[n.id] || []).length;
-    const dxf = { NAME: el.name || 'RMU', ID: n.id.replace(/^rmu:/, ''), TYPE: 'Ring main unit', MV_FEEDS_OUT: nOut };
-    return `<g><title>${this._esc(`${name} — ring main unit, ${nOut} outgoing MV feed${nOut === 1 ? '' : 's'}`)}</title>
+    const what = el.type === 'substation' ? 'Substation' : 'Ring main unit';   // a substation on the plan is the supply above its minisubs, drawn like an RMU
+    const dxf = { NAME: el.name || 'RMU', ID: n.id.replace(/^rmu:/, ''), TYPE: what, MV_FEEDS_OUT: nOut };
+    return `<g><title>${this._esc(`${name} — ${what.toLowerCase()}, ${nOut} outgoing MV feed${nOut === 1 ? '' : 's'}`)}</title>
       <g data-dxf-block="RMU" data-dxf-at="${n.x},${n.y}" data-dxf-attrs="${this._esc(JSON.stringify(dxf))}">
       <rect x="${n.x}" y="${n.y}" width="${W}" height="${H}" rx="6" fill="${P.node}" stroke="${P.rmu}" stroke-width="1.6"/>
       <path d="M ${n.x} ${n.y + 6} a 6 6 0 0 1 6 -6 h ${W - 12} a 6 6 0 0 1 6 6 v 15 h -${W} z" fill="${P.rmu}" opacity="0.18"/>
       <text x="${n.x + 10}" y="${n.y + 15}" font-size="11" font-weight="700" fill="${P.ink}" data-dxf-attr="NAME">${this._esc(name)}</text>
-      <text x="${n.x + 10}" y="${n.y + 36}" font-size="10.5" font-weight="600" fill="${P.rmu}">Ring main unit</text>
+      <text x="${n.x + 10}" y="${n.y + 36}" font-size="10.5" font-weight="600" fill="${P.rmu}">${what}</text>
       <text x="${n.x + 10}" y="${n.y + 53}" font-size="9.5" fill="${P.inkSec}" data-dxf-attr="FEEDS_LABEL">${nOut} MV feed${nOut === 1 ? '' : 's'} out</text>
     </g></g>`;
   },
