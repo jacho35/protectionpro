@@ -3,7 +3,10 @@
  * Keeps up to 20 project revisions (snapshots).
  * For saved projects (with projectId): persists to backend DB.
  * For unsaved projects: stores in localStorage.
- * Displays a compact horizontal timeline strip above the status bar.
+ * Displays a compact horizontal timeline strip above the status bar (single line only) and,
+ * on every tab, the History panel from the header button `#btn-top-history` (`openPanel`):
+ * the same revisions newest first, which parts of the project differ from now
+ * (`changedAreas`, pure) and Restore.
  */
 
 const RevisionTimeline = {
@@ -179,7 +182,7 @@ const RevisionTimeline = {
       }
 
       const dot = document.createElement('button');
-      const isAuto = (rev.label || '').toLowerCase().includes('auto');
+      const isAuto = !/^manual/i.test(rev.label || '');   // grey: auto-save and safety snapshots
       dot.className = 'revision-dot' + (isAuto ? ' auto-save' : '');
       if (rev.id === this._selectedId) dot.classList.add('active');
       dot.dataset.revId = rev.id;
@@ -274,6 +277,12 @@ const RevisionTimeline = {
   async _confirmRestore() {
     const revData = this._pendingRestoreData;
     if (!revData) return;
+    await this.restore(revData);
+  },
+
+  // Put the project back to a revision's data (the strip and the History panel)
+  async restore(revData) {
+    if (!revData) return;
 
     // Save current state as a revision before restoring (so user can go back)
     await this.createRevision('Before restore', true);
@@ -299,7 +308,9 @@ const RevisionTimeline = {
     if (typeof updateProjectNameDisplay === 'function') updateProjectNameDisplay();
 
     // Close detail panel
-    document.getElementById('revision-detail').style.display = 'none';
+    const detail = document.getElementById('revision-detail');
+    if (detail) detail.style.display = 'none';
+    this.closePanel();
     this._selectedId = null;
     this._pendingRestoreData = null;
     this._pendingRestoreRev = null;
@@ -308,6 +319,151 @@ const RevisionTimeline = {
     await this.refresh();
 
     Project._statusMsg('Restored revision.');
+  },
+
+  // ── History panel (header button, every tab) ──
+
+  // Pure: which parts of the project differ between two saved projects. Keys that only
+  // record where the view was are ignored; empty values ([], {}, '', null) count as absent.
+  AREAS: [
+    [/^(components|wires|pages|groups|sldViews|sldShapes|wireRouteMode|annotationOffsets|raceways)$/, 'Single line'],
+    [/^reticulation$|^roadCircuits$/, 'Demand'],
+    [/^planMarkup$/, 'Plans'],
+    [/^(projectName|projectDetails|projectType|extraWorkspaces|hiddenWorkspaces)$/, 'Project details'],
+    [/^(baseMVA|frequency|voltageFactor|keepInSync|syncOverrides|cascading|symbolSet|defaultLengthUnit|voltageDisplayUnit)$/, 'Project settings'],
+    [/Results$|Results[A-Z]|^resultsMeta$|^cases$|^stabilityCases$|^dynamicMotor/, 'Study results'],
+    [/^tcc/, 'TCC'],
+    [/^(rateLibrary|libraryItems|libraryOrigins|customCables|quoted|quotedLibrary|quoteLog)$/, 'Libraries & rates'],
+    [/^drawingSets$/, 'Drawings'],
+    [/^interlockLogic$/, 'Interlocking'],
+    [/^earthGrids$/, 'Earth grids'],
+    [/^lightning/, 'Lightning'],
+  ],
+  IGNORE: /^(dataVersion|nextId|lastView|activePageId|viewSettings|showResultBoxes|resultBoxFields|hiddenResultBoxes|faultedBusId)$/,
+
+  _stable(v) {
+    if (v === null || v === undefined || v === '') return '';
+    if (Array.isArray(v)) return v.length ? '[' + v.map(x => this._stable(x)).join(',') + ']' : '';
+    if (typeof v === 'object') {
+      const keys = Object.keys(v).filter(k => this._stable(v[k]) !== '').sort();
+      return keys.length ? '{' + keys.map(k => JSON.stringify(k) + ':' + this._stable(v[k])).join(',') + '}' : '';
+    }
+    return JSON.stringify(v);
+  },
+
+  changedAreas(a, b) {
+    a = a || {}; b = b || {};
+    const out = [];
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    for (const k of keys) {
+      if (this.IGNORE.test(k)) continue;
+      if (this._stable(a[k]) === this._stable(b[k])) continue;
+      const hit = this.AREAS.find(([re]) => re.test(k));
+      const name = hit ? hit[1] : 'Other settings';
+      if (!out.includes(name)) out.push(name);
+    }
+    const order = this.AREAS.map(x => x[1]).concat('Other settings');
+    return out.sort((x, y) => order.indexOf(x) - order.indexOf(y));
+  },
+
+  _panel: null,
+  _panelSel: null,
+
+  togglePanel() { if (this._panel && !this._panel.hidden) this.closePanel(); else this.openPanel(); },
+
+  async openPanel() {
+    const btn = document.getElementById('btn-top-history');
+    if (!this._panel) {
+      const p = document.createElement('div');
+      p.id = 'history-panel';
+      p.className = 'history-panel';
+      p.setAttribute('role', 'dialog');
+      p.setAttribute('aria-label', 'Revision history');
+      p.hidden = true;
+      document.body.appendChild(p);
+      p.addEventListener('click', (e) => this._panelClick(e));
+      document.addEventListener('mousedown', (e) => {
+        if (!p.hidden && !p.contains(e.target) && !btn?.contains(e.target)) this.closePanel();
+      });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !p.hidden) { this.closePanel(); btn?.focus(); } });
+      this._panel = p;
+    }
+    if (btn) {
+      const r = btn.getBoundingClientRect();
+      this._panel.style.top = (r.bottom + 6) + 'px';
+      this._panel.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
+      btn.setAttribute('aria-expanded', 'true');
+      btn.classList.add('active');
+    }
+    this._panelSel = null;
+    this._panel.hidden = false;
+    this._panel.innerHTML = '<div class="hp-empty">Loading…</div>';
+    await this.refresh();
+    this._renderPanel();
+  },
+
+  closePanel() {
+    if (this._panel) this._panel.hidden = true;
+    this._panelSel = null;
+    const btn = document.getElementById('btn-top-history');
+    if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.classList.remove('active'); }
+  },
+
+  _renderPanel(preview) {
+    const p = this._panel;
+    if (!p || p.hidden) return;
+    const where = AppState.projectId ? 'kept on the server' : 'kept in this browser until the project is saved';
+    let html = `<div class="hp-head"><strong>Revision history</strong><span>Last ${this._maxLocal}, ${where}</span></div>`;
+    if (!this._revisions.length) {
+      html += '<div class="hp-empty">No revisions yet. Each save adds one' + (SaveState.autoOn() ? ', and autosave adds one at most every ten minutes.' : '.') + '</div>';
+    } else {
+      html += '<ul class="hp-list">' + this._revisions.map(rev => {
+        const auto = !/^manual/i.test(rev.label || '');
+        const sel = String(rev.id) === String(this._panelSel);
+        let item = `<li><button type="button" class="hp-item${sel ? ' active' : ''}${auto ? ' auto' : ''}" data-rev="${escHtml(String(rev.id))}">`
+          + `<span class="hp-dot" aria-hidden="true"></span><span class="hp-label">${escHtml(rev.label || 'Revision')}</span>`
+          + `<span class="hp-time">${escHtml(this._formatTime(rev.created_at))}</span></button>`;
+        if (sel) {
+          item += '<div class="hp-preview">' + (preview === undefined ? 'Loading…'
+            : preview === null ? 'This revision could not be read.'
+            : (preview.length ? 'Different from now: ' + escHtml(preview.join(', ')) + '.' : 'Same as the project now.'))
+            + (preview && preview.length ? '<div class="hp-actions"><button type="button" class="hp-restore">Restore this revision</button><button type="button" class="hp-cancel">Cancel</button></div>' : '')
+            + (preview && preview.length ? '<div class="hp-note">The project as it is now is kept as a "Before restore" revision.</div>' : '')
+            + '</div>';
+        }
+        return item + '</li>';
+      }).join('') + '</ul>';
+    }
+    html += '<div class="hp-foot"><button type="button" class="hp-undo">Undo history (this session)…</button></div>';
+    p.innerHTML = html;
+  },
+
+  async _panelClick(e) {
+    const t = e.target;
+    if (t.closest('.hp-undo')) { this.closePanel(); ProjectHistory.open(); return; }
+    if (t.closest('.hp-cancel')) { this._panelSel = null; this._panelData = null; this._renderPanel(); return; }
+    if (t.closest('.hp-restore')) {
+      if (AppState.readOnly) { UI.toast('This project is shared with you to view only.', 'error'); return; }
+      const data = this._panelData;
+      this.closePanel();
+      await this.restore(data);
+      return;
+    }
+    const item = t.closest('.hp-item');
+    if (!item) return;
+    const rev = this._revisions.find(r => String(r.id) === item.dataset.rev);
+    if (!rev) return;
+    this._panelSel = rev.id;
+    this._panelData = null;
+    this._renderPanel(undefined);
+    let data = null;
+    try {
+      if (rev.data) data = typeof rev.data === 'string' ? JSON.parse(rev.data) : rev.data;
+      else if (AppState.projectId) data = JSON.parse((await API.getRevision(AppState.projectId, rev.id)).data);
+    } catch (err) { console.error('Failed to load revision data:', err); }
+    if (String(this._panelSel) !== String(rev.id)) return;   // another one was picked meanwhile
+    this._panelData = data;
+    this._renderPanel(data ? this.changedAreas(data, AppState.toJSON()) : null);
   },
 
   // ── Helpers ──
@@ -329,3 +485,5 @@ const RevisionTimeline = {
       ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   },
 };
+
+if (typeof module !== 'undefined') module.exports = RevisionTimeline;

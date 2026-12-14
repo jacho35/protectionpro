@@ -61,7 +61,10 @@ test('autosave is due: on the server, changed, on, not too soon', () => {
   assert.strictEqual(S.due({ ...s, status: 'conflict' }), false);
   assert.strictEqual(S.due({ ...s, status: 'saving' }), false);
 });
-test('the preference is on unless turned off', () => {
+test('the preference is off until turned on', () => {
+  assert.strictEqual(S.autoOn(), false);
+  S.setAuto(true);
+  assert.strictEqual(store['protectionpro-auto-save'], '1');
   assert.strictEqual(S.autoOn(), true);
   S.setAuto(false);
   assert.strictEqual(store['protectionpro-auto-save'], '0');
