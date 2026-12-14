@@ -517,6 +517,8 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 
 ## Completed
 
+- Backend dependencies: upgraded FastAPI (including resolved Starlette), python-multipart, PyJWT, fpdf2 and pip. Docker builds now check dependency compatibility.
+
 - ~~**Measure area on the plan (2026-12-14)**~~ — the Draw panel's footer has *Measure area* beside Measure: click the corners, Enter closes the outline; it is filled lightly and shows its area (m², ha from 10 000 m²) and perimeter, with a live readout while drawing (Measure now shows its running length too). Picked on any side, the panel gives area and perimeter; it exports to DXF as a closed polyline on EL_DIM.
 - ~~**Bulk LV erf (2026-12-14)**~~ — the erf Supply switch's Bulk LV: one cable straight off a minisub (a drawn LV cable sets the minisub, cable and length; else the nearest, a Fed from list or a pick on the plan, dashed straight line). Its NMD is a fixed `bulkLvKVA` on that minisub (backend admd); it is a row under "Fed directly from" in Demand with the volt drop at the NMD and the earth-fault loop from the transformer (retic-earth-check `direct` cables, by its own protection at the minisub). Demand report Bulk LV Erven table, overview minisub node, Issues (no minisub / NMD / cable, VD over, earth fail). PR 3 of the MV erf supply plan.
 - ~~**MV erf supply (2026-12-14)**~~ — an erf's Supply can be MV: the minisubs on it supply it (link on the minisub, `servesErf`), set automatically when the erf goes MV or a minisub is dropped in it, with a pick-on-plan tool and a Supplies erf picker on the minisub. Its notified maximum demand is shared by transformer rating and goes to Demand as each minisub's fixed `mvCustomerKVA` (backend admd); metering point MV at an RMU on the erf or LV. No kiosk row, no service cable, Auto layout goes round it. Erf tinted and labelled on the plan; Demand minisub card, network overview and MV Networks table show it; Issues for no minisub, no NMD, NMD over installed, a minisub outside its erf. PR 2 of the MV erf supply plan.
@@ -636,7 +638,7 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 - **OAuth token / revoke bodies**: urlencoded only, at most 8 KiB, read without the multipart parser (`routes/oauth.py` `_small_form`); nginx caps `/oauth/` at 16 KiB.
 - **Proxy trust is configurable**: `PP_TRUSTED_PROXIES` (frontend container, `real-ip.sh` writes the `set_real_ip_from` lines; default every private range as before) and `PP_BIND` for the published port; `BOOTSTRAP_TOKEN` is passed through docker-compose.
 - **pypdf 5.1.0 → 7.3.1** (the Relux reference reader and the deliverables pack parse uploaded PDFs).
-- Open: FastAPI / Starlette / python-multipart upgrade, isolating PDF and DXF parsing and the headless runner with their own CPU and memory limits, setting `SECRET_KEY` on the live server.
+- Open: isolating PDF and DXF parsing and the headless runner with their own CPU and memory limits, setting `SECRET_KEY` on the live server.
 - Tests: `backend/tests/test_security_hardening.py`.
 
 ### Security follow-ups (2026-10-23)
