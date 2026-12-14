@@ -9,3 +9,44 @@
 .save-chip[data-state="saved"], .save-chip[data-state="readonly"] { cursor: default; }
 @keyframes sc-pulse { 50% { opacity: .35; } }
 @media (max-width: 1200px) { #toolbar .app-bar .save-chip .sc-text { display: none; } }
+
+/* The autosave switch beside the chip (savestate.js) */
+#toolbar .app-bar .save-auto { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px 0 9px; margin-left: -2px;
+  border-left: 1px solid var(--border-color); font-size: 11px; font-weight: 600; color: var(--text-secondary); cursor: pointer; position: relative; user-select: none; }
+#toolbar .app-bar .save-auto input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.save-auto .sa-track { position: relative; width: 26px; height: 14px; border-radius: 7px; background: #b8bcc4; transition: background .15s; flex: none; }
+.save-auto .sa-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: left .15s; }
+.save-auto input:checked + .sa-track { background: var(--accent); }
+.save-auto input:checked + .sa-track::after { left: 14px; }
+.save-auto input:checked ~ .sa-text { color: var(--accent); }
+.save-auto input:focus-visible + .sa-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.save-auto input:disabled ~ * { opacity: .45; }
+.save-auto:has(input:disabled) { cursor: default; }
+
+/* The History panel from the header (revisions.js openPanel) */
+.history-panel { position: fixed; z-index: 1200; width: 340px; max-height: min(520px, calc(100vh - 80px)); display: flex; flex-direction: column;
+  background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.18); font-size: 12px; font-family: var(--font-family); }
+.history-panel[hidden] { display: none; }
+.history-panel .hp-head { padding: 10px 12px 8px; border-bottom: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 2px; }
+.history-panel .hp-head span { font-size: 11px; color: var(--text-secondary); }
+.history-panel .hp-list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1; }
+.history-panel .hp-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 12px; border: 0; background: none;
+  font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.history-panel .hp-item:hover, .history-panel .hp-item.active { background: var(--bg-tertiary); }
+.history-panel .hp-dot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--accent); flex: none; }
+.history-panel .hp-item.auto .hp-dot { border-color: var(--text-muted); }
+.history-panel .hp-item.active .hp-dot { background: var(--accent); }
+.history-panel .hp-item.auto.active .hp-dot { background: var(--text-muted); }
+.history-panel .hp-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-panel .hp-time { color: var(--text-secondary); font-size: 11px; white-space: nowrap; }
+.history-panel .hp-preview { padding: 4px 12px 10px 29px; color: var(--text-secondary); line-height: 1.45; background: var(--bg-tertiary); }
+.history-panel .hp-actions { display: flex; gap: 6px; margin-top: 8px; }
+.history-panel .hp-actions button { height: 28px; padding: 0 10px; border-radius: 4px; font: inherit; font-size: 12px; cursor: pointer;
+  border: 1px solid var(--border-color); background: var(--bg-primary); color: var(--text-primary); }
+.history-panel .hp-actions .hp-restore { background: var(--accent); border-color: var(--accent); color: #fff; }
+.history-panel .hp-note { margin-top: 6px; font-size: 11px; }
+.history-panel .hp-empty { padding: 14px 12px; color: var(--text-secondary); line-height: 1.45; }
+.history-panel .hp-foot { border-top: 1px solid var(--border-color); padding: 6px 8px; }
+.history-panel .hp-foot button { border: 0; background: none; font: inherit; font-size: 12px; color: var(--accent); cursor: pointer; padding: 4px; }

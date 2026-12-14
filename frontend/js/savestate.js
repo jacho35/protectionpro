@@ -5,12 +5,13 @@
  * "Not saved: changed on the server" or "View only". Click it to save when there is something
  * to save. Ctrl+S still works.
  *
- * Autosave is on by default and works once the project is on the server: a moment after the
+ * Autosave is OFF by default (the "Auto" switch beside the chip, `#save-auto`, and Settings ›
+ * Preferences › Save automatically turn it on) and works once the project is on the server: a moment after the
  * last edit (IDLE_MS, never closer than MIN_GAP_MS to the last autosave) the project is saved to
  * its own record. It never overwrites someone else's save (409 pauses it). A revision snapshot
  * is added at most every REV_GAP_MS. A project not yet on the server, or a failed save, keeps a
  * backup in this browser as before. The choice (Settings › Preferences › Save automatically) is
- * localStorage `protectionpro-auto-save`: '0' = off, anything else = on.
+ * localStorage `protectionpro-auto-save`: '1' = on, anything else (unset included) = off.
  */
 const SaveState = {
   PREF: 'protectionpro-auto-save',
@@ -54,7 +55,7 @@ const SaveState = {
   },
 
   // ── Preference ──
-  autoOn() { try { return localStorage.getItem(this.PREF) !== '0'; } catch (_) { return true; } },
+  autoOn() { try { return localStorage.getItem(this.PREF) === '1'; } catch (_) { return false; } },
   setAuto(on) {
     try { localStorage.setItem(this.PREF, on ? '1' : '0'); } catch (_) { /* private mode */ }
     if (on) this._schedule(); else this._cancel();
@@ -79,6 +80,15 @@ const SaveState = {
     chip.setAttribute('aria-label', d.text);
     const t = chip.querySelector('.sc-text');
     if (t && t.textContent !== d.text) t.textContent = d.text;
+    const sw = document.getElementById('save-auto');
+    if (sw) {
+      const on = this.autoOn();
+      if (sw.checked !== on) sw.checked = on;
+      sw.disabled = !!AppState.readOnly;
+      sw.closest('.save-auto')?.setAttribute('title', AppState.readOnly ? 'View only: nothing is saved'
+        : on ? 'Autosave is on: the project saves itself a moment after your last edit. Click to turn it off.'
+          : 'Autosave is off: save with Ctrl+S or a click on the chip. Click to turn it on.');
+    }
   },
 
   // ── Events from the save paths (project.js) ──
@@ -127,6 +137,8 @@ const SaveState = {
       const k = document.getElementById('save-chip').dataset.state;
       if (k === 'unsaved' || k === 'new' || k === 'failed' || k === 'conflict') Project.saveProject();
     });
+    document.getElementById('save-auto')?.addEventListener('change', (e) => SaveState.setAuto(e.target.checked));
+    document.getElementById('btn-top-history')?.addEventListener('click', () => RevisionTimeline.togglePanel());
     window.addEventListener('online', () => { if (this.status === 'failed') this.status = 'idle'; this.render(); this._schedule(); });
     window.addEventListener('offline', () => this.render());
     // "2 min ago" moves on; a project opened or replaced resets the time
