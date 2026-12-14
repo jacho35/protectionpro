@@ -44,7 +44,7 @@ const PlanSubstation = {
   newProps(kind, L, W) {
     const t = this.TYPES[kind] || this.TYPES.building;
     return { kind: this.TYPES[kind] ? kind : 'building', lengthM: L || t.L, widthM: W || t.W, fenceM: t.fence,
-      rooms: true, fence: true, dims: true, voltage: kind === 'bulk' ? '132/11 kV' : '11/0.4 kV', transformers: '', ...(L ? { sized: true } : {}) };
+      rooms: true, fence: true, dims: true, dimsOn: 'site', voltage: kind === 'bulk' ? '132/11 kV' : '11/0.4 kV', transformers: '', ...(L ? { sized: true } : {}) };
   },
   // { L, W, f }: the footprint and the fence clearance that shows (0 when off)
   geom(props) {
@@ -63,8 +63,9 @@ const PlanSubstation = {
     return { hx: (lo * Math.abs(Math.cos(a)) + wo * Math.abs(Math.sin(a))) / f, hy: (lo * Math.abs(Math.sin(a)) + wo * Math.abs(Math.cos(a))) / f };
   },
   areaNote(el) {
-    const g = this.geom(el.props), a = g.L * g.W, y = (g.L + 2 * g.f) * (g.W + 2 * g.f);
-    return ` — ${g.L.toFixed(1)} × ${g.W.toFixed(1)} m, ${a.toFixed(0)} m²` + (g.f > 0 ? `, yard ${y.toFixed(0)} m²` : '');
+    const g = this.geom(el.props), a = g.L * g.W, sL = g.L + 2 * g.f, sW = g.W + 2 * g.f;
+    if (!(g.f > 0)) return ` — ${g.L.toFixed(1)} × ${g.W.toFixed(1)} m, ${a.toFixed(0)} m²`;
+    return ` — site ${sL.toFixed(1)} × ${sW.toFixed(1)} m, ${(sL * sW).toFixed(0)} m²; building ${g.L.toFixed(1)} × ${g.W.toFixed(1)} m, ${a.toFixed(0)} m²`;
   },
 
   // ─── Geometry: the shapes inside the footprint, in metres (local frame, centre origin, y down) ───
@@ -204,12 +205,13 @@ const PlanSubstation = {
       }
     }
     ctx.globalAlpha = 1; ctx.setLineDash([]);
-    if (p.dims !== false) this._dims(ctx, g, spx, bg, label);
+    if (p.dims !== false) this._dims(ctx, g, spx, bg, label, p.dimsOn !== 'building');
     if (o.selected) this._handles(ctx, g, spx);
     ctx.restore();
   },
-  _dims(ctx, g, spx, bg, label) {
-    const off = g.f + 14 * spx, tick = 5 * spx, fs = 11 * spx;
+  // The dimension lines: the overall site (fence included) by default, or the building footprint (`props.dimsOn: 'building'`).
+  _dims(ctx, g, spx, bg, label, site) {
+    const e = site ? g.f : 0, hl = g.L / 2 + e, hw = g.W / 2 + e, off = g.f + 14 * spx, tick = 5 * spx, fs = 11 * spx;
     ctx.strokeStyle = label; ctx.lineWidth = 1 * spx;
     ctx.font = `600 ${fs}px ui-monospace, monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const lab = (x, y, s, turn) => {
@@ -218,9 +220,9 @@ const PlanSubstation = {
       ctx.fillStyle = label; ctx.fillText(s, 0, 0); ctx.restore();
     };
     const y = g.W / 2 + off, x = g.L / 2 + off;
-    ctx.beginPath(); ctx.moveTo(-g.L / 2, y); ctx.lineTo(g.L / 2, y); ctx.moveTo(-g.L / 2, y - tick); ctx.lineTo(-g.L / 2, y + tick); ctx.moveTo(g.L / 2, y - tick); ctx.lineTo(g.L / 2, y + tick);
-    ctx.moveTo(x, -g.W / 2); ctx.lineTo(x, g.W / 2); ctx.moveTo(x - tick, -g.W / 2); ctx.lineTo(x + tick, -g.W / 2); ctx.moveTo(x - tick, g.W / 2); ctx.lineTo(x + tick, g.W / 2); ctx.stroke();
-    lab(0, y, g.L.toFixed(1) + ' m', false); lab(x, 0, g.W.toFixed(1) + ' m', true);
+    ctx.beginPath(); ctx.moveTo(-hl, y); ctx.lineTo(hl, y); ctx.moveTo(-hl, y - tick); ctx.lineTo(-hl, y + tick); ctx.moveTo(hl, y - tick); ctx.lineTo(hl, y + tick);
+    ctx.moveTo(x, -hw); ctx.lineTo(x, hw); ctx.moveTo(x - tick, -hw); ctx.lineTo(x + tick, -hw); ctx.moveTo(x - tick, hw); ctx.lineTo(x + tick, hw); ctx.stroke();
+    lab(0, y, (2 * hl).toFixed(1) + ' m', false); lab(x, 0, (2 * hw).toFixed(1) + ' m', true);
   },
   // Corner squares and side bars of the one selected substation (local frame, metres).
   HANDLES: [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [1, 0], [0, 1], [-1, 0]],
