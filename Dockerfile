@@ -4,7 +4,9 @@ WORKDIR /app
 
 # Install dependencies
 COPY backend/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+RUN python -m pip install --no-cache-dir --upgrade pip==26.3.1 \
+    && python -m pip install --no-cache-dir -r requirements.txt \
+    && python -m pip check
 
 # Headless Chromium for the MCP tools' app runner (backend/automation.py). Shared path so
 # the unprivileged app user can launch it. Build with --build-arg WITH_BROWSER=0 to leave
