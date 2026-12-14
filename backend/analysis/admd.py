@@ -622,7 +622,7 @@ def run_admd(request):
 
     ms_results = []
     sum_kva = 0.0
-    tot_override = tot_sl = tot_cl = 0.0
+    tot_override = tot_sl = tot_cl = tot_mv = 0.0
     tot_conns = 0
     for m in minisubs:
         mid = _get(m, "id")
@@ -645,6 +645,16 @@ def run_admd(request):
             d["currentA"] = _round2(d["totalKVA"] * 1000.0 / (math.sqrt(3) * V_3PH_LINE))
             if "worstPhaseA" in d:
                 d["worstPhaseA"] = _round2(d["worstPhaseA"] + ms_cl * 1000.0 / (3 * V_1PH))
+        # An erf supplied at MV (site plan): its notified maximum demand shared
+        # between the minisubs on it — fixed and undiversified, on top of any
+        # kiosks the minisub also feeds.
+        ms_mv = float(_get(m, "mvCustomerKVA", 0) or 0)
+        if ms_mv:
+            d["totalKVA"] = _round2(d["totalKVA"] + ms_mv)
+            d["mvCustomerKVA"] = _round2(ms_mv)
+            d["currentA"] = _round2(d["totalKVA"] * 1000.0 / (math.sqrt(3) * V_3PH_LINE))
+            if "worstPhaseA" in d:
+                d["worstPhaseA"] = _round2(d["worstPhaseA"] + ms_mv * 1000.0 / (3 * V_1PH))
         if "worstPhaseA" in d:
             d["currentA"] = d["worstPhaseA"]
         ms_results.append({"minisubId": mid, "name": _get(m, "name", ""), **d})
@@ -652,6 +662,7 @@ def run_admd(request):
         tot_override += d["overrideKVA"]
         tot_sl += d["streetLightKVA"]
         tot_cl += d.get("customLoadKVA", 0)
+        tot_mv += d.get("mvCustomerKVA", 0)
         tot_conns += d["conns"]
 
     try:
@@ -667,6 +678,7 @@ def run_admd(request):
         "overrideKVA": _round2(tot_override),
         "streetLightKVA": _round2(tot_sl),
         "customLoadKVA": _round2(tot_cl),
+        "mvCustomerKVA": _round2(tot_mv),
         "conns": tot_conns,
         "numKiosks": len(kiosks),
         "sumKVA": _round2(sum_kva),           # Σ minisub demands before NDF

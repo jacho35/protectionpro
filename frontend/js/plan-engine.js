@@ -398,6 +398,7 @@ const PlanEngine = {
     for (const c of pm.crossings) this._drawCrossing(ctx, c, sel.has(c.id), !!xg);
     if (xg) this._drawCrossGroup(ctx, xg);
     this._drawUnserviced(ctx, z);                                         // erven marked unserviced: hatched grey
+    if (typeof PlanMvErf !== 'undefined') PlanMvErf.drawUnder(ctx, z);   // erven supplied at MV: tinted, "supplied by" their minisubs
     const served = this._servedOf(sel);                                  // a selected kiosk / manhole: the erven it serves
     this._drawServedUnder(ctx, served, z);
     for (const r of pm.routes) this._drawRoute(ctx, r, sel.has(r.id));

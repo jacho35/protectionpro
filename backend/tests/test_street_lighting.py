@@ -292,3 +292,16 @@ class TestSplitStrings:
         assert len(out) >= 2 and all(c["pass"] for c in out)
         assert sorted(i for c in out for i in c["poles"]) == [0, 1, 2, 3]
         assert out[0]["poles"][0] == 0
+
+
+def test_mv_customer_kva_is_a_fixed_load_on_the_minisub():
+    """An erf supplied at MV: its NMD share rides on the minisub as a fixed, undiversified kVA, on top of its kiosks."""
+    from backend.analysis.admd import run_admd
+    base = run_admd({"kiosks": [{"id": "K", "fedFrom": "ms", "erfs": []}], "minisubs": [{"id": "ms", "name": "MS"}]})
+    res = run_admd({"kiosks": [{"id": "K", "fedFrom": "ms", "erfs": []}],
+                    "minisubs": [{"id": "ms", "name": "MS", "mvCustomerKVA": 800.0}]})
+    m0, m = base["minisubs"][0], res["minisubs"][0]
+    assert m["mvCustomerKVA"] == pytest.approx(800.0)
+    assert m["totalKVA"] == pytest.approx(m0["totalKVA"] + 800.0)
+    assert m["currentA"] > m0["currentA"]
+    assert res["total"]["mvCustomerKVA"] == pytest.approx(800.0)

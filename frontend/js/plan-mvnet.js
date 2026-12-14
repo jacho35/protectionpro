@@ -396,10 +396,19 @@ const PlanMvNet = {
       network: n.name, colour: n.colour, type: (n.ring ? 'Ring' : 'Radial') + (n.voltage ? ' · ' + n.voltage : ''),
       path: n.pathText, minisubs: n.minisubs.map(name), installed: n.installedKva != null ? `${n.installedKva.toLocaleString('en-ZA')} kVA` : '—',
       open: n.openIds.length ? n.openIds.map(name).join(', ') : (n.ring ? 'None set' : '—'),
+      erven: this._ervenOf(n.minisubs),
     }));
     if (N.nets.length && N.noMv.length) rows.push({ network: 'None', colour: '#b45309', type: 'Not connected', path: N.noMv.map(e => e.name || 'Minisub').join(', '),
-      minisubs: N.noMv.map(e => e.name || 'Minisub'), installed: (() => { let t = 0, k = false; for (const e of N.noMv) { const v = this._kva(e); if (v > 0) { t += v; k = true; } } return k ? `${Math.round(t).toLocaleString('en-ZA')} kVA` : '—'; })(), open: '—', none: true });
+      minisubs: N.noMv.map(e => e.name || 'Minisub'), installed: (() => { let t = 0, k = false; for (const e of N.noMv) { const v = this._kva(e); if (v > 0) { t += v; k = true; } } return k ? `${Math.round(t).toLocaleString('en-ZA')} kVA` : '—'; })(), open: '—', erven: this._ervenOf(N.noMv.map(e => e.id)), none: true });
     return rows;
+  },
+
+  // The erven a set of minisubs supplies at MV (PlanMvErf), e.g. "Erf 1204 (MV), Erf 1205 (MV)"; '—' when none.
+  _ervenOf(msIds) {
+    if (typeof PlanMvErf === 'undefined') return '—';
+    const pm = AppState.planMarkup, seen = [];
+    for (const id of msIds) { const ms = pm.elements.find(e => e.id === id), erf = ms && PlanMvErf.erfOf(ms); if (erf && PlanMvErf.isMv(erf) && !seen.includes(erf)) seen.push(erf); }
+    return seen.length ? seen.map(e => PlanMvErf.erfLabel(e) + ' (MV)').join(', ') : '—';
   },
 
   // ── Issues: a ring with no open point, a minisub with no MV cable ──

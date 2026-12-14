@@ -161,3 +161,40 @@ select.pf-chip { border: 0; padding-right: 4px; cursor: pointer; max-width: 150p
 .mvn-chip { display: inline-block; padding: 1px 8px; border-radius: 10px; color: var(--mvc); background: color-mix(in srgb, var(--mvc) 12%, transparent); font-weight: 600; }
 .mvn-go { margin-top: 6px; }
 body.dark-mode .mvn-alert { background: #3a2410; border-color: #8a5a1f; color: #fcd9b0; }
+
+/* MV erf supply (plan-mverf.js): the erf's Supply switch and MV card, a minisub's "Supplies erf" */
+.mve { margin: 10px 0; padding: 10px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-secondary); font-size: 12px; }
+.mve-cap { font-size: 12px; color: var(--text-secondary); margin-bottom: 5px; }
+.mve-segs { display: flex; border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden; }
+.mve-seg { flex: 1; padding: 6px 4px; border: 0; background: var(--bg-primary); color: var(--text-primary); cursor: pointer; font: inherit; font-size: 13px; }
+.mve-seg + .mve-seg { border-left: 1px solid var(--border-color); }
+.mve-seg.on { background: var(--accent, #0078d7); color: #fff; font-weight: 600; }
+.mve-note { margin: 6px 0; color: var(--text-secondary); line-height: 1.5; }
+.mve-head { display: flex; justify-content: space-between; margin: 8px 0 4px; color: var(--text-secondary); }
+.mve-head b { color: var(--text-primary); }
+.mve-ms { display: flex; align-items: center; gap: 6px; padding: 6px 8px; margin-bottom: 4px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-primary); }
+.mve-ms > span:not(.mve-sw) { flex: 1; color: var(--text-secondary); }
+.mve-sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.mve-x { border: 0; background: none; cursor: pointer; color: var(--text-secondary); font-size: 13px; padding: 0 2px; }
+.mve-link { border: 0; background: none; padding: 0; color: var(--accent, #0078d7); cursor: pointer; font: inherit; }
+.mve-ms .mve-link { color: var(--text-primary); }
+.mve-stray { margin: 6px 0; padding: 7px 9px; border: 1px solid #f5c48a; background: #fff7ed; color: #7c2d12; border-radius: 6px; }
+.mve-stray .mve-link { text-decoration: underline; font-weight: 600; }
+.mve-pick { width: 100%; margin: 4px 0 8px; padding: 7px; border: 1px dashed var(--accent, #0078d7); border-radius: 6px; background: transparent; color: var(--accent, #0078d7); font: inherit; font-weight: 600; cursor: pointer; }
+.mve-pick.on { background: var(--accent, #0078d7); color: #fff; border-style: solid; }
+.mve-field { display: flex; flex-direction: column; gap: 3px; margin: 8px 0 2px; color: var(--text-secondary); }
+.mve-field select { width: 100%; }
+.mve-nmd { display: flex; align-items: center; gap: 6px; color: var(--text-primary); }
+.mve-nmd input { width: 90px; }
+.mve-pct { margin-left: auto; }
+.mve-pct.ok { color: #16a34a; } .mve-pct.warn { color: #d97706; } .mve-pct.bad { color: #dc2626; }
+.mve-bar { height: 6px; border-radius: 3px; background: var(--border-color); overflow: hidden; margin-top: 4px; }
+.mve-bar i { display: block; height: 100%; background: #16a34a; }
+.mve-bar i.warn { background: #d97706; } .mve-bar i.bad { background: #dc2626; }
+.mve-row { display: flex; gap: 6px; }
+.mve-row select { flex: 1; min-width: 0; }
+.mve-aim { flex: none; width: 32px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-primary); cursor: pointer; display: grid; place-items: center; }
+.mve-aim.on { border-color: var(--accent, #0078d7); background: color-mix(in srgb, var(--accent, #0078d7) 15%, transparent); }
+.mve-aim svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; color: var(--text-primary); }
+.mve-toast-act { margin-left: 8px; border: 0; background: none; color: #7cc4ff; font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }
+body.dark-mode .mve-stray { background: #3a2410; border-color: #8a5a1f; color: #fcd9b0; }

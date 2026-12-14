@@ -420,7 +420,7 @@ const Issues = {
   // ── MV networks (plan-mvnet.js): a ring with no open point, a minisub with no MV cable ──
   _mvNetworks(out) {
     if (typeof PlanMvNet === 'undefined' || !this._vis('plan')) return;
-    const items = PlanMvNet.issues().map(i => {
+    const items = PlanMvNet.issues().concat(typeof PlanMvErf !== 'undefined' ? PlanMvErf.issues() : []).map(i => {
       const x = { key: i.key, sev: i.sev, ws: 'plan', where: this.label('plan'), text: i.text };
       if (i.key.startsWith('mvnet-open:')) x.run = () => { if (window.switchWorkspace) window.switchWorkspace('plan'); PlanMarkup.setMode('mv'); PlanMvNet.pinned = i.key.slice(11); PlanUI.renderPalette(); PlanEngine.requestDraw({ fg: true }); };
       else x.go = i.go;

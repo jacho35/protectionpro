@@ -160,6 +160,16 @@ const Retic = {
     return (direct > 0 ? `<div class="summary-row"><span class="k" title="Street lighting and custom loads fed straight from this minisub's LV board (listed at the top of the kiosk list). Included in its demand.">Fed direct</span><span class="v">${direct.toFixed(1)} kVA</span></div>` : '')
       + (viaK > 0 ? `<div class="summary-row"><span class="k" title="Custom loads fed from this minisub's kiosks (listed on each kiosk). Included in its demand.">Custom loads via kiosks</span><span class="v">${viaK.toFixed(1)} kVA</span></div>` : '');
   },
+  // A minisub that supplies an erf at MV (site plan, PlanMvErf): the erf, its NMD share and the loading it gives.
+  _mvCustomerHtml(ms, r) {
+    if (typeof PlanMvErf === 'undefined') return '';
+    const d = PlanMvErf.demandByRow()[ms.id];
+    if (!d) return '';
+    const tx = this._minisubTx(ms, r ? r.totalKVA : 0), pct = tx && tx.kva ? Math.round(d.kva / tx.kva * 100) : null;
+    const go = typeof Links !== 'undefined' ? Links.markHtml('plan:' + d.erfId, 'retic:' + ms.id, 'Show on plan ›', 'retic-plan-tag retic-plan-link') : '';
+    const shared = d.n > 1 ? ` shared with ${d.n - 1} other minisub${d.n > 2 ? 's' : ''} by rating` : '';
+    return `<div class="summary-row" title="${escHtml(`${d.erf} takes supply at MV: notified maximum demand ${d.nmd} kVA${shared}. Added to this minisub's demand as a fixed load, on top of any kiosks it also feeds.`)}"><span class="k">Supplies ${escHtml(d.erf)} · MV customer ${go}</span><span class="v">${Math.round(d.kva)} kVA${pct != null ? ` · ${pct} % of the transformer` : ''}</span></div>`;
+  },
   // Read-only "Custom loads" figure on a kiosk: its loads drawn on the site plan.
   _customLoadField(k) {
     if (typeof PlanLoads === 'undefined') return '';
@@ -1858,7 +1868,8 @@ const Retic = {
     const R = this.state;
     if (!R) return '';
     const cl = (typeof PlanLoads !== 'undefined') ? PlanLoads.demandByRow() : {};
-    return AppState._hashText(JSON.stringify([R.settings, R.minisubs, R.kiosks, cl, (typeof PlanLoads !== 'undefined') ? PlanLoads.motorsForDemand() : null],
+    const mvc = (typeof PlanMvErf !== 'undefined') ? PlanMvErf.demandByRow() : {};   // the share of an MV erf's NMD each minisub carries
+    return AppState._hashText(JSON.stringify([R.settings, R.minisubs, R.kiosks, cl, mvc, (typeof PlanLoads !== 'undefined') ? PlanLoads.motorsForDemand() : null],
       (k, v) => (k === 'collapsed' || k === 'sldOff' ? undefined : v)));
   },
   _resSig: null,
@@ -1897,7 +1908,10 @@ const Retic = {
       // Custom loads from the site plan ride along as a fixed kVA per row.
       const cl = (typeof PlanLoads !== 'undefined') ? PlanLoads.demandByRow() : {};
       const withCl = (rows) => rows.map(r => cl[r.id] ? { ...r, customLoadKVA: cl[r.id].kva } : r);
-      const res = await API.runAdmd(payload, withCl(this.kiosks), withCl(this.minisubs));
+      // An erf supplied at MV (PlanMvErf): its NMD shared between its minisubs, a fixed load on each.
+      const mvc = (typeof PlanMvErf !== 'undefined') ? PlanMvErf.demandByRow() : {};
+      const withMv = (rows) => rows.map(r => mvc[r.id] ? { ...r, mvCustomerKVA: mvc[r.id].kva } : r);
+      const res = await API.runAdmd(payload, withCl(this.kiosks), withMv(withCl(this.minisubs)));
       const prevEarth = AppState.reticResults && AppState.reticResults.earth;
       const prevMotor = AppState.reticResults && AppState.reticResults.motorStart;
       AppState.reticResults = res;
@@ -2427,6 +2441,7 @@ const Retic = {
         </div>
         <div class="summary-row"><span class="k">Diversified demand ${this._sldMarkHtml(ms)}</span><span class="v">${has ? r.totalKVA + ' kVA' : '—'}</span></div>
         ${this._directSummaryRows(ms)}
+        ${this._mvCustomerHtml(ms, r)}
         <div class="summary-row"><span class="k">Current / Conns / Kiosks</span><span class="v">${has ? `${r.currentA} A / ${r.conns} / ${r.numKiosks}` : (r ? `— / ${r.conns} / ${r.numKiosks}` : '—')}</span></div>
         <div class="summary-row"><span class="k">Transformer</span><span class="v">
           <select class="ms-tx" data-action="minisub-field" data-ms="${escHtml(ms.id)}" data-field="txTypeId"

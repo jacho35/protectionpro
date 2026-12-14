@@ -75,6 +75,8 @@ jobs:
         run: node testing/unit/plansubstation.test.js
       - name: MV networks (rings, radials, open points, MV feeds)
         run: node testing/unit/mvnet.test.js
+      - name: MV erven (NMD shared by rating, erf lookups, Issues)
+        run: node testing/unit/mverf.test.js
       - name: Detect walls (DXF wall lines / building outline → walls)
         run: node testing/unit/walldetect.test.js
       - name: Detect room set → one room (merged outline)

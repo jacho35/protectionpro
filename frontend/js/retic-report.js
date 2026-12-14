@@ -79,12 +79,12 @@ const ReticReport = {
       doc.autoTable({
         startY: y0 + 3,
         margin: { left: margin, right: margin },
-        head: [['Network', 'Type', 'Minisubs, in order (‖ = open point)', 'Installed', 'Open point']],
-        body: mvRows.map(r => [r.network, r.type, r.path.replace(/→/g, '>').replace(/‖/g, '||'), r.installed, r.open]),
+        head: [['Network', 'Type', 'Minisubs, in order (‖ = open point)', 'Installed', 'Open point', 'Erven supplied at MV']],
+        body: mvRows.map(r => [r.network, r.type, r.path.replace(/→/g, '>').replace(/‖/g, '||'), r.installed, r.open, r.erven || '—']),
         styles: { fontSize: 8, cellPadding: 1.5 },
         headStyles: { fillColor: [0, 120, 215], textColor: 255, fontStyle: 'bold' },
         alternateRowStyles: { fillColor: [245, 245, 245] },
-        columnStyles: { 0: { fontStyle: 'bold' }, 2: { cellWidth: 120 }, 3: { halign: 'right' } },
+        columnStyles: { 0: { fontStyle: 'bold' }, 2: { cellWidth: 100 }, 3: { halign: 'right' } },
         didParseCell: (d) => { if (d.section === 'body' && d.column.index === 0 && mvRows[d.row.index]) d.cell.styles.textColor = rgb(mvRows[d.row.index].colour); },
       });
     }

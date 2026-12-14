@@ -443,6 +443,7 @@ const PlanSync = {
       const erfEl = a.type === 'erf' ? a : b.type === 'erf' ? b : null;
       if (!kioskEl || !erfEl || !kioskEl.reticId) continue;
       if (this.isUnserviced(erfEl)) continue;  // an unserviced erf has no Demand row
+      if (erfEl.props && erfEl.props.supply === 'mv') continue;   // nor has an erf supplied at MV: its own minisubs carry it (PlanMvErf)
       if (erfSeen.has(erfEl.id)) continue;     // one service cable per erf counts
       erfSeen.add(erfEl.id);
       const krow = R.kiosks.find(k => k.id === kioskEl.reticId);
