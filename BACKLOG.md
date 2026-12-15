@@ -517,6 +517,7 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 
 ## Completed
 
+- ~~**Door-mounted meters on the GA (2026-12-15)**~~ — door cut-out meters (96×96 / 72×72) are now listed on the GA device table and parts list as door-mounted (no rail modules, 2 W heat counted); PR 823 had skipped them, so boards with only door meters showed none.
 - ~~**Meters on the GA (2026-12-15)**~~ — the board general arrangement lists the schedule's energy meters (DIN-rail meters by type module width, 2 W each; door cut-out meters take no rail). An incomer meter sits after the incomer, a way or group meter right after its last way; they count toward the auto enclosure size and the heat check, appear in the device table, DXF and PDF, and form their own row in phase-row mode. CTs are not counted.
 
 - Backend dependencies: upgraded FastAPI (including resolved Starlette), python-multipart, PyJWT, fpdf2 and pip. Docker builds now check dependency compatibility.

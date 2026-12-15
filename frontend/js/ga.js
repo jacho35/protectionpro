@@ -23,7 +23,8 @@
  * Absent ⇒ defaults, so boards never visited stay byte-identical.
  *
  * Meters (DBMeters) are listed too, one item each ('mtr:<id>'): DIN-rail meters take
- * their module width from the meter type, door-mounted ones take no rail. An
+ * their module width from the meter type; door-mounted ones take no rail but are
+ * listed (form 'door', 0 modules, heat counted) in the device table and parts list. An
  * incomer meter sits ahead of the ways, a way / group meter right after its last way.
  *
  * Item keys: 'inc' · 'acc:<id>' · 'way:<id>' · 'rcd:<el group>' · 'ctl:<device id>' · 'mtr:<id>' · 'x:<id>'.
@@ -324,22 +325,22 @@ const GA = {
     return cfg.phase_rows ? this._phaseRows(ordered) : ordered;
   },
 
-  // DIN items for the board's energy meters (DBMeters.list). A door cut-out meter
-  // sits in the door, not on a rail, so it is left out (like a field device); a
-  // DIN meter's width is its type's module count. `afterWay` is the key of the way
+  // Items for the board's energy meters (DBMeters.list). A door cut-out meter
+  // sits in the door, not on a rail: form 'door', 0 modules (pack() ignores it), but
+  // it is still listed and its heat counts. A DIN meter's width is its type's module count. `afterWay` is the key of the way
   // it follows (its last way); an incomer meter, or one with no ways, has none.
   meterItems(comp, secOf) {
     if (typeof DBMeters === 'undefined' || !DBMeters.has(comp)) return [];
     const out = [];
     for (const m of DBMeters.list(comp)) {
-      const mnt = DBMeters.mount(m.mount).v;
-      if (mnt !== 'din') continue;
+      const mnt = DBMeters.mount(m.mount);
+      const door = mnt.v !== 'din';
       const t = DBMeters.type(m.type);
       const ways = DBMeters.waysOf(comp, m);
       const last = ways.length ? ways[ways.length - 1] : null;
       const ct = !!DBMeters.conn(m.conn).ct;
-      out.push({ key: 'mtr:' + m.id, form: 'din', kind: 'extra', modules: t.modules || 4, heat: 2, role: 'meter',
-        label: m.tag || 'Meter', sub: DBMeters.spec(m), title: `${m.tag || 'Meter'}: ${DBMeters.spec(m)}${ct ? ' (CTs mounted on the conductors, not counted here)' : ''}`,
+      out.push({ key: 'mtr:' + m.id, form: door ? 'door' : 'din', kind: 'extra', modules: door ? 0 : (t.modules || 4), heat: 2, role: 'meter',
+        label: m.tag || 'Meter', sub: DBMeters.spec(m) + (door ? ' · ' + mnt.label : ''), title: `${m.tag || 'Meter'}: ${DBMeters.spec(m)}${ct ? ' (CTs mounted on the conductors, not counted here)' : ''}`,
         afterWay: last ? 'way:' + (last.id || last.way) : null, sec: secOf ? secOf(last || {}) : undefined });
     }
     return out;
@@ -1170,7 +1171,7 @@ const GA = {
 
   // DXF attributes of one placed GA item.
   _dxfAttrs(comp, it, p) {
-    const size = it.form === 'frame' ? `${Math.round(it.w)}x${Math.round(it.h)} mm` : `${it.modules} modules`;
+    const size = it.form === 'frame' ? `${Math.round(it.w)}x${Math.round(it.h)} mm` : it.form === 'door' ? 'door-mounted' : `${it.modules} modules`;
     const sec = it.sec && typeof DBSections !== 'undefined' ? (DBSections.get(comp, it.sec) || {}).name : '';
     const base = { BOARD: comp.props.name || comp.id, SECTION: sec || '', KIND: it.kind, SIZE: size,
       WIDTH_MM: Math.round(p.w), HEIGHT_MM: Math.round(p.h), HEAT_W: (it.heat || 0).toFixed(1) };
@@ -1247,7 +1248,7 @@ const GA = {
     const heatPct = L.capacity ? Math.min(100, L.heat / L.capacity * 100) : 0;
 
     const rows = L.items.map((it, i) => {
-      const size = it.form === 'frame' ? `${Math.round(it.w)}×${Math.round(it.h)} mm` : `${it.modules} mod`;
+      const size = it.form === 'frame' ? `${Math.round(it.w)}×${Math.round(it.h)} mm` : it.form === 'door' ? 'door' : `${it.modules} mod`;
       const kindSel = it.role === 'way'
         ? `<select data-ga-kind="${e(it.key)}" title="Device type">${[['', 'auto'], ['mcb', 'MCB'], ['rcbo', 'RCBO'], ['mccb', 'MCCB']]
           .map(([v, l]) => `<option value="${v}"${((cfg.over[it.key] || {}).kind || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>` : '';
@@ -1538,7 +1539,7 @@ const GA = {
         lines.push({ head: ((DBSections.get(comp, it.sec) || {}).name || 'Section').toUpperCase() });
       }
       lines.push({ text: `${it.role === 'way' ? 'Way ' : ''}${it.label}  ${it.sub || ''}`.slice(0, 44),
-        size: it.form === 'frame' ? `${Math.round(it.w)}x${Math.round(it.h)}` : `${it.modules}M` });
+        size: it.form === 'frame' ? `${Math.round(it.w)}x${Math.round(it.h)}` : it.form === 'door' ? 'door' : `${it.modules}M` });
     }
     const put = (ln, x, yy) => {
       if (ln.head) {
