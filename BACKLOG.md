@@ -517,6 +517,8 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 
 ## Completed
 
+- ~~**Meters on the GA (2026-12-15)**~~ — the board general arrangement lists the schedule's energy meters (DIN-rail meters by type module width, 2 W each; door cut-out meters take no rail). An incomer meter sits after the incomer, a way or group meter right after its last way; they count toward the auto enclosure size and the heat check, appear in the device table, DXF and PDF, and form their own row in phase-row mode. CTs are not counted.
+
 - Backend dependencies: upgraded FastAPI (including resolved Starlette), python-multipart, PyJWT, fpdf2 and pip. Docker builds now check dependency compatibility.
 
 - ~~**Measure area on the plan (2026-12-14)**~~ — the Draw panel's footer has *Measure area* beside Measure: click the corners, Enter closes the outline; it is filled lightly and shows its area (m², ha from 10 000 m²) and perimeter, with a live readout while drawing (Measure now shows its running length too). Picked on any side, the panel gives area and perimeter; it exports to DXF as a closed polyline on EL_DIM.

@@ -22,7 +22,11 @@
  * usually built, even though it takes more rail.
  * Absent ⇒ defaults, so boards never visited stay byte-identical.
  *
- * Item keys: 'inc' · 'acc:<id>' · 'way:<id>' · 'rcd:<el group>' · 'ctl:<device id>' · 'x:<id>'.
+ * Meters (DBMeters) are listed too, one item each ('mtr:<id>'): DIN-rail meters take
+ * their module width from the meter type, door-mounted ones take no rail. An
+ * incomer meter sits ahead of the ways, a way / group meter right after its last way.
+ *
+ * Item keys: 'inc' · 'acc:<id>' · 'way:<id>' · 'rcd:<el group>' · 'ctl:<device id>' · 'mtr:<id>' · 'x:<id>'.
  *
  * Sizes are GENERIC (17.5 mm DIN module, typical MCCB frames and enclosure
  * sizes) and the heat check is the indicative surface-area method — confirm
@@ -295,6 +299,18 @@ const GA = {
       out.push(...ctl);
     }
 
+    // Energy meters from the schedule (DBMeters), see meterItems().
+    for (const it of this.meterItems(comp, secOf)) {
+      let at = -1;
+      if (it.afterWay) {
+        for (let i = out.length - 1; i >= 0; i--) if (out[i].key === it.afterWay) { at = i; break; }
+        for (let i = at + 1; at >= 0 && i < out.length && out[i].role === 'meter' && out[i].afterWay === it.afterWay; i++) at = i;
+      } else {
+        for (let i = out.length - 1; i >= 0; i--) if (out[i].role === 'incomer' || (out[i].role === 'meter' && !out[i].afterWay)) { at = i; break; }
+      }
+      out.splice(at + 1, 0, it);
+    }
+
     for (const x of cfg.extras) {
       const kd = GA_EXTRA_KINDS.find(k => k.key === x.kind) || GA_EXTRA_KINDS[GA_EXTRA_KINDS.length - 1];
       out.push({ key: 'x:' + x.id, form: 'din', kind: x.kind === 'spare' ? 'spare' : 'extra',
@@ -306,6 +322,27 @@ const GA = {
     if (cfg.control_gear === 'row' && ctl.length) ctl[0].rowbreak = true;   // the control row starts a rail
     const ordered = this._ordered(out, cfg.order);
     return cfg.phase_rows ? this._phaseRows(ordered) : ordered;
+  },
+
+  // DIN items for the board's energy meters (DBMeters.list). A door cut-out meter
+  // sits in the door, not on a rail, so it is left out (like a field device); a
+  // DIN meter's width is its type's module count. `afterWay` is the key of the way
+  // it follows (its last way); an incomer meter, or one with no ways, has none.
+  meterItems(comp, secOf) {
+    if (typeof DBMeters === 'undefined' || !DBMeters.has(comp)) return [];
+    const out = [];
+    for (const m of DBMeters.list(comp)) {
+      const mnt = DBMeters.mount(m.mount).v;
+      if (mnt !== 'din') continue;
+      const t = DBMeters.type(m.type);
+      const ways = DBMeters.waysOf(comp, m);
+      const last = ways.length ? ways[ways.length - 1] : null;
+      const ct = !!DBMeters.conn(m.conn).ct;
+      out.push({ key: 'mtr:' + m.id, form: 'din', kind: 'extra', modules: t.modules || 4, heat: 2, role: 'meter',
+        label: m.tag || 'Meter', sub: DBMeters.spec(m), title: `${m.tag || 'Meter'}: ${DBMeters.spec(m)}${ct ? ' (CTs mounted on the conductors, not counted here)' : ''}`,
+        afterWay: last ? 'way:' + (last.id || last.way) : null, sec: secOf ? secOf(last || {}) : undefined });
+    }
+    return out;
   },
 
   // DIN items for the board's control gear (DBControls.devices), grouped per
@@ -336,7 +373,7 @@ const GA = {
   // phase of its first way) grouped R, W, B, three-phase — keeping their order
   // inside a group — and each group starts a new rail row (per section).
   _phaseRows(items) {
-    const rank = (it) => it.role === 'extra' ? 9 : it.role === 'control' ? 8 : (this.PHASE_ROW_ORDER[it.pgroup] || 0);
+    const rank = (it) => it.role === 'extra' ? 9 : it.role === 'control' ? 8 : it.role === 'meter' ? 7 : (this.PHASE_ROW_ORDER[it.pgroup] || 0);
     const sorted = items.map((it, i) => ({ it, i }))
       .sort((a, b) => rank(a.it) - rank(b.it) || a.i - b.i).map(x => x.it);
     const last = new Map();
