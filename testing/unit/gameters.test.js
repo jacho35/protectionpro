@@ -31,9 +31,14 @@ ok('way meter follows its last way, incomer meter follows the incomer', () => {
   assert.strictEqual(it.find(i => i.key === 'mtr:ma').modules, 4);
   assert.strictEqual(it.find(i => i.key === 'mtr:mi').role, 'meter');
 });
-ok('door meters take no rail', () => {
-  const it = GA.items(board([M({ id: 'ma', tag: 'M1', scope: 'way', mount: 'door96' })]));
-  assert.ok(!it.some(i => i.role === 'meter'));
+ok('door meters take no rail but are listed and count heat', () => {
+  const b = board([M({ id: 'ma', tag: 'M1', scope: 'way', mount: 'door96' })]);
+  const m = GA.items(b).find(i => i.key === 'mtr:ma');
+  assert.ok(m && m.form === 'door' && m.modules === 0 && m.heat > 0);
+  const L = GA.layout(b), L0 = GA.layout(board(undefined));
+  assert.strictEqual(L.usedModules, L0.usedModules);
+  assert.ok(L.heat > L0.heat);
+  assert.ok(L.items.some(i => i.key === 'mtr:ma'));
 });
 ok('pulse meter is 2 modules', () => {
   const it = GA.items(board([M({ id: 'ma', tag: 'M1', scope: 'way', type: 'pulse' })]));
