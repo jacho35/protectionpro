@@ -79,5 +79,21 @@ test('a timeline snapshot at most every ten minutes', () => {
   assert.strictEqual(S.revisionDue(1e12 + 11 * 60000), true);
 });
 
+test('the chip names the server version and the copy in this browser', () => {
+  assert.strictEqual(d({ version: 13 }).text, 'Saved · v13');
+  assert.strictEqual(d({ version: 13, savedAt: now - 2 * 60000 }).text, 'Saved · v13 · 2 min ago');
+  assert.strictEqual(d({ dirty: true, copied: true }).text, 'Unsaved · copy in this browser');
+  assert.strictEqual(d({ dirty: true, copied: false }).text, 'Unsaved changes');
+});
+test('a newer version saved elsewhere is shown, but never over saving or a refused save', () => {
+  const n = { version: 14, by: 'Bob' };
+  assert.deepStrictEqual([d({ newer: n }).kind, d({ newer: n }).text], ['newer', 'Newer version on server · Review']);
+  assert.ok(d({ newer: n }).title.includes('Bob saved version 14'));
+  assert.strictEqual(d({ newer: n, dirty: true }).kind, 'newer');
+  assert.strictEqual(d({ newer: n, status: 'saving' }).kind, 'saving');
+  assert.strictEqual(d({ newer: n, status: 'conflict' }).kind, 'conflict');
+  assert.strictEqual(d({ newer: n, readOnly: true }).kind, 'readonly');
+});
+
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
 console.log('\nall passed');

@@ -112,7 +112,7 @@ const Project = {
     // Auto-save: attempt final backup on page unload
     window.addEventListener('beforeunload', (e) => {
       if (AppState.dirty) {
-        this._saveToLocalBackup();
+        SaveBackup.write();
       }
       // Warn before discarding unsaved work
       if (AppState.dirty) {
@@ -125,7 +125,10 @@ const Project = {
   // Confirm before any action that replaces the current diagram
   async _confirmDiscardUnsaved() {
     if (!AppState.dirty) return true;
-    return await UI.confirm('You have unsaved changes that will be lost. Continue?', { danger: true });
+    const ok = await UI.confirm('You have unsaved changes that will be lost. Continue?', { danger: true });
+    // Discarded on purpose: its browser copy goes too, so it isn't offered again later.
+    if (ok) SaveBackup.clear();
+    return ok;
   },
 
   // Project › New: the start screen (type → blank or its sample, recent
@@ -200,6 +203,31 @@ const Project = {
     RevisionTimeline.hide();
   },
 
+  // Put project data in the editor (a browser copy, or one combined with the server's version).
+  // projectId null = a new, unsaved project; otherwise it stays linked to that project, and
+  // `version` is what the next save is checked against.
+  loadData(data, { projectId = null, version = null, access = 'owner' } = {}) {
+    AppState._validateProjectData(data);
+    const same = projectId && String(projectId) === String(AppState.projectId);
+    if (!same) RevisionTimeline.clearLocal(); // switching projects
+    AppState.fromJSON(data);
+    UndoManager.clear();
+    AppState.projectId = projectId ? String(projectId) : null;
+    AppState.projectVersion = projectId ? version : null;
+    this._currentAccess = access || 'owner';
+    this._applyReadOnly();
+    Canvas.updateTransform();
+    if (typeof renderPageTabs === 'function') renderPageTabs();
+    Canvas.render();
+    Properties.clear();
+    document.title = `ProtectionPro — ${AppState.projectName}`;
+    updateProjectNameDisplay();
+    if (projectId) this._addRecent(projectId, AppState.projectName);
+    this._noticeStaleResults();
+    if (typeof LFStudy !== 'undefined' && LFStudy.onNetworkReloaded) LFStudy.onNetworkReloaded();
+    if (projectId) RevisionTimeline.show(); else RevisionTimeline.hide();
+  },
+
   // Access level of the currently-open project: 'owner' | 'edit' | 'view'.
   _currentAccess: 'owner',
 
@@ -244,16 +272,22 @@ const Project = {
       } catch (e) {
         if (e.status !== 409) throw e;
         // Someone else saved since this copy was opened — never overwrite silently.
-        const overwrite = await UI.confirm(
-          'Someone else saved this project since you opened it.\n\n' +
-          'Overwrite their changes with yours? Cancel keeps your changes unsaved — ' +
-          'use Save As to keep your version as a copy.',
-          { danger: true, okText: 'Overwrite' });
-        if (!overwrite) {
+        SaveBackup.write();
+        SaveState.conflict();
+        const r = await SaveBackup.resolveConflict();
+        if (!r) {
           document.getElementById('status-info').textContent =
-            'NOT SAVED — the project changed on the server. Use Save As to keep your copy.';
-          SaveState.conflict();
+            'NOT SAVED — the project changed on the server. Click the save chip to choose what to keep.';
           return;
+        }
+        if (r.action === 'copy') return this.saveAsProject();
+        if (r.action === 'combine') {
+          // Their version with my changes on top, checked against their version: save it.
+          this.loadData(r.merged, { projectId: AppState.projectId, version: r.version, access: this._currentAccess });
+          SaveBackup.markBase(AppState.projectId, r.version, r.theirs);
+          AppState.dirty = true;
+          SaveState.cancelled();
+          return this.saveProject();
         }
         result = await API.saveProject({ overwrite: true });
       }
@@ -265,7 +299,7 @@ const Project = {
       document.title = `ProtectionPro — ${AppState.projectName}`;
       updateProjectNameDisplay();
       this._addRecent(result.id, AppState.projectName);
-      this._clearLocalBackup();
+      SaveBackup.clear();
       // Create a revision snapshot
       await RevisionTimeline.createRevision('Manual save');
       await RevisionTimeline.show();
@@ -284,9 +318,7 @@ const Project = {
   _handleSaveFailure(e) {
     AppState.dirty = true;
     SaveState.failed((e instanceof TypeError) || /failed to fetch|networkerror|load failed/i.test(e.message || ''));
-    try {
-      localStorage.setItem('protectionpro-auto-save-backup', JSON.stringify(AppState.toJSON()));
-    } catch (_) { /* localStorage full/unavailable — nothing more we can do */ }
+    SaveBackup.write();
     const offline = (e instanceof TypeError) || /failed to fetch|networkerror|load failed/i.test(e.message || '');
     const reason = offline
       ? 'backend unreachable (is the server running?)'
@@ -300,9 +332,12 @@ const Project = {
   },
 
   // Save As: prompt for new name and save as a new project
-  async saveAsProject() {
-    const name = await UI.prompt('Save as project name:', AppState.projectName + ' (copy)');
+  // `givenName` skips the name prompt (the browser-copy dialog has asked already).
+  async saveAsProject(givenName) {
+    const name = givenName || await UI.prompt('Save as project name:', AppState.projectName + ' (copy)');
     if (!name) return;
+    // The copy of the original project in this browser is replaced by the new project's.
+    const fromId = AppState.projectId;
     AppState.projectName = name;
     AppState.projectId = null; // Force create new project
 
@@ -317,6 +352,9 @@ const Project = {
       // Attach any plan-markup images uploaded before this project had an id.
       if (typeof PlanImages !== 'undefined') await PlanImages.claimOrphans(result.id);
       AppState.dirty = false;
+      SaveState.saved();
+      SaveBackup.clear(fromId);
+      SaveBackup.clear(result.id);
       document.title = `ProtectionPro — ${AppState.projectName}`;
       updateProjectNameDisplay();
       this._addRecent(result.id, AppState.projectName);
@@ -970,7 +1008,7 @@ const Project = {
       SaveState.saved();
       document.title = `ProtectionPro — ${AppState.projectName}`;
       updateProjectNameDisplay();
-      this._clearLocalBackup();
+      SaveBackup.clear();
       // A revision snapshot at most every few minutes, so the timeline isn't one point per edit
       if (SaveState.revisionDue()) {
         SaveState.revisionMade();
@@ -978,7 +1016,7 @@ const Project = {
         await RevisionTimeline.show();
       }
     } catch (e) {
-      this._saveToLocalBackup();
+      SaveBackup.write();
       if (e.status === 409) {
         // Never auto-overwrite another editor; the manual Save asks what to do.
         SaveState.conflict();
@@ -993,51 +1031,9 @@ const Project = {
   // Work not on the server yet (or not saveable) keeps a copy in this browser every couple of minutes.
   startLocalBackup() {
     if (this._backupTimer) return;
-    this._backupTimer = setInterval(() => { if (AppState.dirty) this._saveToLocalBackup(); }, SaveState.BACKUP_MS);
-  },
-
-  _saveToLocalBackup() {
-    try {
-      const data = AppState.toJSON();
-      localStorage.setItem('protectionpro-auto-save-backup', JSON.stringify(data));
-      this._statusMsg('Auto-saved to local backup.');
-    } catch (e) {
-      console.error('Auto-save local backup failed:', e);
-    }
-  },
-
-  async restoreLocalBackup() {
-    try {
-      const raw = localStorage.getItem('protectionpro-auto-save-backup');
-      if (!raw) return;
-      if (!(await UI.confirm('A local auto-save backup was found. Restore it?\n\nChoosing Cancel keeps the backup — you will be offered it again next time.'))) {
-        // Declining must NOT delete the backup; it is only removed on an
-        // explicit restore or a successful database save.
-        this._statusMsg('Local backup kept (not restored).');
-        return;
-      }
-      const data = JSON.parse(raw);
-      RevisionTimeline.clearLocal(); // switching projects
-      AppState.fromJSON(data);
-      UndoManager.clear();
-      AppState.projectId = null;
-      Canvas.updateTransform();
-      if (typeof renderPageTabs === 'function') renderPageTabs();
-      Canvas.render();
-      Properties.clear();
-      document.title = `ProtectionPro — ${AppState.projectName}`;
-      updateProjectNameDisplay();
-      localStorage.removeItem('protectionpro-auto-save-backup');
-      this._statusMsg('Restored from local backup.');
-      this._noticeStaleResults();
-      if (typeof LFStudy !== 'undefined' && LFStudy.onNetworkReloaded) LFStudy.onNetworkReloaded();
-    } catch (e) {
-      console.error('Failed to restore local backup:', e);
-    }
-  },
-
-  _clearLocalBackup() {
-    localStorage.removeItem('protectionpro-auto-save-backup');
+    this._backupTimer = setInterval(() => {
+      if (AppState.dirty && SaveBackup.write()) this._statusMsg('Unsaved work copied to this browser.');
+    }, SaveState.BACKUP_MS);
   },
 
   // Import from JSON file
@@ -1182,6 +1178,7 @@ const Project = {
       AppState.fromJSON(data);
       UndoManager.clear();
       AppState.projectId = String(id);
+      SaveBackup.rebase();
       Canvas.updateTransform();
       if (typeof renderPageTabs === 'function') renderPageTabs();
       Canvas.render();
@@ -1421,6 +1418,7 @@ const Project = {
           AppState.fromJSON(data);
           UndoManager.clear();
           AppState.projectId = el.dataset.projectId;
+          SaveBackup.rebase();
           const proj = this._fmProjects.find(p => String(p.id) === String(el.dataset.projectId));
           this._currentAccess = proj ? (proj.access || 'owner') : 'owner';
           this._applyReadOnly();

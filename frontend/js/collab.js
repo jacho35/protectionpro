@@ -203,6 +203,7 @@ const Collab = {
         // Someone saved while we are in the same live session: their file holds the
         // edits we have already received, so move our base version up to it.
         if (Number.isFinite(msg.version)) AppState.projectVersion = Math.max(AppState.projectVersion || 0, msg.version);
+        if (typeof SaveBackup !== 'undefined') SaveBackup.followVersion(AppState.projectVersion);
         return;
       case 'error':
         if (msg.message === 'view-only') UI.toast('This project is shared view-only.', 'warning');

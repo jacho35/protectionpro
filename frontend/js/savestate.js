@@ -12,6 +12,9 @@
  * is added at most every REV_GAP_MS. A project not yet on the server, or a failed save, keeps a
  * backup in this browser as before. The choice (Settings › Preferences › Save automatically) is
  * localStorage `protectionpro-auto-save`: '1' = on, anything else (unset included) = off.
+ * The chip names the server version ("Saved · v13 · 2 min ago"), says when unsaved work has a copy
+ * in this browser, and warns when another session saved a newer version (savebackup.js `check`;
+ * a click on it reviews that version).
  */
 const SaveState = {
   PREF: 'protectionpro-auto-save',
@@ -38,15 +41,25 @@ const SaveState = {
     if (h < 24) return h + ' h ago';
     return Math.round(h / 24) + ' d ago';
   },
-  // s = { projectId, dirty, status, offline, readOnly, savedAt, now }
+  // s = { projectId, dirty, status, offline, readOnly, savedAt, now, version, copied, newer }
+  // (newer = { version, by } of a newer save seen on the server)
   describe(s) {
     if (s.readOnly) return { kind: 'readonly', text: 'View only', title: 'Shared with you to view. Save As keeps your own copy.' };
     if (s.status === 'saving') return { kind: 'saving', text: 'Saving…', title: 'Saving to the server' };
     if (s.status === 'conflict') return { kind: 'conflict', text: 'Not saved: changed on the server', title: 'Someone else saved this project. Click to choose what to keep.' };
+    if (s.newer && s.projectId) {
+      return { kind: 'newer', text: 'Newer version on server · Review',
+        title: `${s.newer.by || 'Someone'} saved version ${s.newer.version} in another session. Click to see what to do.` };
+    }
     if (s.status === 'failed' || (s.offline && s.dirty)) return { kind: 'failed', text: 'Offline: kept on this device', title: 'The server could not be reached. A backup is kept in this browser; click to try again.' };
     if (!s.projectId) return { kind: 'new', text: 'Not saved yet', title: 'This project is not on the server yet. Click to save it.' };
-    if (s.dirty) return { kind: 'unsaved', text: 'Unsaved changes', title: 'Click to save now (Ctrl+S)' };
-    return { kind: 'saved', text: s.savedAt ? 'Saved · ' + this.ago(s.now - s.savedAt) : 'Saved', title: 'All changes are on the server' };
+    if (s.dirty) {
+      return s.copied
+        ? { kind: 'unsaved', text: 'Unsaved · copy in this browser', title: 'Not on the server yet; a copy is kept in this browser. Click to save now (Ctrl+S)' }
+        : { kind: 'unsaved', text: 'Unsaved changes', title: 'Click to save now (Ctrl+S)' };
+    }
+    const v = s.version != null ? ' · v' + s.version : '';
+    return { kind: 'saved', text: 'Saved' + v + (s.savedAt ? ' · ' + this.ago(s.now - s.savedAt) : ''), title: 'All changes are on the server' + (s.version != null ? ` (version ${s.version})` : '') };
   },
   // Pure: should an autosave run now?
   due(s) {
@@ -68,6 +81,10 @@ const SaveState = {
       offline: typeof navigator !== 'undefined' && navigator.onLine === false,
       readOnly: !!AppState.readOnly, savedAt: this.savedAt, now: Date.now(),
       auto: this.autoOn(), lastAutoAt: this._lastAutoAt,
+      version: AppState.projectId ? AppState.projectVersion ?? null : null,
+      copied: typeof SaveBackup !== 'undefined' && SaveBackup.hasCopy,
+      newer: typeof SaveBackup !== 'undefined' && SaveBackup.newer
+        ? { version: SaveBackup.newer.version, by: SaveBackup.newer.updated_by } : null,
     };
   },
 
@@ -135,7 +152,8 @@ const SaveState = {
   init() {
     document.getElementById('save-chip')?.addEventListener('click', () => {
       const k = document.getElementById('save-chip').dataset.state;
-      if (k === 'unsaved' || k === 'new' || k === 'failed' || k === 'conflict') Project.saveProject();
+      if (k === 'newer') SaveBackup.reviewNewer();
+      else if (k === 'unsaved' || k === 'new' || k === 'failed' || k === 'conflict') Project.saveProject();
     });
     document.getElementById('save-auto')?.addEventListener('change', (e) => SaveState.setAuto(e.target.checked));
     document.getElementById('btn-top-history')?.addEventListener('click', () => RevisionTimeline.togglePanel());

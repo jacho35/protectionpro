@@ -1,6 +1,7 @@
 """Project and Folder CRUD routes (auth-gated, owner-scoped + sharing)."""
 
 import json
+from datetime import timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from sqlalchemy.orm import Session
@@ -137,6 +138,7 @@ def create_project(data: ProjectData, db: Session = Depends(get_db),
         base_mva=data.baseMVA,
         frequency=data.frequency,
         owner_id=user.id,
+        updated_by_id=user.id,
     )
     db.add(project)
     db.commit()
@@ -149,6 +151,28 @@ def get_project(project_id: int, response: Response, ctx=Depends(require_project
     project, _level = ctx
     response.headers["X-Project-Version"] = str(project.version or 1)
     return json.loads(project.data)
+
+
+@router.get("/{project_id}/meta")
+def get_project_meta(project_id: int, ctx=Depends(require_project("view")),
+                     db: Session = Depends(get_db)):
+    """The version on the server and who saved it, without the project data: the
+    client checks a browser copy or an open project against it (savebackup.js)."""
+    project, level = ctx
+    by = db.get(User, project.updated_by_id) if project.updated_by_id else None
+    # SQLite hands back naive datetimes; they are UTC.
+    updated = project.updated_at
+    if updated is not None and updated.tzinfo is None:
+        updated = updated.replace(tzinfo=timezone.utc)
+    return {
+        "id": project.id,
+        "name": project.name,
+        "version": project.version or 1,
+        "updated_at": updated.isoformat() if updated else None,
+        "updated_by": display_name(by) if by else None,
+        "updated_by_id": project.updated_by_id,
+        "access": level,
+    }
 
 
 @router.put("/{project_id}")
@@ -167,6 +191,7 @@ def update_project(project_id: int, data: ProjectData, response: Response,
             "current_version": current,
         })
     project.version = current + 1
+    project.updated_by_id = user.id
     response.headers["X-Project-Version"] = str(project.version)
     project.name = data.projectName
     project.data = json.dumps(data.model_dump())
@@ -199,10 +224,12 @@ def delete_project(project_id: int, ctx=Depends(require_project("owner")),
 
 @router.patch("/{project_id}/rename")
 def rename_project(project_id: int, data: ProjectRename,
-                   ctx=Depends(require_project("edit")), db: Session = Depends(get_db)):
+                   ctx=Depends(require_project("edit")), db: Session = Depends(get_db),
+                   user: User = Depends(get_current_user)):
     project, _level = ctx
     project.name = data.name
     project.version = (project.version or 1) + 1
+    project.updated_by_id = user.id
     # Also update the name inside the stored JSON data
     try:
         proj_data = json.loads(project.data)
