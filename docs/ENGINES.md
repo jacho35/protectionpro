@@ -57,7 +57,8 @@ Endpoint table and engine internals, moved out of CLAUDE.md. Read the relevant s
 - `GET /api/projects` — list all
 - `POST /api/projects` — create
 - `GET /api/projects/{id}` — get (returns ProjectData JSON)
-- `PUT /api/projects/{id}` — update
+- `PUT /api/projects/{id}` — update (`X-Base-Version` header: 409 `version_conflict` if someone saved since)
+- `GET /api/projects/{id}/meta` — version, `updated_at`, `updated_by` (who saved last) and the caller's access, without the data (the browser-copy check)
 - `DELETE /api/projects/{id}` — delete
 - `GET /api/projects/{id}/export/json` — export JSON
 - `GET /api/projects/{id}/export/csv` — export CSV

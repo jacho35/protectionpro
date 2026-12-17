@@ -318,8 +318,10 @@ document.addEventListener('DOMContentLoaded', () => {
   CaseRuns.init();
   WsHead.init();
   ProjectHistory.init();
+  SaveBackup.init();
   Project.startLocalBackup();
-  Project.restoreLocalBackup();
+  // Copies of unsaved work left in this browser are offered after sign-in (StartScreen.onSignIn):
+  // each is checked against its project on the server first.
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {

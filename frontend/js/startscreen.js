@@ -104,9 +104,7 @@ const StartScreen = {
   // Only while the empty start-up project is showing: never over work the
   // user already has (a restored backup, a project opened from a link).
   _startupEmpty() {
-    let backup = false;
-    try { backup = !!localStorage.getItem('protectionpro-auto-save-backup'); } catch (_) { /* none */ }
-    return !backup && !AppState.projectId && !AppState.dirty && AppState.components.size === 0;
+    return !AppState.projectId && !AppState.dirty && AppState.components.size === 0;
   },
   // `settled` turns true once sign-in has done what it does (scripts that
   // drive the app headlessly wait for it, then close the screen).
@@ -117,6 +115,11 @@ const StartScreen = {
     try { await this._signIn(); } finally { this.settled = true; }
   },
   async _signIn() {
+    // Unsaved work left in this browser first, each copy checked against its project
+    // (savebackup.js). One restored is what the editor then shows.
+    if (typeof SaveBackup !== 'undefined' && this._startupEmpty() && SaveBackup.any()) {
+      try { await SaveBackup.offerAtStartup(); } catch (e) { console.error('Offering the browser copy failed:', e); }
+    }
     if (!this._startupEmpty()) return;
     let projects = [];
     try { projects = await API.listProjects(); } catch (_) { projects = []; }

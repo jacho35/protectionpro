@@ -67,6 +67,8 @@ class Project(Base):
     # Bumped on every save; a client that sends the version it loaded is refused
     # (409) if someone else saved in between, instead of overwriting them.
     version = Column(Integer, nullable=False, default=1, server_default="1")
+    # Who made the last save (or rename): the save-conflict dialogs name them.
+    updated_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc),
                         onupdate=lambda: datetime.now(timezone.utc))
@@ -455,6 +457,7 @@ def init_db():
     _migrate_add_user_token_version()
     _migrate_add_plan_image_owner()
     _migrate_add_project_version()
+    _migrate_add_project_updated_by()
 
 
 def _migrate_add_project_version():
@@ -466,6 +469,17 @@ def _migrate_add_project_version():
         if "version" not in columns:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE projects ADD COLUMN version INTEGER NOT NULL DEFAULT 1"))
+
+
+def _migrate_add_project_updated_by():
+    """Add projects.updated_by_id (who saved last) to a legacy DB."""
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    if "projects" in insp.get_table_names():
+        columns = [c["name"] for c in insp.get_columns("projects")]
+        if "updated_by_id" not in columns:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE projects ADD COLUMN updated_by_id INTEGER"))
 
 
 def _migrate_add_folder_id():

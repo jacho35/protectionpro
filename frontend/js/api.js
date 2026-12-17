@@ -535,28 +535,45 @@ const API = {
   // Save project
   async saveProject({ overwrite = false } = {}) {
     const data = AppState.toJSON();
+    // Hashed before sending: toJSON holds live objects, and edits made while the request
+    // is out are not on the server.
+    const sentHashes = typeof SaveBackup !== 'undefined' ? SaveBackup.safeHashes(data) : null;
+    let r;
     if (AppState.projectId) {
       // Send the version we loaded/last saved: the server refuses (409) if someone
       // else saved since. Overwrite = pass overwrite:true to skip the check.
       const headers = {};
       if (AppState.projectVersion != null && !overwrite) headers['X-Base-Version'] = String(AppState.projectVersion);
-      const r = await this.request(`/projects/${AppState.projectId}`, 'PUT', data, { headers });
+      r = await this.request(`/projects/${AppState.projectId}`, 'PUT', data, { headers });
       if (r && r.version != null) AppState.projectVersion = r.version;
-      return r;
     } else {
-      const r = await this.request('/projects', 'POST', data);
+      r = await this.request('/projects', 'POST', data);
       AppState.projectVersion = 1;
-      return r;
     }
+    // What the server now holds: a later conflict is compared against it.
+    if (typeof SaveBackup !== 'undefined') SaveBackup.setBase(r && r.id != null ? r.id : AppState.projectId, AppState.projectVersion, sentHashes);
+    return r;
   },
 
-  // Load project; remembers the server version for the save-conflict check
-  async loadProject(id) {
+  // A project's data and server version, without opening it.
+  async fetchProject(id) {
     let version = null;
     const data = await this.request(`/projects/${id}`, 'GET', null, {
       onResponse: resp => { const v = resp.headers.get('X-Project-Version'); if (v) version = Number(v); },
     });
+    return { data, version };
+  },
+
+  // The server version of a project and who saved it (no data): { id, name, version, updated_at, updated_by, access }
+  async projectMeta(id) {
+    return this.request(`/projects/${id}/meta`);
+  },
+
+  // Load project; remembers the server version for the save-conflict check
+  async loadProject(id) {
+    const { data, version } = await this.fetchProject(id);
     AppState.projectVersion = version;
+    if (typeof SaveBackup !== 'undefined') SaveBackup.markBase(id, version, data);
     return data;
   },
 

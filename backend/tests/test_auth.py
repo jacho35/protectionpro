@@ -214,6 +214,29 @@ def test_save_with_stale_version_is_refused(client):
     assert client.put(f"/api/projects/{pid}", json=body, headers=_hdr(admin)).status_code == 200
 
 
+def test_project_meta_names_version_and_last_saver(client):
+    """A browser copy is checked against /meta before it is offered: version, who saved, access."""
+    admin, bob, pid = _two_users(client)
+    m = client.get(f"/api/projects/{pid}/meta", headers=_hdr(admin)).json()
+    assert m["version"] == 1 and m["access"] == "owner"
+    assert m["updated_by"] and m["updated_at"].endswith("+00:00")
+    assert "components" not in m
+
+    # Not shared yet: Bob gets nothing, as for the project itself.
+    assert client.get(f"/api/projects/{pid}/meta", headers=_hdr(bob)).status_code == 404
+
+    client.post(f"/api/projects/{pid}/shares",
+                json={"email": "bob@x.com", "role": "edit"}, headers=_hdr(admin))
+    r = client.put(f"/api/projects/{pid}", json={"projectName": "P1", "components": [], "wires": []},
+                   headers={**_hdr(bob), "X-Base-Version": "1"})
+    assert r.status_code == 200
+    m = client.get(f"/api/projects/{pid}/meta", headers=_hdr(admin)).json()
+    assert m["version"] == 2
+    assert m["updated_by_id"] == _uid(client, bob)
+    b = client.get(f"/api/projects/{pid}/meta", headers=_hdr(bob)).json()
+    assert b["access"] == "edit" and b["version"] == 2
+
+
 def test_user_search_lists_registered_users(client):
     admin = _register(client, "owner@x.com", name="Owner").json()["access_token"]
     code = client.post("/api/auth/invites", json={}, headers=_hdr(admin)).json()["code"]
