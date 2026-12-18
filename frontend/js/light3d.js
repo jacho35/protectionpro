@@ -381,7 +381,7 @@ const Light3D = {
     // floor (rendered: the patches over a base in the floor's mean tone, which shows
     // where a patch under an object dropped out)
     if (rendered) {
-      v.face({ pts: G.P.map(p => [p[0], p[1], 0]), fill: V3D.tone(res.floor ? res.floor.Em : 0, G.L.rhoF, '#d6c7ab', expo), layer: 0, bias: -2e6 });
+      v.face({ pts: G.P.map(p => [p[0], p[1], 0]), fill: V3D.tone(res.floor ? res.floor.Em : 0, G.L.rhoF, '#d6c7ab', expo), layer: -1, bias: -2e6 });
       this._patches(v, res.patches, 0, rr, G);
     } else {
       v.face({ pts: G.P.map(p => [p[0], p[1], 0]), fill: '#dfe2e6', stroke: '#9aa1ab', lw: 1, layer: 0, bias: -1e6 });
@@ -570,6 +570,21 @@ const Light3D = {
     const byIdx = ids.map(id => sc.objects.find(x => x.id === id) || null);
     const base = { 0: '#d6c7ab', 2: '#f4f0e8' };
     if (kind === 2 && this.walls === 'none') return;
+    // Smooth shading (floor and walls): a corner's colour is the mean tone of the patches that meet there, so the mesh no longer shows as blocks.
+    const corners = (i) => { const c = P.c[i], u = P.u[i], w = P.v[i];
+      return [[c[0] - u[0] - w[0], c[1] - u[1] - w[1], c[2] - u[2] - w[2]], [c[0] + u[0] - w[0], c[1] + u[1] - w[1], c[2] + u[2] - w[2]],
+        [c[0] + u[0] + w[0], c[1] + u[1] + w[1], c[2] + u[2] + w[2]], [c[0] - u[0] + w[0], c[1] - u[1] + w[1], c[2] - u[2] + w[2]]]; };
+    const ckey = (q) => Math.round(q[0] * 400) + ',' + Math.round(q[1] * 400) + ',' + Math.round(q[2] * 400);
+    const rgbOf = (s) => { const m = /(\d+),\s*(\d+),\s*(\d+)/.exec(s); return m ? [+m[1], +m[2], +m[3]] : [128, 128, 128]; };
+    let acc = null;
+    if (kind === 0 || kind === 2) {
+      acc = new Map();
+      for (let i = 0; i < P.E.length; i++) {
+        if (P.kind[i] !== kind) continue;
+        const rgb = rgbOf(V3D.tone(P.E[i], P.rho[i], base[kind], this.expo));
+        for (const q of corners(i)) { const k = ckey(q); const a = acc.get(k); if (a) { a[0] += rgb[0]; a[1] += rgb[1]; a[2] += rgb[2]; a[3]++; } else acc.set(k, [rgb[0], rgb[1], rgb[2], 1]); }
+      }
+    }
     for (let i = 0; i < P.E.length; i++) {
       if (P.kind[i] !== kind) continue;
       if (skip && kind === 3 && (!byIdx[P.src[i]] || skip.has(byIdx[P.src[i]].id))) continue;
@@ -599,7 +614,9 @@ const Light3D = {
       if (kind === 2 && G.ceil && pts[2][2] >= G.hAt(c[0], c[1]) - 1e-3) {
         for (const q of [pts[2], pts[3]]) q[2] = G.hAt(q[0] - (n ? n[0] : 0) * 1e-3, q[1] - (n ? n[1] : 0) * 1e-3);
       }
-      v.face({ pts, fill, cull: n, layer: kind === 0 ? 0 : (kind === 2 ? 0.5 : 1), bias: kind === 0 ? -1e6 : 0 });
+      let vcols = null;
+      if (acc) vcols = corners(i).map(q => { const a = acc.get(ckey(q)); return a ? `rgb(${Math.round(a[0] / a[3])},${Math.round(a[1] / a[3])},${Math.round(a[2] / a[3])})` : fill; });
+      v.face({ pts, fill, vcols, cull: n, layer: kind === 0 ? 0 : (kind === 2 ? 0.5 : 1), bias: kind === 0 ? -1e6 : 0 });
     }
   },
   // The beam: the half-peak contour of the fitting's own web (every C plane), turned into the

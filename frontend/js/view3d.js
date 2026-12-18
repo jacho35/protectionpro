@@ -285,7 +285,7 @@ class View3D {
         if (it.fill) {
           const c = G.parseColor(it.fill); c[3] *= alpha;
           const n = it.n || G.faceNormal(it.pts);
-          faces.push({ sp: pts, pts: it.pts, tris: this._tris(it.pts), rgba: c, lit: !!it.lit, n, layer: it.layer, pick: it.pick, d: it.d, noShadow: !!it.noShadow, tex: it.tex && it.tex.img && it.tex.img.complete && (it.tex.img.naturalWidth || it.tex.img.width) ? it.tex : null });
+          faces.push({ sp: pts, pts: it.pts, tris: this._tris(it.pts), rgba: c, vc: it.vcols ? it.vcols.map(s => { const q = G.parseColor(s); q[3] = c[3]; return q; }) : null, lit: !!it.lit, n, layer: it.layer, pick: it.pick, d: it.d, noShadow: !!it.noShadow, tex: it.tex && it.tex.img && it.tex.img.complete && (it.tex.img.naturalWidth || it.tex.img.width) ? it.tex : null });
         }
         if (it.stroke) { const c = G.parseColor(it.stroke); c[3] *= alpha; lines.push({ sp: pts.concat([pts[0]]), rgba: c, lw: it.lw || 1, dash: it.dash, layer: it.layer, pick: it.pick, d: it.d }); }
       } else if (it.stroke) {
