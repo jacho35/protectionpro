@@ -149,6 +149,8 @@ body.dark-mode .lrp-v.ok { color: #a5e3b0; } body.dark-mode .lrp-v.bad { color: 
 .l3-legend b { color: var(--text-primary); }
 .l3-legend .plan-legend-bar { height: 10px; border-radius: 3px; background: linear-gradient(90deg, hsl(240,80%,50%), hsl(180,80%,50%), hsl(120,80%,50%), hsl(60,80%,50%), hsl(0,80%,50%)); position: relative; }
 .l3-legend .plan-legend-scale { display: flex; justify-content: space-between; }
+.l3-legend .l3-stale { color: #8a5a00; background: #fff3cd; border: 1px solid #e0c36a; border-radius: 4px; padding: 1px 6px; font-weight: 600; }
+.l3-legend .l3-hover { min-height: 14px; color: var(--text-primary); font-weight: 600; }
 .l3-expo { display: flex; align-items: center; gap: 8px; color: var(--text-primary); }
 .l3-expo input { flex: 1; }
 .l3-hint { right: 12px; bottom: 12px; padding: 6px 10px; font-size: 11px; color: var(--text-secondary); max-width: 46%; }

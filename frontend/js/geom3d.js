@@ -72,6 +72,15 @@ const Geom3D = {
     if (m) return [parseInt(m[1].slice(0, 2), 16) / 255, parseInt(m[1].slice(2, 4), 16) / 255, parseInt(m[1].slice(4, 6), 16) / 255, 1];
     if ((m = /^#([0-9a-f]{3})$/i.exec(c || ''))) return [parseInt(m[1][0] + m[1][0], 16) / 255, parseInt(m[1][1] + m[1][1], 16) / 255, parseInt(m[1][2] + m[1][2], 16) / 255, 1];
     if ((m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(c || ''))) return [+m[1] / 255, +m[2] / 255, +m[3] / 255, m[4] != null ? +m[4] : 1];
+    if ((m = /^hsla?\(\s*(-?[\d.]+)(?:deg)?\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(c || ''))) {
+      const h = (((+m[1] % 360) + 360) % 360) / 360, s = Math.min(1, +m[2] / 100), l = Math.min(1, +m[3] / 100);
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+      const f = (t) => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+      return [f(h + 1 / 3), f(h), f(h - 1 / 3), m[4] != null ? +m[4] : 1];
+    }
+    // Unknown string: mid grey, but say so once (an unreadable colour used to turn the lux map grey without a trace).
+    this._warned = this._warned || {};
+    if (c && !this._warned[c] && typeof console !== 'undefined') { this._warned[c] = 1; console.warn('Geom3D.parseColor: cannot read colour', JSON.stringify(c)); }
     return [0.5, 0.5, 0.5, 1];
   },
 

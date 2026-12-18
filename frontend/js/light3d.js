@@ -268,6 +268,7 @@ const Light3D = {
     this.view.cubeLabels = { '-y': 'Front', '+y': 'Back', '+x': 'Right', '-x': 'Left', top: 'Top' };      // the room's sides, as the Front / Side buttons see them
     this.view.onDraw = (v) => this._draw(v);
     this.view.onPick = (id, e) => this._pick(id, e);
+    this.view.onHover = (id) => this._hoverCell(id);
     this.view.onClick = (id) => { if (id == null) { this.sel = null; this.renderSide(); this.view.redraw(); } };
     this.view.canvas.addEventListener('keydown', (e) => this._key(e));
     host.addEventListener('click', (e) => this._onClick(e));
@@ -533,8 +534,28 @@ const Light3D = {
       if (val == null) continue;
       const x0 = g.x0 + i * g.dx, y0 = g.y0 + j * g.dy;
       v.face({ pts: [[x0, y0, 0.002], [x0 + g.dx, y0, 0.002], [x0 + g.dx, y0 + g.dy, 0.002], [x0, y0 + g.dy, 0.002]],
-        fill: RoomCalc._color(val / top), alpha: fresh ? 0.92 : 0.4, layer: 0, bias: -1e5 });
+        fill: RoomCalc._color(val / top), alpha: fresh ? 0.92 : 0.4, layer: 0, bias: -1e5, pick: 'g:' + i + ':' + j });
     }
+    // Lowest and highest point of the work plane, labelled on the floor.
+    let lo = null, hi = null;
+    for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+      const val = g.values[j * g.nx + i];
+      if (val == null) continue;
+      if (!lo || val < lo.val) lo = { val, i, j };
+      if (!hi || val > hi.val) hi = { val, i, j };
+    }
+    const mark = (p, tag) => p && v.label({ at: [g.x0 + (p.i + 0.5) * g.dx, g.y0 + (p.j + 0.5) * g.dy, 0.01], text: `${tag} ${Math.round(p.val)} lx`, color: '#1a1a2e', size: 10, bold: true });
+    if (lo && hi && lo.val !== hi.val) { mark(lo, 'min'); mark(hi, 'max'); }
+  },
+  // Work-plane lux under the pointer (False colour): 'g:i:j' ids come from the floor cells.
+  _hoverCell(id) {
+    const el = document.getElementById('l3-hover');
+    if (!el) return;
+    const m = typeof id === 'string' ? /^g:(\d+):(\d+)$/.exec(id) : null;
+    const room = this.room(), { r } = room ? this._result(room) : {};
+    const g = m && r && r.res && r.res.grid;
+    const val = g ? g.values[(+m[2]) * g.nx + (+m[1])] : null;
+    el.textContent = val == null ? '' : `${Math.round(val)} lx at the pointer`;
   },
   // Ids of the room's objects whose obstacle geometry differs from the calculated one.
   _movedObjs(room, rr) {
@@ -716,6 +737,7 @@ const Light3D = {
     const room = this.room();
     if (!room) return null;
     if (Alt3D.is(room)) return Alt3D.m(room).pick(id, e, this);
+    if (typeof id === 'string' && id.startsWith('g:')) return null;
     this.sel = id;
     const s = this._selected(room);
     this.renderSide();
@@ -1017,9 +1039,12 @@ const Light3D = {
     if (this.mode === 'colour') {
       const top = Math.max((rr.res.workplane || {}).Emax || 0, 1);
       const fmt = (v) => v >= 100 ? Math.round(v) : v.toFixed(1);
-      el.innerHTML = `<b>Work plane illuminance, lx</b><div class="plan-legend-bar" aria-hidden="true"></div>
+      const wp = rr.res.workplane || {};
+      const stats = [['min', wp.Emin], ['mean', wp.Em], ['max', wp.Emax]].filter(a => a[1] != null).map(a => `${a[0]} ${Math.round(a[1])}`).join(' · ');
+      el.innerHTML = `<b>Work plane illuminance, lx</b>${fresh ? '' : '<span class="l3-stale">Out of date: recalculate the room</span>'}<div class="plan-legend-bar" aria-hidden="true"></div>
         <div class="plan-legend-scale"><span>0</span><span>${fmt(top / 2)}</span><span>${fmt(top)}</span></div>
-        <span>Drawn on the floor; calculation surfaces on their own scale.${fresh ? '' : ' Out of date.'}</span>`;
+        <span>${stats}</span><span id="l3-hover" class="l3-hover"></span>
+        <span>Drawn on the floor; calculation surfaces on their own scale.</span>`;
     } else if (!rr.res.patches) {
       el.innerHTML = '<b>Rendered light</b><span>Calculate the room in this view to render it.</span>';
     } else {

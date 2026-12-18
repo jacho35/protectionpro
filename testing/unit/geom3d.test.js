@@ -88,4 +88,20 @@ ok('lerpAngle takes the short way round and ease is smooth', () => {
   close(G.lerpAngle(350, 10, 0.5), 360); close(G.lerpAngle(10, 350, 0.5), 0); close(G.lerpAngle(0, 90, 1), 90); close(G.lerpAngle(30, 30, 0.7), 30);
   close(G.ease(0), 0); close(G.ease(1), 1); close(G.ease(0.5), 0.5); assert(G.ease(0.25) < 0.25 && G.ease(0.75) > 0.75);
 });
+
+ok('parseColor reads hsl() (the lux ramp), and the whole ramp is not grey', () => {
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.01);
+  assert(near(G.parseColor('hsl(0, 80%, 50%)'), [0.9, 0.1, 0.1, 1]));
+  assert(near(G.parseColor('hsl(240, 80%, 50%)'), [0.1, 0.1, 0.9, 1]));
+  assert(near(G.parseColor('hsl(120, 80%, 50%)'), [0.1, 0.9, 0.1, 1]));
+  assert(near(G.parseColor('hsla(0, 100%, 50%, 0.5)'), [1, 0, 0, 0.5]));
+  // the ramp RoomCalc._color / LightReport._ramp build: every step must parse to a real colour
+  const seen = new Set();
+  for (let k = 0; k <= 20; k++) {
+    const c = G.parseColor(`hsl(${240 - 240 * k / 20}, 80%, 50%)`);
+    assert(!(c[0] === 0.5 && c[1] === 0.5 && c[2] === 0.5), 'step ' + k + ' fell back to grey');
+    seen.add(c.map(v => v.toFixed(2)).join());
+  }
+  assert(seen.size === 21, 'ramp steps differ');
+});
 console.log(n + ' passed');
