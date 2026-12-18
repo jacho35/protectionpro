@@ -121,7 +121,7 @@ class V3DGL {
     gl.useProgram(prog); gl.bindVertexArray(this.vao);
     this._upload('face', v.data, this._faceAttrs(), 16);
     gl.uniform2f(prog.u.uSize, W, H);
-    if (!idMode) this._lightUniforms(prog, frame);
+    if (!idMode) this._lightUniforms(prog, frame); else this._bindShadowSampler(prog);   // the pick pass draws with the same program: its shadow sampler needs a depth texture too
     gl.drawArrays(gl.TRIANGLES, 0, v.count);
     this._clearAttribs();
   }
@@ -166,16 +166,21 @@ class V3DGL {
       this._clearAttribs();
     }
   }
+  _bindShadowSampler(prog) {
+    const gl = this.gl;
+    this._ensureShadowTex();
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this._shadowTex); gl.activeTexture(gl.TEXTURE0);
+    if (prog.u.uShadow) gl.uniform1i(prog.u.uShadow, 2);
+  }
   _lightUniforms(prog, fr) {
     const gl = this.gl, L = fr.light, d = L.dir, m = Math.hypot(d[0], d[1], d[2]) || 1;
     gl.uniform3f(prog.u.uLight, d[0] / m, d[1] / m, d[2] / m);
     gl.uniform3f(prog.u.uLp, L.ambient, L.sun, L.sky);
     gl.uniform3f(prog.u.uViewDir, fr.viewDir[0], fr.viewDir[1], fr.viewDir[2]);
     gl.uniform1f(prog.u.uShadowOn, fr.shadow ? 1 : 0);
+    this._bindShadowSampler(prog);
     if (fr.shadow) {
       gl.uniformMatrix4fv(prog.u.uLightVP, false, fr.shadow.vp);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this._shadowTex);
-      gl.uniform1i(prog.u.uShadow, 0);
       gl.uniform1f(prog.u.uTexel, 1 / this.shadowSize);
     }
   }
@@ -223,6 +228,22 @@ class V3DGL {
   }
 
   // ─── Shadow map ────────────────────────────────────────────────────────
+  // The depth texture behind the shadow sampler. It must exist and be bound to the sampler's own unit on EVERY draw of the face programs,
+  // shadows on or not: an unset sampler2DShadow reads unit 0, and a colour texture there (the pick pass leaves one) makes a strict GPU
+  // reject the draw (GL_INVALID_OPERATION, 'texture format and sampler type mismatch'): the faces vanish and only the lines remain.
+  _ensureShadowTex() {
+    const gl = this.gl;
+    if (this._shadowTex) return;
+    const S = this.shadowSize;
+    this._shadowTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this._shadowTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, S, S);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    gl.activeTexture(gl.TEXTURE0);
+  }
   _shadowPass(fr) {
     const gl = this.gl, S = this.shadowSize;
     const casters = fr.faces.filter(f => f.layer < 3 && f.rgba[3] > 0.5 && f.lit && !f.noShadow);
@@ -245,13 +266,8 @@ class V3DGL {
       x[1] * sx, y[1] * sy, z[1] * sz, 0,
       x[2] * sx, y[2] * sy, z[2] * sz, 0,
       -(x1 + x0) / (x1 - x0), -(y1 + y0) / (y1 - y0), (z1 + z0) / (z1 - z0), 1]);
-    if (!this._shadowTex) {
-      this._shadowTex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, this._shadowTex);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, S, S);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    this._ensureShadowTex();
+    if (!this._shadowFbo) {
       this._shadowFbo = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, this._shadowFbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this._shadowTex, 0);
