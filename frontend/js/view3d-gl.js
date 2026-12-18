@@ -72,12 +72,13 @@ class V3DGL {
     let n = 0; for (const f of faces) n += f.tris.length * 3;
     const out = new Float32Array(n * 16); let o = 0;
     for (const f of faces) {
-      const c = f.rgba, lit = f.lit ? 1 : 0, nm = f.n || [0, 0, 1], uv = f.tex ? f.tex.uv : null;
+      const c0 = f.rgba, vc = f.vc, lit = f.lit ? 1 : 0, nm = f.n || [0, 0, 1], uv = f.tex ? f.tex.uv : null;
       for (const t of f.tris) for (let k = 0; k < 3; k++) {
         const i = t[k], s = f.sp[i], w = f.pts[i];
         out[o++] = s[0]; out[o++] = s[1]; out[o++] = s.z;
         out[o++] = w[0]; out[o++] = w[1]; out[o++] = w[2];
         out[o++] = nm[0]; out[o++] = nm[1]; out[o++] = nm[2];
+        const c = vc ? vc[i] : c0;
         out[o++] = c[0]; out[o++] = c[1]; out[o++] = c[2]; out[o++] = c[3]; out[o++] = lit;
         out[o++] = uv ? uv[i][0] : 0; out[o++] = uv ? uv[i][1] : 0;
       }
