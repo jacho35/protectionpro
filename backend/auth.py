@@ -95,12 +95,12 @@ def token_is_current(payload: dict, user: User) -> bool:
     account belongs to a deleted user whose id was given out again."""
     if int(payload.get("tv", 0) or 0) != (user.token_version or 0):
         return False
-    made = user.created_at
-    if made is None:
+    made, issued = user.created_at, payload.get("iat")
+    if made is None or issued is None:   # every token this app signs has an issue time
         return True
     if made.tzinfo is None:
         made = made.replace(tzinfo=timezone.utc)   # SQLite hands back naive datetimes
-    return int(payload.get("iat", 0) or 0) >= int(made.timestamp())
+    return int(issued) >= int(made.timestamp())
 
 
 def decode_token(token: str) -> dict:
