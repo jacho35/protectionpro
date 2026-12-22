@@ -68,7 +68,7 @@ const SpaceCard = (() => {
     el.innerHTML = `<div class="sc-h"><b>${esc(r.name || (indoor ? 'Room' : 'Outdoor area'))}</b>${a != null ? `<span class="sc-a">${a.toFixed(1)} m²</span>` : ''}<button type="button" class="sc-x" data-sc="close" aria-label="Close">&times;</button></div>`
       + (indoor ? `<label class="sc-use">Use <select data-sc="use" aria-label="Use of this room">${RoomUses.options(u ? u.id : '')}</select></label>` : `<div class="sc-use sc-muted">Outdoor area</div>`)
       + `<div class="sc-t">USE THIS SPACE FOR</div>`
-      + (rs.map(x => `<div class="sc-row"><span class="sc-dot sc-${x.state}"></span><div class="sc-tx"><div>${esc(x.name)}</div><small>${esc(x.text)}</small></div>${x.action ? `<button type="button" class="sc-go" data-sc="go" data-ws="${esc(x.ws)}">${esc(x.action)}</button>` : ''}</div>`).join('') || '<div class="sc-muted">No study tab is on for this project.</div>');
+      + (rs.map(x => `<div class="sc-row"><span class="sc-dot sc-${escHtml(x.state)}"></span><div class="sc-tx"><div>${esc(x.name)}</div><small>${esc(x.text)}</small></div>${x.action ? `<button type="button" class="sc-go" data-sc="go" data-ws="${esc(x.ws)}">${esc(x.action)}</button>` : ''}</div>`).join('') || '<div class="sc-muted">No study tab is on for this project.</div>');
   }
   function open(id, x, y) {
     const r = find(id); if (!r || !(isIndoor(r) || isArea(r))) return false;

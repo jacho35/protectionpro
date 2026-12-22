@@ -1237,7 +1237,7 @@ const Canvas = {
       // Selected wire: a handle on each bus end, slid along the bar to straighten the wire
       if (AppState.selectedIds.has(id)) {
         for (const [comp, pos, key] of [[fromComp, from, 'fromPort'], [toComp, to, 'toPort']]) {
-          if (comp.type === 'bus') handlesHtml += `<circle class="wire-bus-end" data-wire-id="${id}" data-end="${key}" cx="${numAttr(pos.x)}" cy="${numAttr(pos.y)}" r="6" fill="#d9480f" stroke="#fff" stroke-width="1.5" style="cursor:ew-resize"><title>Drag along the bus</title></circle>`;
+          if (comp.type === 'bus') handlesHtml += `<circle class="wire-bus-end" data-wire-id="${id}" data-end="${escHtml(key)}" cx="${numAttr(pos.x)}" cy="${numAttr(pos.y)}" r="6" fill="#d9480f" stroke="#fff" stroke-width="1.5" style="cursor:ew-resize"><title>Drag along the bus</title></circle>`;
         }
       }
       // Draw bend point handles for selected wires

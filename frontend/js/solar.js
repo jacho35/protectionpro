@@ -242,7 +242,7 @@ const Solar = {
     return list.map(o => `<option value="${escHtml(val(o))}"${val(o) === sel ? ' selected' : ''}>${escHtml(label(o))}</option>`).join('');
   },
   _in(c, key, label, extra = '') {
-    return `<label for="sol-${key}">${label}</label><input id="sol-${key}" data-k="${key}" type="number" step="any" style="max-width:140px" value="${escHtml(c[key])}" ${extra}>`;
+    return `<label for="sol-${escHtml(key)}">${label}</label><input id="sol-${escHtml(key)}" data-k="${escHtml(key)}" type="number" step="any" style="max-width:140px" value="${escHtml(c[key])}" ${extra}>`;
   },
 
   render() {
@@ -374,7 +374,7 @@ const Solar = {
     if (!r) return '';
     const max = Math.max(...r.months.map(m => m.kwh), 1);
     const names = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
-    const bars = r.months.map((m, i) => `<div style="flex:1;text-align:center;font-size:10px" title="${names[i]}: ${Math.round(m.kwh)} kWh">
+    const bars = r.months.map((m, i) => `<div style="flex:1;text-align:center;font-size:10px" title="${escHtml(names[i])}: ${Math.round(m.kwh)} kWh">
       <div style="height:${Math.round(80 * m.kwh / max)}px;background:var(--accent,#d9822b);margin-top:${80 - Math.round(80 * m.kwh / max)}px"></div>${names[i]}</div>`).join('');
     const tile = (l, v) => `<div style="background:var(--bg-tertiary,#f3f2ee);color:var(--text-primary,#1a1a2e);border-radius:6px;padding:8px 10px"><div style="font-size:11px;color:var(--text-secondary,#555)">${l}</div><div style="font-weight:600;font-size:15px">${v}</div></div>`;
     const lim = { roof: 'what the roof holds', load: 'the load target', target: 'the kWp target' }[r.limited_by];
@@ -438,7 +438,7 @@ const Solar = {
     if (!r) return '';
     const mark = { pass: ['PASS', '#1e5b2b'], fail: ['FAIL', '#8a2b1e'], warn: ['WARN', '#8a5a00'], info: ['INFO', '#4b5563'] };
     const rows = r.items.map(k => { const m = mark[k.status] || mark.info; return `<div style="display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--border,#e4e2dc)">
-      <span style="min-width:44px;font-size:11px;font-weight:700;color:${m[1]}">${m[0]}</span><span style="flex:1">${escHtml(k.message)}</span></div>`; }).join('');
+      <span style="min-width:44px;font-size:11px;font-weight:700;color:${escHtml(m[1])}">${m[0]}</span><span style="flex:1">${escHtml(k.message)}</span></div>`; }).join('');
     return `<div style="margin-top:12px">${rows}</div>
       <div style="margin-top:8px;font-size:12px">${r.strings} string${r.strings === 1 ? '' : 's'} × ${escHtml(this.cfg().perString)} modules placed on the SLD as <strong>${escHtml(r.name)}</strong>${r.nInv > 1 ? ` (${r.nInv} inverters × ${r.perInv} strings${r.uneven ? '; the strings do not divide evenly, so the single line counts the fullest inverter for each' : ''})` : ''}${r.left ? '; <strong>' + r.left + ' module' + (r.left === 1 ? '' : 's') + ' left over</strong> — change modules per string' : ''}.</div>`;
   },
@@ -472,10 +472,10 @@ const Solar = {
   _libraryHtml() {
     const form = (kind, fields, title) => `<fieldset style="margin-top:12px;border:1px solid var(--border,#e4e2dc);border-radius:6px;padding:10px"><legend style="font-weight:600">${title}</legend>
       <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;font-size:13px">${fields.map(([k, l, t]) =>
-        `<label for="sol-lib-${kind}-${k}">${l}</label><input id="sol-lib-${kind}-${k}" data-lib="${kind}" data-lk="${k}" type="${t || 'number'}" step="any" style="max-width:200px"${k === 'phases' ? ' value="3"' : ''}>`).join('')}</div>
-      <button class="btn" type="button" data-act="add${kind}" style="margin-top:8px">Add ${kind === 'panel' ? 'module' : 'inverter'}</button></fieldset>`;
+        `<label for="sol-lib-${escHtml(kind)}-${k}">${l}</label><input id="sol-lib-${escHtml(kind)}-${k}" data-lib="${escHtml(kind)}" data-lk="${k}" type="${t || 'number'}" step="any" style="max-width:200px"${k === 'phases' ? ' value="3"' : ''}>`).join('')}</div>
+      <button class="btn" type="button" data-act="add${escHtml(kind)}" style="margin-top:8px">Add ${kind === 'panel' ? 'module' : 'inverter'}</button></fieldset>`;
     const mine = (list, kind) => list.length ? list.map(e => `<div style="display:flex;gap:8px;padding:4px 0"><span style="flex:1">${escHtml(e.name)}</span>
-      <button class="btn" type="button" data-act="del${kind}" data-v="${escHtml(e.id)}" aria-label="Delete ${escHtml(e.name)}">×</button></div>`).join('') : '<div style="font-size:12px;color:var(--text-secondary,#555)">None yet.</div>';
+      <button class="btn" type="button" data-act="del${escHtml(kind)}" data-v="${escHtml(e.id)}" aria-label="Delete ${escHtml(e.name)}">×</button></div>`).join('') : '<div style="font-size:12px;color:var(--text-secondary,#555)">None yet.</div>';
     const imp = `<fieldset style="margin-top:12px;border:1px solid var(--border,#e4e2dc);border-radius:6px;padding:10px"><legend style="font-weight:600">Import from PVsyst or CSV</legend>
       <label for="sol-lib-import" style="font-size:13px">Module (.PAN), inverter (.OND) or a CSV table with a header row</label>
       <input id="sol-lib-import" type="file" accept=".pan,.ond,.csv" multiple data-solimport style="display:block;margin-top:6px">

@@ -202,3 +202,67 @@ roadsections-ui.js::this.colour(x.id)
 roadsections-ui.js::this.colour(sec.id)
 roadplan-kerbs.js::pts.map(q => S(q[0], q[1]).map(v => v.toFixed(1)).join(' ')).join('L')
 roadplan-kerbs.js::attrs
+# Reviewed: numbers, fixed literals and palettes, already-escaped helpers, markup built in code.
+cctv.js::col.join(',')
+fibre-diagram.js::E(JSON.stringify(dxf))
+fibre-diagram.js::E(JSON.stringify({ MANHOLES: T.manholes, TRUNK_M: Math.round(T.trunkM), ERF_DUCTS: T.ducts, ERF_DUCT_M: Math.round(T.ductM), CROSSINGS: T.crossings, ERVEN_SERVED: T.served, ERVEN: T.erven }))
+fibre-diagram.js::E(m.id)
+photolib.js::mm(z[k])
+plan-bdfire-ui.js::poly(r.poly)
+plan-bdfire-ui.js::poly(z.points)
+plan-layout-ui.js::!!this.SHOW[k]
+plan-mverf.js::(erf ? erf.id : '') === v ? ' selected' : ''
+plan-mverf.js::ea.loop.status === 'fail' || (ea.ecc && ea.ecc.status === 'fail') ? 'bad' : ea.loop.status === 'pass' ? 'ok' : ''
+plan-reserve-ui.js::E(o.layers)
+plan-reserve-ui.js::E(o[k])
+plan-reserve-ui.js::E(s.key)
+plan-sides-ui.js::on ? L.color : 'transparent'
+plan-sides-ui.js::on ? L.soft : 'transparent'
+plan-ui.js::D[mm] ? Math.round(D[mm].width) : 3
+plan-ui.js::r.attr
+plan-ui.js::this._verb(it.kind)
+plan-walls.js::same('fin') ? Math.round((w0.fin || 0) * 1000) : ''
+plan-walls.js::same('t') ? Math.round(w0.t * 1000) : ''
+retic-diagram.js::nSl ? ` and ${nSl} street-light circuit(s)` : ''
+retic.js::this._incomerFactor()
+roadplan-reserve.js::R.rings.map(r => 'M' + r.map(q => S(q[0], q[1]).map(v => v.toFixed(1)).join(' ')).join('L') + 'Z').join('')
+roadplan-reserve.js::attrs
+roadplan-reserve.js::pts.map(q => S(q[0], q[1]).map(v => v.toFixed(1)).join(' ')).join('L')
+roadsections-ui.js::fill(t.type)
+roadsections-ui.js::on(w)
+roadsections-ui.js::this.TITLES[g].toLowerCase()
+roadsections-ui.js::this.colour(x.section)
+roadsections-ui.js::this.f2(g.want)
+roadsections-ui.js::this.f2(p)
+roadsections-ui.js::this.f2(x.s0)
+roadsections-ui.js::this.f2(x.s1)
+roof-editor.js::a.toUpperCase()
+roof-editor.js::extra
+room-schedule.js::this._sel.has(r.id) ? ' class="on"' : ''
+sl-layout-ui.js::this.feedColor('new:' + i)
+sl-layout-ui.js::tick.has(e.id) ? this.feedColor(e.id) : '#cbd5e1'
+solar-bar.js::ah === 'left' ? 4.5 : ah === 'right' ? 11.5 : 8
+solar-bar.js::av === 'top' ? 4.5 : av === 'bottom' ? 11.5 : 8
+solar-bar.js::ca ? this.alignLabel(ca) : 'mixed'
+solar-bar.js::lay === ({ v2: '2d', vs: 'split', v3: '3d', vr: 'report' })[k]
+solar-bar.js::names(v, h)
+solar-bar.js::s[2] ? ' done' : i === next ? ' next' : ''
+solar-bar.js::vals.size > 1 ? 'mixed' : k === 'maxModules' ? 'none' : ''
+solar-report.js::extra
+solar-report.js::this.MONTHS[m.indexOf(Math.max(...m))]
+solar-report.js::this._n(m[hi])
+solar-report.js::this._n(m[lo])
+solar-report.js::this._n(v, unit === '%' ? 1 : 0)
+solar.js::extra
+spaces.js::picked.has(r.id) ? ' class="on"' : ''
+spaces.js::r.status === 'bad' ? 'No use set' : r.status === 'warn' ? 'A study has no current result' : 'All set'
+tcc.js::cls.join(' ')
+tcc.js::curve ? n.idx : -1
+tcc.js::on ? (s.dir > 0 ? 'ascending' : 'descending') : 'none'
+tcc.js::opts.max != null ? ` max="${opts.max}"` : ''
+tcc.js::opts.min != null ? ` min="${opts.min}"` : ''
+tcc.js::opts.num ? ' data-num="1"' : ''
+tcc.js::sec.cols.length + 2
+tcc.js::this.renderSheetDataURL()
+wifi.js::col.join(',')
+ws-steps.js::x.current ? ' aria-current="step"' : ''

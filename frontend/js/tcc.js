@@ -4481,8 +4481,8 @@ const TCC = {
       ${m.pre || ''}
       ${m.summary || outcome ? `<div class="rp-sum"><span class="rp-how">${escHtml(m.summary || '')}</span><span class="rp-outcome">${outcome}</span></div>` : ''}
       ${hasRows ? `<div class="rp-bar">
-        <button type="button" class="rp-btn" data-tbl-attn aria-pressed="${st.attn}"${attn || st.attn ? '' : ' disabled'} title="Show only rows that fail or warn">Needs attention · ${attn}</button>
-        <input type="search" class="rp-filter" data-tbl-filter="${key}" placeholder="Filter by name" value="${escHtml(st.filter)}" aria-label="Filter by name">
+        <button type="button" class="rp-btn" data-tbl-attn aria-pressed="${escHtml(st.attn)}"${attn || st.attn ? '' : ' disabled'} title="Show only rows that fail or warn">Needs attention · ${attn}</button>
+        <input type="search" class="rp-filter" data-tbl-filter="${escHtml(key)}" placeholder="Filter by name" value="${escHtml(st.filter)}" aria-label="Filter by name">
       </div>` : ''}
       <div class="rp-body">${notes}${body}</div></div>`;
     if (focusFilter) { const f = host.querySelector('[data-tbl-filter]'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
@@ -4687,7 +4687,7 @@ const TCC = {
     const rows = busResults.map((b, i) => {
       const byRole = (role) => b.sequence.find(op => op.role === role);
       const worst = b.violations.some(v => v.severity === 'critical') ? 'fail' : b.violations.length ? 'warn' : 'ok';
-      const timeline = b.sequence.map(op => `<span class="tcc-seq-device ${roleClass[op.role] || ''}">${roleIcon[op.role] || ''} ${escHtml(op.name)}: ${op.operates ? this._fmtTime(op.tripTime) : 'NO TRIP'}</span>`).join('<span class="tcc-seq-arrow">→</span>');
+      const timeline = b.sequence.map(op => `<span class="tcc-seq-device ${escHtml(roleClass[op.role] || '')}">${roleIcon[op.role] || ''} ${escHtml(op.name)}: ${op.operates ? this._fmtTime(op.tripTime) : 'NO TRIP'}</span>`).join('<span class="tcc-seq-arrow">→</span>');
       return { id: String(i), name: b.busName, status: worst,
         search: `${b.busName} ${b.sequence.map(op => op.name).join(' ')}`,
         reasons: b.violations.map(v => v.message).concat((b.backupNotes || []).map(v => v.message).filter(Boolean)),
@@ -5616,7 +5616,7 @@ const TCC = {
   // Cell HTML helpers
   _gNum(field, value, opts = {}) {
     const v = value == null || value === '' ? '' : escHtml(+(+value).toFixed(4));
-    return `<input type="number" class="tcc-cell" data-sel-field="${field}" value="${v}"${opts.min != null ? ` min="${opts.min}"` : ''}${opts.max != null ? ` max="${opts.max}"` : ''} step="${opts.step || 'any'}"${opts.title ? ` title="${escHtml(opts.title)}"` : ''} aria-label="${escHtml(opts.label || field)}">`;
+    return `<input type="number" class="tcc-cell" data-sel-field="${field}" value="${v}"${opts.min != null ? ` min="${opts.min}"` : ''}${opts.max != null ? ` max="${opts.max}"` : ''} step="${escHtml(opts.step || 'any')}"${opts.title ? ` title="${escHtml(opts.title)}"` : ''} aria-label="${escHtml(opts.label || field)}">`;
   },
   _gSel(field, options, value, opts = {}) {
     return `<select class="tcc-cell" data-sel-field="${field}"${opts.num ? ' data-num="1"' : ''} aria-label="${escHtml(opts.label || field)}">${options.map(o => {
@@ -5645,7 +5645,7 @@ const TCC = {
       if (isFinite(cur) && !steps.some(v => Math.abs(v - cur) < 1e-9)) steps.push(cur);
       steps.sort((x, y) => x - y);
       const amps = refA > 0 && cur > 0 ? ` = ${TripUnit.fmtA(cur * refA)}` : '';
-      return `<select class="tcc-cell" data-sel-field="cb.${key}" data-num="1" aria-label="${escHtml(label)}" title="${escHtml(TripUnit.labelOf(key, d) + ' ' + TripUnit.fmtVal(key, cur, d) + ' ' + TripUnit.unitOf(key, d) + amps)}">${steps.map(v =>
+      return `<select class="tcc-cell" data-sel-field="cb.${escHtml(key)}" data-num="1" aria-label="${escHtml(label)}" title="${escHtml(TripUnit.labelOf(key, d) + ' ' + TripUnit.fmtVal(key, cur, d) + ' ' + TripUnit.unitOf(key, d) + amps)}">${steps.map(v =>
         `<option value="${v}"${Math.abs(v - cur) < 1e-9 ? ' selected' : ''}>${escHtml(TripUnit.fmtVal(key, v, d))}</option>`).join('')}</select>`;
     }
     if (!generic) return this._gNone();
@@ -5761,12 +5761,12 @@ const TCC = {
       if (!devs.length) continue;
       const collapsed = this._collapsedGroups.has(sec.key);
       const shown = devs.filter(d => d.visible).length;
-      html += `<div class="tcc-grid-section" data-sec="${sec.key}">
+      html += `<div class="tcc-grid-section" data-sec="${escHtml(sec.key)}">
         <div class="tcc-device-group">
-          <button class="tcc-group-toggle" data-sec="${sec.key}" aria-expanded="${!collapsed}">${collapsed ? '▸' : '▾'} ${sec.title} <span class="tcc-group-count">${shown}/${devs.length}</span></button>
+          <button class="tcc-group-toggle" data-sec="${escHtml(sec.key)}" aria-expanded="${!collapsed}">${collapsed ? '▸' : '▾'} ${sec.title} <span class="tcc-group-count">${shown}/${devs.length}</span></button>
           <span class="tcc-group-actions">
-            <button class="tcc-group-act" data-sec="${sec.key}" data-act="show" title="Show every curve in this table">Show all</button>
-            <button class="tcc-group-act" data-sec="${sec.key}" data-act="hide" title="Hide every curve in this table">Hide all</button>
+            <button class="tcc-group-act" data-sec="${escHtml(sec.key)}" data-act="show" title="Show every curve in this table">Show all</button>
+            <button class="tcc-group-act" data-sec="${escHtml(sec.key)}" data-act="hide" title="Hide every curve in this table">Hide all</button>
           </span>
         </div>`;
       if (!collapsed) {
@@ -5789,11 +5789,11 @@ const TCC = {
           const sel = i === this.selectedDeviceIndex, ep = i === this._miniSLDEndpointDeviceIdx, solo = i === this._soloIdx;
           const lbOn = !this._labelOff(d);
           html += `<tr data-index="${i}" class="${sel ? 'tcc-selected' : ''}${d.visible ? '' : ' tcc-hidden'}">
-            <td class="tcc-grid-lead"><span class="tcc-grid-dot tcc-grid-dot-${s.st}" data-index="${i}" title="${escHtml(s.title)}"></span></td>
+            <td class="tcc-grid-lead"><span class="tcc-grid-dot tcc-grid-dot-${escHtml(s.st)}" data-index="${i}" title="${escHtml(s.title)}"></span></td>
             <th class="tcc-grid-name" scope="row"><span class="tcc-grid-swatch" style="background:${escHtml(d.color)}"></span><span class="tcc-grid-label" title="${escHtml(d.name + ' — ' + this._deviceSummary(d))}">${escHtml(d.name)}</span><span class="tcc-grid-kv">${d.voltage_kv ? escHtml(+(+d.voltage_kv).toFixed(3)) + ' kV' : ''}</span></th>
             ${cells[r].map(c => `<td>${c}</td>`).join('')}
             <td class="tcc-grid-acts">
-              <button class="tcc-device-toggle" data-index="${i}" aria-pressed="${d.visible}" aria-label="${d.visible ? 'Hide' : 'Show'} ${escHtml(d.name)} curve" title="${d.visible ? 'Hide curve' : 'Show curve'}">${d.visible ? eyeOn : eyeOff}</button>
+              <button class="tcc-device-toggle" data-index="${i}" aria-pressed="${escHtml(d.visible)}" aria-label="${d.visible ? 'Hide' : 'Show'} ${escHtml(d.name)} curve" title="${d.visible ? 'Hide curve' : 'Show curve'}">${d.visible ? eyeOn : eyeOff}</button>
               <button class="tcc-device-label ${lbOn ? '' : 'off'}" data-index="${i}" aria-pressed="${lbOn}" aria-label="${lbOn ? 'Hide' : 'Show'} ${escHtml(d.name)} label" title="${lbOn ? 'Hide this label' : 'Show this label'}">${this._labelBtnSvg(lbOn)}</button>
               <button class="tcc-device-endpoint ${ep ? 'active' : ''}" data-index="${i}" aria-pressed="${ep}" aria-label="Furthest grading point" title="${ep ? 'Clear path endpoint' : 'Set as furthest grading point'}">⇥</button>
               <button class="tcc-device-solo ${solo ? 'active' : ''}" data-index="${i}" aria-pressed="${solo}" aria-label="Show only ${escHtml(d.name)}" title="${solo ? 'Restore the other curves' : 'Show only this curve'}">◎</button>
@@ -8872,8 +8872,8 @@ const TCC = {
         ${foldable ? `<button type="button" class="tcc-ol-fold" data-ol-fold="${escHtml(n.key)}" aria-label="${folded ? 'Expand' : 'Collapse'} ${escHtml(name)}">${folded ? '▸' : '▾'}</button>` : '<span class="tcc-ol-fold-sp"></span>'}
         <span class="tcc-ol-sym" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke-width="1.6">${sym(n.link ? 'link' : n.comp.type)}</svg></span>
         <span class="tcc-ol-text"><span class="tcc-ol-name">${escHtml(name)}</span>${sub ? `<span class="tcc-ol-sub">${escHtml(sub)}</span>` : ''}</span>
-        ${st ? `<span class="tcc-grid-dot tcc-grid-dot-${st.st}" data-index="${n.idx}" title="${escHtml(st.title)}"></span>` : ''}
-        ${curve ? `<button type="button" class="tcc-ol-btn" data-ol-eye="${n.idx}" aria-pressed="${dev.visible}" aria-label="${dev.visible ? 'Hide' : 'Show'} ${escHtml(dev.name)} curve" title="${dev.visible ? 'Hide curve' : 'Show curve'}">${dev.visible ? eyeOn : eyeOff}</button>
+        ${st ? `<span class="tcc-grid-dot tcc-grid-dot-${escHtml(st.st)}" data-index="${n.idx}" title="${escHtml(st.title)}"></span>` : ''}
+        ${curve ? `<button type="button" class="tcc-ol-btn" data-ol-eye="${n.idx}" aria-pressed="${escHtml(dev.visible)}" aria-label="${dev.visible ? 'Hide' : 'Show'} ${escHtml(dev.name)} curve" title="${dev.visible ? 'Hide curve' : 'Show curve'}">${dev.visible ? eyeOn : eyeOff}</button>
         <button type="button" class="tcc-ol-btn${lbOff ? ' muted' : ''}" data-ol-lbl="${n.idx}" aria-pressed="${!lbOff}" aria-label="${lbOff ? 'Show' : 'Hide'} ${escHtml(dev.name)} label" title="${lbOff ? 'Show this label' : 'Hide this label'}">${this._labelBtnSvg(!lbOff)}</button>
         <button type="button" class="tcc-ol-btn${ep ? ' on' : ''}" data-ol-ep="${n.idx}" aria-pressed="${ep}" aria-label="${ep ? 'Clear the grading point' : 'Grade from the source to ' + escHtml(dev.name)}" title="${ep ? 'Clear the grading point' : 'Grade from the source to here'}">⇥</button>` : ''}
       </div>`;

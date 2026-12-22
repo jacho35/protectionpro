@@ -277,7 +277,7 @@ const PlanUI = {
       head += `<div class="pf-meta">${parts.length} part${parts.length === 1 ? '' : 's'} · ${rts.length} route${rts.length === 1 ? '' : 's'}${tools.length ? ` · ${tools.length} tool${tools.length === 1 ? '' : 's'}` : ''} match, across every tab</div></div>`;
       body = sect('Parts', parts) + sect('Routes', rts) + sect('Tools', tools) + (parts.length + rts.length + tools.length ? '' : `<div class="pf-empty">Nothing matches "${esc(this._search)}".</div>`);
     } else {
-      head += `<div class="pf-tabs" role="tablist" aria-label="What to draw">${tabs.map(t => `<button type="button" class="pf-tab" role="tab" data-role="tab" data-tab="${t[0]}" aria-selected="${this._tab === t[0]}">${t[1]} <b>${t[2]}</b></button>`).join('')}</div></div>`;
+      head += `<div class="pf-tabs" role="tablist" aria-label="What to draw">${tabs.map(t => `<button type="button" class="pf-tab" role="tab" data-role="tab" data-tab="${escHtml(t[0])}" aria-selected="${this._tab === t[0]}">${t[1]} <b>${t[2]}</b></button>`).join('')}</div></div>`;
       const groupsHtml = (groups) => groups.map(g => {
         const open = !this._folded.has(g.label);
         return `<div class="pf-grp">${this._pfSec(g.label, g.label, g.note ? (AppState.planMarkup.elements || []).filter(e => e.type === 'bd_light').length : g.items.length, open)}${open ? (g.note ? this._lightNoteHtml() : '') + g.items.map(it => this._pfRow(it)).join('') : ''}</div>`;
@@ -922,7 +922,7 @@ const PlanUI = {
       if (!road) return '';
       const v = RoadPlan.verdict(road.id);
       const w = { pass: ['Meets its class', 'ok'], fail: ['Fails its class', 'bad'], stale: ['Out of date — recalculate', ''], none: ['Not calculated yet', ''] }[v.state];
-      return `<div class="plan-props-sec">Road lighting</div><div class="plan-roadlight-row"><b>${escHtml(road.name || 'Road')}</b> <span class="plan-roadlight-v ${w[1]}">${escHtml(w[0] + (v.state === 'fail' ? ` · ${v.fail} of ${v.n} segment${v.n === 1 ? '' : 's'}` : ''))}</span>
+      return `<div class="plan-props-sec">Road lighting</div><div class="plan-roadlight-row"><b>${escHtml(road.name || 'Road')}</b> <span class="plan-roadlight-v ${escHtml(w[1])}">${escHtml(w[0] + (v.state === 'fail' ? ` · ${v.fail} of ${v.n} segment${v.n === 1 ? '' : 's'}` : ''))}</span>
         <button type="button" class="plan-btn" data-link-go="rp:${escHtml(road.id)}" data-link-back="plan:${escHtml(item.id)}">Open in Roads</button></div>`;
     }
     if (kind !== 'element') return '';
@@ -931,7 +931,7 @@ const PlanUI = {
       if (road) {
         const v = RoadPlan.verdict(road.id);
         const w = { pass: ['Meets its class', 'ok'], fail: ['Fails its class', 'bad'], stale: ['Out of date — recalculate', ''], none: ['Not calculated yet', ''] }[v.state];
-        return `<div class="plan-props-sec">Road lighting</div><div class="plan-roadlight-row"><span class="plan-roadlight-v">${item.adopted ? 'Placed here; Roads uses it as a moved pole.' : 'Laid out by the road lighting design. Drag it here or in Roads; deleting it here removes it from Roads too.'}</span><b>${escHtml(road.name || 'Road')}</b> <span class="plan-roadlight-v ${w[1]}">${escHtml(w[0] + (v.state === 'fail' ? ` · ${v.fail} of ${v.n} segment${v.n === 1 ? '' : 's'}` : ''))}</span>
+        return `<div class="plan-props-sec">Road lighting</div><div class="plan-roadlight-row"><span class="plan-roadlight-v">${item.adopted ? 'Placed here; Roads uses it as a moved pole.' : 'Laid out by the road lighting design. Drag it here or in Roads; deleting it here removes it from Roads too.'}</span><b>${escHtml(road.name || 'Road')}</b> <span class="plan-roadlight-v ${escHtml(w[1])}">${escHtml(w[0] + (v.state === 'fail' ? ` · ${v.fail} of ${v.n} segment${v.n === 1 ? '' : 's'}` : ''))}</span>
         <button type="button" class="plan-btn" data-link-go="rp:${escHtml(road.id)}" data-link-back="plan:${escHtml(item.id)}">Open in Roads</button></div>`;
       }
     }
@@ -945,7 +945,7 @@ const PlanUI = {
       if (!road) return '';
       const v = RoadPlan.verdict(road.id), w = WORD[v.state];
       const extra = v.state === 'fail' ? ` · ${v.fail} of ${v.n} segment${v.n === 1 ? '' : 's'}` : '';
-      return `<div class="plan-roadlight-row"><b>${escHtml(road.name || 'Road')}</b> <span class="plan-roadlight-v ${w[1]}">${escHtml(w[0] + extra)}</span>
+      return `<div class="plan-roadlight-row"><b>${escHtml(road.name || 'Road')}</b> <span class="plan-roadlight-v ${escHtml(w[1])}">${escHtml(w[0] + extra)}</span>
         <button type="button" class="plan-btn" data-link-go="rp:${escHtml(road.id)}" data-link-back="plan:${escHtml(item.id)}">Open in Roads</button></div>`;
     }).join('');
     return rows ? `<div class="plan-props-sec">Road lighting</div>${rows}` : '';
@@ -1072,14 +1072,14 @@ const PlanUI = {
   // the Road crossing tool's bar: how many 110 / 160 mm ducts one line lays, and their spacing (kept in the plan settings)
   _renderCrossBar(bar) {
     const o = PlanCrossings.opts(), n = o.n110 + o.n160, D = PLAN_DEFS.crossings.style || {};
-    const cnt = (k, mm) => `<div class="plan-place-set" style="align-items:center;gap:4px"><span style="display:inline-block;width:18px;height:${D[mm] ? Math.round(D[mm].width) : 3}px;background:${D[mm] ? D[mm].color : PLAN_DEFS.crossings.color}" aria-hidden="true"></span><span>${mm} mm</span>
+    const cnt = (k, mm) => `<div class="plan-place-set" style="align-items:center;gap:4px"><span style="display:inline-block;width:18px;height:${D[mm] ? Math.round(D[mm].width) : 3}px;background:${escHtml(D[mm] ? D[mm].color : PLAN_DEFS.crossings.color)}" aria-hidden="true"></span><span>${mm} mm</span>
       <button type="button" class="plan-btn" data-xb="${k}" data-d="-1" aria-label="One less ${mm} mm duct" style="min-width:30px">−</button>
-      <input type="number" min="0" max="12" step="1" data-xb-opt="${k}" value="${o[k]}" aria-label="${mm} mm ducts" style="width:44px;text-align:center">
+      <input type="number" min="0" max="12" step="1" data-xb-opt="${k}" value="${escHtml(o[k])}" aria-label="${mm} mm ducts" style="width:44px;text-align:center">
       <button type="button" class="plan-btn" data-xb="${k}" data-d="1" aria-label="One more ${mm} mm duct" style="min-width:30px">+</button></div>`;
     bar.setAttribute('aria-label', 'Road crossing ducts');
     bar.innerHTML = `<div class="plan-place-what"><small>Drawing</small><b><span class="plan-pal-swatch" style="background:${escHtml(PLAN_DEFS.crossings.color)}"></span>Road crossing</b></div>
       ${cnt('n110', '110')}${cnt('n160', '160')}
-      <div class="plan-place-set"><label class="plan-place-unit">Spacing<input type="number" min="0.2" max="2" step="0.1" data-xb-opt="sp" value="${o.sp}" aria-label="Spacing between ducts in metres" style="width:56px"> m</label></div>
+      <div class="plan-place-set"><label class="plan-place-unit">Spacing<input type="number" min="0.2" max="2" step="0.1" data-xb-opt="sp" value="${escHtml(o.sp)}" aria-label="Spacing between ducts in metres" style="width:56px"> m</label></div>
       <div class="plan-place-set" style="align-items:center"><small style="display:inline">${n === 1 ? 'one duct' : n + ' ducts side by side, one crossing'} · click both ends</small></div>
       <div class="plan-place-end"><button type="button" class="plan-btn" data-place-stop title="Click where the crossing starts and where it ends. Esc stops.">Stop <kbd>Esc</kbd></button></div>`;
     if (bar._xbound) return;

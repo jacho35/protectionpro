@@ -283,9 +283,9 @@ const RoadPlanOpt = {
     const o = this.opts;
     return `<p class="rl-lead">Lays every road's poles out against the checks: the fewest poles that make each junction pass its class, then each road at the widest spacing that still passes. Pole heights are not changed; when a junction cannot pass at the design's height, the lowest height that can is suggested.</p>
       <div class="rl-form rp-opt-form">
-        <label>Widest spacing to try<span class="sl-unit"><input type="number" min="10" max="200" step="5" data-ro="maxSpacing" value="${o.maxSpacing}"> m</span></label>
-        <label>At most, poles per junction<input type="number" min="1" max="6" step="1" data-ro="maxN" value="${o.maxN}"></label>
-        <label title="Choose the junction poles to pass by this much (Ē and Uo / Emin above the class by this percentage)">Junction margin<span class="sl-unit"><input type="number" min="0" max="50" step="1" data-ro="marginPct" value="${o.marginPct}"> %</span></label>
+        <label>Widest spacing to try<span class="sl-unit"><input type="number" min="10" max="200" step="5" data-ro="maxSpacing" value="${escHtml(o.maxSpacing)}"> m</span></label>
+        <label>At most, poles per junction<input type="number" min="1" max="6" step="1" data-ro="maxN" value="${escHtml(o.maxN)}"></label>
+        <label title="Choose the junction poles to pass by this much (Ē and Uo / Emin above the class by this percentage)">Junction margin<span class="sl-unit"><input type="number" min="0" max="50" step="1" data-ro="marginPct" value="${escHtml(o.marginPct)}"> %</span></label>
         <label class="rl-inline"><input type="checkbox" data-ro="keepMoved"${o.keepMoved ? ' checked' : ''}> Keep poles I moved (they count as placed)</label>
       </div>`;
   },

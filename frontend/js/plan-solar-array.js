@@ -282,7 +282,7 @@ const PlanSolarArray = {
   _aisleList(r) {
     if (PlanSolar.usesPlanes(r)) return '<div style="color:var(--text-muted)">Maintenance aisles are for flat roofs, and for gables with panels on the front plane only.</div>';
     const list = PlanSolar.aislesOf(r).slice().sort((a, b) => a.axis === b.axis ? a.after - b.after : (a.axis === 'row' ? -1 : 1));
-    const rows = list.map(a => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${a.axis === 'row' ? 'Between rows' : 'Between columns'} ${a.after} and ${a.after + 1}</span><button type="button" class="plan-btn" data-sa-aisle-rm="${a.axis}:${a.after}" aria-label="Remove the aisle ${a.axis === 'row' ? 'between rows' : 'between columns'} ${a.after} and ${a.after + 1}">Remove</button></div>`).join('');
+    const rows = list.map(a => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${a.axis === 'row' ? 'Between rows' : 'Between columns'} ${a.after} and ${a.after + 1}</span><button type="button" class="plan-btn" data-sa-aisle-rm="${escHtml(a.axis)}:${escHtml(a.after)}" aria-label="Remove the aisle ${a.axis === 'row' ? 'between rows' : 'between columns'} ${escHtml(a.after)} and ${escHtml(a.after + 1)}">Remove</button></div>`).join('');
     return `<div class="plan-props-sec">Maintenance aisles</div>${rows || '<div style="color:var(--text-muted)">None. Click the gap between two rows or columns of panels, Alt-click an aisle to remove it.</div>'}`;
   },
   hint() { return 'Place array: click a roof and its panels are laid out on it. Aisles have their own tools in the Maintenance aisles group of the Solar toolbar. Esc to stop.'; },
@@ -306,7 +306,7 @@ const PlanSolarArray = {
     if (r && r.array) {
       const l = this.layout(r);
       const sl = (k, label, min, max, step, unit) => `<label style="display:grid;gap:2px"><span style="display:flex;justify-content:space-between"><span>${label}</span><output data-sa-o="${k}">${+r[k]}${unit}</output></span>
-        <input type="range" data-sa-k="${k}" data-sa-u="${unit}" min="${min}" max="${max}" step="${step}" value="${+r[k]}"></label>`;
+        <input type="range" data-sa-k="${k}" data-sa-u="${escHtml(unit)}" min="${min}" max="${max}" step="${step}" value="${+r[k]}"></label>`;
       detail = `<div class="plan-props-sec">${esc(r.name)} · solar array</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><div><small>Panels</small><br><b data-sa-n style="font-size:16px">${l.pending ? '…' : l.n}</b></div><div><small>Power</small><br><b data-sa-kwp style="font-size:16px">${l.pending ? '…' : l.kwp.toFixed(1) + ' kWp'}</b></div></div>
         <div style="color:var(--text-muted)">${esc(p.name || p.id)} (${p.w} W). ${c.mode === 'kwp' ? 'Design target ' + (+c.targetKwp || 0) + ' kWp, shared over the roofs in order. ' : 'Fill the roof. '}Change the panel, size, inverter and location in Open design.</div>
