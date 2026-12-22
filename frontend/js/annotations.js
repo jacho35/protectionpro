@@ -562,7 +562,7 @@ const Annotations = {
     const x = comp.x + 16, y = comp.y - 12;
     const reasons = escHtml(flag.reasons.join('; '));
     return `
-      <g class="underrated-marker" data-comp-id="${comp.id}" cursor="help">
+      <g class="underrated-marker" data-comp-id="${escHtml(comp.id)}" cursor="help">
         <title>Under-rated device — ${reasons}</title>
         <path d="M${x},${y - 7} L${x + 8},${y + 7} L${x - 8},${y + 7} Z"
               fill="#d32f2f" stroke="#fff" stroke-width="0.8" stroke-linejoin="round"/>

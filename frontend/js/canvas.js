@@ -1232,18 +1232,18 @@ const Canvas = {
           path = `M${from.x},${from.y} L${from.x},${midY} L${to.x},${midY} L${to.x},${to.y}`;
         }
       }
-      wiresHtml += `<path class="sld-wire${selected}" data-id="${id}" d="${escHtml(path)}"/>`;
+      wiresHtml += `<path class="sld-wire${selected}" data-id="${escHtml(id)}" d="${escHtml(path)}"/>`;
 
       // Selected wire: a handle on each bus end, slid along the bar to straighten the wire
       if (AppState.selectedIds.has(id)) {
         for (const [comp, pos, key] of [[fromComp, from, 'fromPort'], [toComp, to, 'toPort']]) {
-          if (comp.type === 'bus') handlesHtml += `<circle class="wire-bus-end" data-wire-id="${id}" data-end="${escHtml(key)}" cx="${numAttr(pos.x)}" cy="${numAttr(pos.y)}" r="6" fill="#d9480f" stroke="#fff" stroke-width="1.5" style="cursor:ew-resize"><title>Drag along the bus</title></circle>`;
+          if (comp.type === 'bus') handlesHtml += `<circle class="wire-bus-end" data-wire-id="${escHtml(id)}" data-end="${escHtml(key)}" cx="${numAttr(pos.x)}" cy="${numAttr(pos.y)}" r="6" fill="#d9480f" stroke="#fff" stroke-width="1.5" style="cursor:ew-resize"><title>Drag along the bus</title></circle>`;
         }
       }
       // Draw bend point handles for selected wires
       if (AppState.selectedIds.has(id) && wire.bendPoints) {
         wire.bendPoints.forEach((bp, i) => {
-          wiresHtml += `<circle class="wire-bend-point" data-wire-id="${id}" data-bend-index="${i}" cx="${numAttr(bp.x)}" cy="${numAttr(bp.y)}" r="5" fill="#0078d7" stroke="#fff" stroke-width="1.5" style="cursor:move"/>`;
+          wiresHtml += `<circle class="wire-bend-point" data-wire-id="${escHtml(id)}" data-bend-index="${i}" cx="${numAttr(bp.x)}" cy="${numAttr(bp.y)}" r="5" fill="#0078d7" stroke="#fff" stroke-width="1.5" style="cursor:move"/>`;
         });
       }
     }
@@ -1572,7 +1572,7 @@ const Canvas = {
         const staleHtml = typeof line === 'object' && line.stale ? ' class="res-stale"' : '';
         return `<tspan x="${x}" dy="${i === 0 ? 0 : 12}"${fill}${staleHtml}>${escHtml(text)}</tspan>`;
       }).join('');
-      html += `<text class="comp-data-label" data-comp-id="${comp.id}" x="${x}" y="${y}" font-size="9" font-family="var(--font-mono)" cursor="move">${lineHtml}</text>`;
+      html += `<text class="comp-data-label" data-comp-id="${escHtml(comp.id)}" x="${x}" y="${y}" font-size="9" font-family="var(--font-mono)" cursor="move">${lineHtml}</text>`;
     }
     this.annotationsLayer.insertAdjacentHTML('beforeend', html);
   },

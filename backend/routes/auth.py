@@ -11,7 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from .. import mailer
-from ..models.database import get_db, User, Project, Folder, Invite, PasswordReset, SharedLibrary, DeviceAuth, PlanImage
+from ..models.database import get_db, User, Project, Folder, Invite, PasswordReset, SharedLibrary, DeviceAuth, PlanImage, OAuthGrant, OAuthAuthRequest
 from ..models.schemas import (
     RegisterRequest, LoginRequest, Token, UserOut,
     InviteCreate, InviteOut, InviteCreated, ForgotRequest, ResetRequest, ChangePasswordRequest, AdminRoleRequest, ApproverRequest, ActiveRequest, ResetLinkRequest,
@@ -222,6 +222,19 @@ def search_users(q: str = "", user: User = Depends(get_current_user),
     return [{"id": u.id, "email": u.email, "name": u.name} for u in rows]
 
 
+def _end_standing_access(db: Session, user: User):
+    """A new password ends what the token version does not reach: connected AI apps (their
+    refresh tokens), sign-ins approved but not collected yet, and unused reset links.
+    The caller commits. Logging out leaves connected apps alone."""
+    db.query(OAuthGrant).filter(OAuthGrant.user_id == user.id).update(
+        {OAuthGrant.revoked: True}, synchronize_session=False)
+    for model in (OAuthAuthRequest, DeviceAuth):
+        db.query(model).filter(model.user_id == user.id, model.status == "approved").update(
+            {model.status: "denied"}, synchronize_session=False)
+    db.query(PasswordReset).filter(PasswordReset.user_id == user.id, PasswordReset.used_at.is_(None)).update(
+        {PasswordReset.used_at: datetime.now(timezone.utc)}, synchronize_session=False)
+
+
 @router.post("/change-password", response_model=Token)
 def change_password(data: ChangePasswordRequest, user: User = Depends(get_current_user),
                     db: Session = Depends(get_db)):
@@ -232,6 +245,7 @@ def change_password(data: ChangePasswordRequest, user: User = Depends(get_curren
         raise HTTPException(status_code=400, detail="Choose a password different from the current one")
     user.password_hash = hash_password(data.new_password)
     user.token_version = (user.token_version or 0) + 1   # every other session ends
+    _end_standing_access(db, user)
     db.commit()
     revoke_access(user.id)
     db.refresh(user)
@@ -555,6 +569,7 @@ def reset_password(data: ResetRequest, request: Request, db: Session = Depends(g
     user.password_hash = hash_password(data.password)
     user.token_version = (user.token_version or 0) + 1
     row.used_at = now
+    _end_standing_access(db, user)
     db.commit()
     db.refresh(user)
     revoke_access(user.id)

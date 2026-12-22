@@ -894,6 +894,7 @@ _UNIT_NAME = {1: "in", 2: "ft", 3: "mi", 4: "mm", 5: "cm", 6: "m", 7: "km", 10: 
 
 # Hard ceiling on emitted primitives — a guard against pathological files
 # (a 60 MB survey with hatching everywhere), not a normal-use limit.
+MAX_ARRAY_CELLS = 20_000   # block-array (MINSERT) cells read from one drawing
 MAX_PRIMS = 600_000
 
 
@@ -1406,9 +1407,30 @@ def _round(rec, nd):
             rec[key] = [round(c, nd) for c in v]
 
 
+def _drop_huge_arrays(doc) -> int:
+    """Delete block arrays past MAX_ARRAY_CELLS cells in total; returns how many went.
+    A few bytes of DXF can ask for millions of copies, and measuring the drawing already
+    expands them, so this runs before anything reads the geometry."""
+    left, dropped = MAX_ARRAY_CELLS, 0
+    for layout in doc.blocks:   # model and paper space are blocks too
+        for e in list(layout.query("INSERT")):
+            n = e.mcount
+            if n <= 1:
+                continue
+            if n > left:
+                layout.delete_entity(e)
+                dropped += 1
+            else:
+                left -= n
+    return dropped
+
+
 def _parse_foreign(doc) -> Dict[str, Any]:
     msp = doc.modelspace()
+    dropped = _drop_huge_arrays(doc)
     rd = _Reader(doc)
+    if dropped:
+        rd.skipped["oversized block array"] = dropped
     entities, inserts = [], []
     for e in msp:
         t = e.dxftype()
@@ -1419,6 +1441,8 @@ def _parse_foreign(doc) -> Dict[str, Any]:
                         rec = rd.insert(ve, f"{e.dxf.handle}:{i}")
                         if rec:
                             inserts.append(rec)
+                        if rd.truncated:
+                            break
                 else:
                     rec = rd.insert(e, e.dxf.handle)
                     if rec:

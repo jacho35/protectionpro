@@ -1303,13 +1303,13 @@ const Symbols = {
         </g>` : '';
 
     return `
-      <g class="sld-component${lfPreviewOverride ? ' lf-preview-override' : ''}" data-id="${comp.id}" transform="translate(${numAttr(comp.x)},${numAttr(comp.y)}) rotate(${escHtml(comp.rotation || 0)})">
+      <g class="sld-component${lfPreviewOverride ? ' lf-preview-override' : ''}" data-id="${escHtml(comp.id)}" transform="translate(${numAttr(comp.x)},${numAttr(comp.y)}) rotate(${escHtml(comp.rotation || 0)})">
         <rect class="comp-outline" x="${-w / 2 - 4}" y="${-h / 2 - 4}" width="${w + 8}" height="${h + 8}" fill="transparent" stroke="transparent" stroke-width="1"/>
         <g class="comp-body">
           ${symbolSvg}
         </g>
         ${portsHtml}
-        <text class="comp-name-label" data-comp-id="${comp.id}" x="${nlOX}" y="${labelY}" text-anchor="middle" font-size="11" fill="#333" cursor="move">${escHtml(label)}</text>
+        <text class="comp-name-label" data-comp-id="${escHtml(comp.id)}" x="${nlOX}" y="${labelY}" text-anchor="middle" font-size="11" fill="#333" cursor="move">${escHtml(label)}</text>
         ${linkBadge}
       </g>`;
   },

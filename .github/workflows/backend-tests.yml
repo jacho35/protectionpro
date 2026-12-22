@@ -93,6 +93,8 @@ jobs:
         run: node testing/unit/bdrules.test.js
       - name: Building auto design — fire detection engine
         run: node testing/unit/bdfire.test.js
+      - name: Project data in markup (ids refused, calculation details escaped)
+        run: node testing/unit/markup-ids.test.js
       - name: Shared room facts (use, ceiling, escape; migration)
         run: node testing/unit/roomuses.test.js
       - name: Room schedule CSV

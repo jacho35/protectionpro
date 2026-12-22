@@ -31,6 +31,13 @@ def _coerce_numeric(v: str):
             return None  # Genuinely a string (e.g. vector_group, cb_type)
 
 
+def _plain_id(v: str) -> str:
+    """Ids go into HTML/SVG attributes and selectors in the browser."""
+    if re.search(r"""[<>"'&`\\\s]""", v):
+        raise ValueError("an id may not contain spaces, quotes or markup")
+    return v
+
+
 class Component(BaseModel):
     # Preserve unknown fields (pageId, label offsets added later, …) so
     # save/load round-trips don't silently drop them
@@ -46,6 +53,8 @@ class Component(BaseModel):
     labelOffsetY: Optional[float] = None
     nameLabelOffsetX: Optional[float] = None
     nameLabelOffsetY: Optional[float] = None
+
+    _id = field_validator("id")(_plain_id)
 
     # Props exactly as received, before numeric coercion — used by the
     # serializer below so persistence round-trips user strings byte-exact.
@@ -126,6 +135,8 @@ class Wire(BaseModel):
     fromPort: str
     toComponent: str
     toPort: str
+
+    _id = field_validator("id")(_plain_id)
 
 
 class Scenario(BaseModel):

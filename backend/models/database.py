@@ -445,8 +445,52 @@ class NotificationPref(Base):
     categories = Column(Text, nullable=False, default='["libraries","projects","approvals"]')
 
 
+class IdCounter(Base):
+    """Highest id ever given out per table (see _never_reuse_id)."""
+    __tablename__ = "id_counters"
+
+    name = Column(String(64), primary_key=True)
+    last = Column(Integer, nullable=False)
+
+
+# SQLite gives a new row max(id)+1, so deleting the newest row hands its id to the next
+# one. A token or live socket that still names the old id would then reach the new row.
+_NO_REUSE = (User, Project)
+
+
+def _never_reuse_id(mapper, connection, target):
+    if target.id is not None or connection.dialect.name != "sqlite":
+        return
+    from sqlalchemy import text
+    t = mapper.local_table.name   # a mapped table name, never user input
+    top = f"(SELECT COALESCE(MAX(id), 0) FROM {t})"
+    target.id = connection.execute(text(
+        f"INSERT INTO id_counters (name, last) VALUES (:t, {top} + 1) "
+        f"ON CONFLICT(name) DO UPDATE SET last = MAX(last, {top}) + 1 RETURNING last"), {"t": t}).scalar_one()
+
+
+for _m in _NO_REUSE:
+    event.listen(_m, "before_insert", _never_reuse_id)
+
+
+def _seed_id_counters():
+    """Start the counters at the highest id present, so a row deleted before the first
+    insert after an upgrade does not free its id (idempotent)."""
+    if engine.dialect.name != "sqlite":
+        return
+    from sqlalchemy import text
+    with engine.begin() as conn:
+        for m in _NO_REUSE:
+            t = m.__tablename__
+            top = f"(SELECT COALESCE(MAX(id), 0) FROM {t})"
+            conn.execute(text(
+                f"INSERT INTO id_counters (name, last) VALUES (:t, {top}) "
+                f"ON CONFLICT(name) DO UPDATE SET last = MAX(last, {top})"), {"t": t})
+
+
 def init_db():
     Base.metadata.create_all(bind=engine)
+    _seed_id_counters()
     _migrate_add_folder_id()
     _migrate_add_owner_id("projects")
     _migrate_add_owner_id("folders")

@@ -14,7 +14,7 @@ from ..models.schemas import (
 )
 from ..auth import get_current_user, require_project
 from ..notifications import notify, display_name
-from .collab import notify_saved, revoke_access
+from .collab import notify_saved, project_deleted, revoke_access
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -219,6 +219,7 @@ def delete_project(project_id: int, ctx=Depends(require_project("owner")),
     project, _level = ctx
     db.delete(project)
     db.commit()
+    project_deleted(project_id)
     return {"ok": True}
 
 

@@ -3,10 +3,11 @@ from ._http import content_disposition
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, UploadFile, File, Request, Depends
-from fastapi.responses import Response, JSONResponse
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from ..analysis.plan_dxf import build_dxf, parse_dxf
+from ..analysis.dxf_worker import DxfError, DxfTooHeavy, parse_in_worker
+from ..analysis.plan_dxf import build_dxf
 from ..analysis import plan_dxf_sheets as sheets_mod
 from ..analysis.plan_dxf_sheets import template_info
 from ..auth import get_current_user, require_admin
@@ -84,7 +85,9 @@ async def dxf_import(file: UploadFile = File(...)):
     if len(raw) > 60 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="DXF too large (60 MB limit).")
     try:
-        result = parse_dxf(raw)
-    except Exception as e:
+        body = await parse_in_worker(raw)
+    except DxfTooHeavy as e:
+        raise HTTPException(status_code=413, detail=f"That DXF is too heavy to import: {e}")
+    except DxfError as e:
         raise HTTPException(status_code=400, detail=f"Could not read that DXF: {e}")
-    return JSONResponse(result)
+    return Response(body, media_type="application/json")

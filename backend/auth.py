@@ -90,6 +90,19 @@ def create_access_token(user: User, amr: str | None = None, ttl: timedelta | Non
     return jwt.encode(payload, _load_or_create_secret(), algorithm=ALGORITHM)
 
 
+def token_is_current(payload: dict, user: User) -> bool:
+    """The token was issued to this account and not revoked since. A token older than the
+    account belongs to a deleted user whose id was given out again."""
+    if int(payload.get("tv", 0) or 0) != (user.token_version or 0):
+        return False
+    made, issued = user.created_at, payload.get("iat")
+    if made is None or issued is None:   # every token this app signs has an issue time
+        return True
+    if made.tzinfo is None:
+        made = made.replace(tzinfo=timezone.utc)   # SQLite hands back naive datetimes
+    return int(issued) >= int(made.timestamp())
+
+
 def decode_token(token: str) -> dict:
     return jwt.decode(token, _load_or_create_secret(), algorithms=[ALGORITHM])
 
@@ -185,7 +198,7 @@ def get_current_user(
         # A headless page run for an MCP client (routes/automation.py): same route rules.
         if request is None or not _mcp_allowed(request.method, request.url.path, str(payload["scope"])):
             raise HTTPException(status_code=403, detail="Not available to a connected AI app")
-    if int(payload.get("tv", 0) or 0) != (user.token_version or 0):
+    if not token_is_current(payload, user):
         raise _unauthorized("Session expired — sign in again")
     return user
 
