@@ -250,7 +250,7 @@ const FibreDiagram = {
       CROSSINGS: m.xings, TRUNK_IN_M: m.trunkIn != null ? Math.round(m.trunkIn) : '', STATUS: m.unreached ? 'not connected' : m.over ? 'over spacing' : 'ok' };
     return `<g data-go="plan:${E(m.id)}" tabindex="0" style="cursor:pointer"><title>${E(tip)}</title>
       <g data-dxf-block="${isEntry ? 'FIBRE_ENTRY' : 'MANHOLE'}" data-dxf-at="${x},${y}" data-dxf-attrs="${E(JSON.stringify(dxf))}">
-      <rect x="${x}" y="${y}" width="${W}" height="${H}" rx="6" fill="${P.node}" stroke="${o.stroke}" stroke-width="${o.w}"/>
+      <rect x="${x}" y="${y}" width="${W}" height="${H}" rx="6" fill="${P.node}" stroke="${escHtml(o.stroke)}" stroke-width="${escHtml(o.w)}"/>
       <path d="M ${x + 1} ${y + 7} a 6 6 0 0 1 6 -6 h ${W - 14} a 6 6 0 0 1 6 6 v 14 h -${W - 2} z" fill="${P.fibreHead}"/>
       <text x="${x + 10}" y="${y + 15}" font-size="11" font-weight="700" fill="${P.ink}" data-dxf-attr="NAME">${E(R._trunc(m.name, 20))}</text>
       <text x="${x + W - 8}" y="${y + 15}" text-anchor="end" font-size="8" font-weight="700" fill="${P.fibre}">${isEntry ? 'FIBRE ENTRY' : 'MANHOLE'}</text>

@@ -279,8 +279,8 @@ const PlanMvErf = {
     const picking = PlanTools.active && PlanTools.active.id === 'mvepick' && PlanTools.opts.erfId === erf.id;
     html += `<button type="button" class="mve-pick${picking ? ' on' : ''}" data-mve="pick">${picking ? 'Picking: click a minisub (Shift-click several) · Esc ends' : '+ Assign minisub · pick on plan'}</button>`;
     const pct = inst && nmd ? Math.round(nmd / inst * 100) : null, cls = pct == null ? '' : pct > 100 ? 'bad' : pct >= 90 ? 'warn' : 'ok';
-    html += `<label class="mve-field"><span>Notified maximum demand</span><span class="mve-nmd"><input type="number" min="0" step="10" data-mve="nmd" value="${nmd || ''}" placeholder="kVA" aria-label="Notified maximum demand in kVA"> kVA ${pct != null ? `<b class="mve-pct ${cls}">${pct} % of installed</b>` : ''}</span></label>`;
-    if (pct != null) html += `<div class="mve-bar"><i class="${cls}" style="width:${Math.min(100, pct)}%"></i></div>`;
+    html += `<label class="mve-field"><span>Notified maximum demand</span><span class="mve-nmd"><input type="number" min="0" step="10" data-mve="nmd" value="${nmd || ''}" placeholder="kVA" aria-label="Notified maximum demand in kVA"> kVA ${pct != null ? `<b class="mve-pct ${escHtml(cls)}">${pct} % of installed</b>` : ''}</span></label>`;
+    if (pct != null) html += `<div class="mve-bar"><i class="${escHtml(cls)}" style="width:${Math.min(100, pct)}%"></i></div>`;
     if (nmd && mss.length > 1) html += `<p class="mve-note">Each minisub carries the NMD shared by transformer rating${mss.some(m => by[m.id].auto) ? ' (a minisub on Auto counts as the average of the others: pick its transformer in Demand to share by rating)' : ''}.</p>`;
     const rmus = this.rmusOn(erf), met = (erf.props && erf.props.metering) || '';
     const opts = rmus.map(r => [`rmu:${r.id}`, `MV, at ${r.name || 'RMU'}`]).concat([['lv', 'LV, at each minisub']]);
@@ -299,7 +299,7 @@ const PlanMvErf = {
       + `<button type="button" class="mve-aim${picking ? ' on' : ''}" data-mve="bulk-pick" title="Pick the minisub on the plan" aria-label="Pick the minisub on the plan"${drawn ? ' disabled' : ''}><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><path d="M10 1.5 V5 M10 15 V18.5 M1.5 10 H5 M15 10 H18.5"/></svg></button></span></label>`;
     if (drawn) html += `<p class="mve-note">From the cable drawn from ${esc(drawn.ms.name || 'the minisub')}.</p>`;
     const rated = ms ? this._ratedKva(ms) : null, pct = rated && nmd ? Math.round(nmd / rated * 100) : null, cls = pct == null ? '' : pct > 100 ? 'bad' : pct >= 90 ? 'warn' : 'ok';
-    html += `<label class="mve-field"><span>Notified maximum demand</span><span class="mve-nmd"><input type="number" min="0" step="10" data-mve="nmd" value="${nmd || ''}" placeholder="kVA" aria-label="Notified maximum demand in kVA"> kVA ${pct != null ? `<b class="mve-pct ${cls}" title="Of ${esc(ms.name || 'the minisub')}'s ${Math.round(rated)} kVA transformer">${pct} % of ${esc(ms.name || 'TX')}</b>` : ''}</span></label>`;
+    html += `<label class="mve-field"><span>Notified maximum demand</span><span class="mve-nmd"><input type="number" min="0" step="10" data-mve="nmd" value="${nmd || ''}" placeholder="kVA" aria-label="Notified maximum demand in kVA"> kVA ${pct != null ? `<b class="mve-pct ${escHtml(cls)}" title="Of ${esc(ms.name || 'the minisub')}'s ${Math.round(rated)} kVA transformer">${pct} % of ${esc(ms.name || 'TX')}</b>` : ''}</span></label>`;
     const cab = this.bulkCable(erf), cabOpts = typeof PlanUI !== 'undefined' && PlanUI._cableOptions ? PlanUI._cableOptions(cab, { voltage: 'lv' }) : `<option>${esc(cab)}</option>`;
     html += `<label class="mve-field"><span>Supply cable</span><select data-mve="bulk-cable" data-cable-select aria-label="Supply cable">${cabOpts}</select></label>`;
     if (typeof Retic !== 'undefined') {
@@ -307,7 +307,7 @@ const PlanMvErf = {
       if (Retic._protectionOptions) html += `<label class="mve-field"><span>Protection at the minisub</span><select data-mve="bulk-prot" data-cable-select data-ss-placeholder="The minisub’s device — or type, e.g. mccb 400" aria-label="Protection at the minisub">${Retic._protectionOptions(p.protection || '', '— the minisub’s device —')}</select></label>`;
     }
     const b = this.bulkList().find(x => x.erf === erf), len = b && b.len, vd = b && this.bulkVd(b), ea = this.bulkEarth(erf);
-    if (!len) html += `<label class="mve-field"><span>Length</span><span class="mve-nmd"><input type="number" min="0" step="1" data-mve="bulk-len" value="${p.lengthM || ''}" placeholder="m" aria-label="Cable length in metres"> m</span></label><p class="mve-note">Set the plan's scale, or draw the cable, to measure it.</p>`;
+    if (!len) html += `<label class="mve-field"><span>Length</span><span class="mve-nmd"><input type="number" min="0" step="1" data-mve="bulk-len" value="${escHtml(p.lengthM || '')}" placeholder="m" aria-label="Cable length in metres"> m</span></label><p class="mve-note">Set the plan's scale, or draw the cable, to measure it.</p>`;
     const bits = [];
     if (len) bits.push(`${Math.round(len.m)} m ${len.from === 'drawn' ? '(drawn cable)' : len.from === 'straight' ? '(straight line: draw the cable for its route)' : ''}`);
     if (nmd) bits.push(`${Math.round(b.amps)} A at the NMD`);

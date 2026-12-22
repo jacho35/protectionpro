@@ -225,7 +225,7 @@ const PlanSides = {
     const nSet = sts.filter(s => { const o = L.sides[s.id]; return o && (o.k != null || o.f != null || o.c != null); }).length;
     const seg = (s, key) => {
       const cur = this._pk((L.sides[s.id] || {})[key]), r = this.resolved(s.id, key), col = this.LAY[key].color;
-      const b = (v, t, title) => { const pressed = v === 0 ? cur == null : cur === v; return `<button type="button" class="plan-btn" data-ps-set="${esc(s.id)}" data-k="${key}" data-v="${v}" aria-pressed="${pressed}" title="${esc(title)}" style="padding:2px 6px;font-size:12px;min-width:44px${pressed ? `;font-weight:600;outline:2px solid ${col}` : ''}">${t}</button>`; };
+      const b = (v, t, title) => { const pressed = v === 0 ? cur == null : cur === v; return `<button type="button" class="plan-btn" data-ps-set="${esc(s.id)}" data-k="${escHtml(key)}" data-v="${v}" aria-pressed="${pressed}" title="${esc(title)}" style="padding:2px 6px;font-size:12px;min-width:44px${pressed ? `;font-weight:600;outline:2px solid ${col}` : ''}">${t}</button>`; };
       const autoT = key === 'c' ? 'None' : 'Auto' + (cur == null && r.v ? ` · ${this.word(s, r.v).slice(0, 1).toUpperCase()}` : '');
       return `<span style="display:inline-flex;gap:2px">${b(1, this.word(s, 1), `${this.LAY[key].label} on the ${this.word(s, 1)} side`)}${b(0, autoT, key === 'c' ? 'No civil side set' : 'The layout picks (away from the civil side when one is set)')}${b(-1, this.word(s, -1), `${this.LAY[key].label} on the ${this.word(s, -1)} side`)}</span>`;
     };
@@ -234,9 +234,9 @@ const PlanSides = {
       const cl = this.clash(s.id);
       return `<div style="border-bottom:1px solid var(--border,#ddd);padding:5px 0;display:flex;flex-direction:column;gap:3px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><button type="button" class="plan-btn" data-ps-zoom="${esc(s.id)}" style="padding:1px 6px;font-weight:600" title="Zoom to it on the plan">${esc(this.name(s, i))}</button>${cl.length ? `<span style="color:#b91c1c;font-size:12px;font-weight:600" title="Set on the civil side">! on the civil side</span>` : ''}</div>
-        ${['k', 'f', 'c'].map(k => `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px"><span style="color:${this.LAY[k].color};font-weight:600">${this.LAY[k].label}</span>${seg(s, k)}</div>`).join('')}</div>`;
+        ${['k', 'f', 'c'].map(k => `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px"><span style="color:${escHtml(this.LAY[k].color)};font-weight:600">${this.LAY[k].label}</span>${seg(s, k)}</div>`).join('')}</div>`;
     };
-    const GA = L.sides['*'] || {}, gseg = key => [[0, 'Auto'], [1, 'Left'], [-1, 'Right']].map(([v, t]) => { const pressed = v === 0 ? GA[key] == null : GA[key] === v; return `<button type="button" class="plan-btn" data-ps-set="*" data-k="${key}" data-v="${v}" aria-pressed="${pressed}" style="padding:2px 6px;font-size:12px${pressed ? ';font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${t}</button>`; }).join('');
+    const GA = L.sides['*'] || {}, gseg = key => [[0, 'Auto'], [1, 'Left'], [-1, 'Right']].map(([v, t]) => { const pressed = v === 0 ? GA[key] == null : GA[key] === v; return `<button type="button" class="plan-btn" data-ps-set="*" data-k="${escHtml(key)}" data-v="${v}" aria-pressed="${pressed}" style="padding:2px 6px;font-size:12px${pressed ? ';font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${t}</button>`; }).join('');
     const lyr = PlanLayoutUI.dxfLayers();
     return `<details${this._open ? ' open' : ''} data-ps-details><summary style="cursor:pointer;font-weight:600">Road sides <span style="font-weight:400;font-size:12px;color:var(--text-muted)">kiosks, fibre, civil services · ${nSet} of ${sts.length} set</span></summary>
       <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px">

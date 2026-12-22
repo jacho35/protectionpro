@@ -187,7 +187,7 @@ const SolarBar = {
     const sw = `<span class="sb-pvon" role="group" aria-label="PV on"><span class="sb-pvl">PV on</span>${['roof', 'ground'].map(k => `<button type="button" class="sb-pvb${type === k ? ' on' : ''}" data-sb="site:${k}" aria-pressed="${type === k}">${k === 'roof' ? 'Roof' : 'Ground'}</button>`).join('')}</span>`;
     const place = (typeof Solar !== 'undefined' && Solar._res && all) ? '<button type="button" class="sb-steplink" data-sb="pvsld" title="Put the PV array, its breaker and the step-up transformer on the single line">Put the result in the single-line</button>' : '';
     if (all && !this._stepsOpen) return `<div class="sb-steps sb-steps-done">${sw}<span>✓ All ${words[st.length] || st.length} steps done</span><button type="button" class="sb-steplink" data-sb="steps">Show steps</button>${place}</div>`;
-    return `<nav class="sb-steps" aria-label="Solar design steps">${sw}<ol>${st.map((s, i) => `<li><button type="button" class="sb-step${s[2] ? ' done' : i === next ? ' next' : ''}" data-sb="step:${s[0]}"${i === next ? ' aria-current="step"' : ''}><span class="sb-stepn" aria-hidden="true">${s[2] ? '✓' : i + 1}</span>${this._esc(s[1])}${s[2] ? '<span class="sb-sr"> (done)</span>' : ''}</button></li>`).join('<li class="sb-stepsep" aria-hidden="true"></li>')}</ol>${all ? '<button type="button" class="sb-steplink" data-sb="steps">Hide</button>' : ''}${place}</nav>`;
+    return `<nav class="sb-steps" aria-label="Solar design steps">${sw}<ol>${st.map((s, i) => `<li><button type="button" class="sb-step${s[2] ? ' done' : i === next ? ' next' : ''}" data-sb="step:${escHtml(s[0])}"${i === next ? ' aria-current="step"' : ''}><span class="sb-stepn" aria-hidden="true">${s[2] ? '✓' : i + 1}</span>${this._esc(s[1])}${s[2] ? '<span class="sb-sr"> (done)</span>' : ''}</button></li>`).join('<li class="sb-stepsep" aria-hidden="true"></li>')}</ol>${all ? '<button type="button" class="sb-steplink" data-sb="steps">Hide</button>' : ''}${place}</nav>`;
   },
   // Strings: size, then the string checks, then the protection checks, in that order (each reads the one before).
   async _runAll() {
@@ -226,7 +226,7 @@ const SolarBar = {
   _row1() {
     const key = this.key(), lay = this.layout();
     const tb = (k, label, tip) => `<button type="button" class="sb-btn${key === k ? ' on' : ''}" data-sb="${k}" aria-pressed="${key === k}" title="${this._esc(tip)}">${this._svg(k)}<span>${label}</span></button>`;
-    const grp = (name, inner) => `<div class="sb-grp" role="group" aria-label="${name}"><span class="sb-glab">${name}</span><div class="sb-row">${inner}</div></div>`;
+    const grp = (name, inner) => `<div class="sb-grp" role="group" aria-label="${escHtml(name)}"><span class="sb-glab">${name}</span><div class="sb-row">${inner}</div></div>`;
     const aisleOn = this._aisle(key);
     const aisleLbl = key === 'col' ? 'Column aisle' : key === 'remove' ? 'Remove aisle' : key === 'row' ? 'Row aisle' : 'Aisles';
     const menu = this._menu ? `<div class="sb-menu" role="menu" aria-label="Maintenance aisles">${['row', 'col', 'remove'].map(k => `<button type="button" role="menuitem" class="sb-mi${key === k ? ' on' : ''}" data-sb="${k}">${this._svg(k)}<span>${{ row: 'Row aisle', col: 'Column aisle', remove: 'Remove aisle' }[k]}</span></button>`).join('')}</div>` : '';

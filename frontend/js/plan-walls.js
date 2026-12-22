@@ -1346,7 +1346,7 @@ const PlanWalls = {
         <div style="display:flex;gap:6px" role="group" aria-label="Take the outline by">${seg('pick', 'Pick')}${seg('corners', 'Corners')}${seg('rect', 'Rectangle')}</div></div>
       <p style="font-size:12px;color:var(--text-muted);margin:4px 0 8px">${help}</p>
       ${found}
-      ${by === 'pick' ? `<label class="plan-field" style="font-size:12px">Bridge gaps in a wall up to (m) <input type="number" min="0.5" max="10" step="0.1" data-pw="envgap" value="${s.envGap}" style="width:72px"></label>
+      ${by === 'pick' ? `<label class="plan-field" style="font-size:12px">Bridge gaps in a wall up to (m) <input type="number" min="0.5" max="10" step="0.1" data-pw="envgap" value="${escHtml(s.envGap)}" style="width:72px"></label>
       <label style="display:flex;gap:6px;font-size:13px;margin:4px 0"><input type="checkbox" data-pw="envopen"${s.envOpenings ? ' checked' : ''}> Doors and windows in the drawing’s gaps</label>` : ''}
       <label style="display:flex;gap:6px;font-size:13px;margin:4px 0"><input type="checkbox" data-pw="envroom"${s.envRoom ? ' checked' : ''}> <span>Make the inside one room <span style="color:var(--text-muted)">(off: walls only; rooms come as you draw the inside walls)</span></span></label>
       <p style="font-size:12px;color:var(--text-muted);margin:4px 0 10px">Once it is built, Draw goes on with <b>Walls</b> at the inside thickness: a wall from one envelope wall to another splits the inside into rooms.</p>`;

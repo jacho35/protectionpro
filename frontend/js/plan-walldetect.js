@@ -549,8 +549,8 @@ Object.assign(PlanWallDetect, {
         <summary style="cursor:pointer;font-size:13px"><b>Settings</b> <span style="color:var(--text-muted)">${escHtml(summary)}</span></summary>
       <label class="plan-field">Outline drawn as one line: outside wall (mm)<input type="number" min="50" max="1000" step="5" data-wd="text" value="${Math.round(s.tExt * 1000)}" style="width:100%"></label>
       <label class="plan-field">Single line inside: inside wall (mm)<input type="number" min="50" max="1000" step="5" data-wd="tint" value="${Math.round(s.tInt * 1000)}" style="width:100%"></label>
-      <label class="plan-field">Doors up to (m)<input type="number" min="0.5" max="3" step="0.1" data-wd="door" value="${s.doorMax}" style="width:100%"></label>
-      <label class="plan-field">Drop pieces shorter than (m) — stair treads, cupboard fronts<input type="number" min="0" max="5" step="0.1" data-wd="minlen" value="${s.minWallLen}" style="width:100%"></label>
+      <label class="plan-field">Doors up to (m)<input type="number" min="0.5" max="3" step="0.1" data-wd="door" value="${escHtml(s.doorMax)}" style="width:100%"></label>
+      <label class="plan-field">Drop pieces shorter than (m) — stair treads, cupboard fronts<input type="number" min="0" max="5" step="0.1" data-wd="minlen" value="${escHtml(s.minWallLen)}" style="width:100%"></label>
       ${s.skipLayers.length ? `<div class="plan-field" style="font-size:12px">Layers left out: ${s.skipLayers.map(l => `<button type="button" class="plan-btn" data-wd="unskip" data-l="${escHtml(l)}" title="Use this layer again" style="padding:1px 8px">${escHtml(l)} ✕</button>`).join(' ')}</div>` : ''}
       <label class="plan-field">Wall layers (DXF, regex — shared with Detect room)<input type="text" data-wd="layers" value="${escHtml(o.layers)}" style="width:100%"></label>
       </details>
@@ -559,7 +559,7 @@ Object.assign(PlanWallDetect, {
       <button type="button" class="plan-btn" data-wd="detect" style="font-weight:600"${f ? '' : ' disabled'}>Detect walls on the drawing</button>
       <div class="plan-props-sec">From an outline on the plan</div>
       <p style="font-size:12px;color:var(--text-muted);margin:4px 0">Click a room or outline you have drawn: it is the outside face, and the outside walls go inside it.</p>
-      <button type="button" class="plan-btn" data-wd="pick"${f ? '' : ' disabled'} aria-pressed="${this.picking}" style="${this.picking ? 'outline:2px solid var(--accent,#2563eb)' : ''}">${this.picking ? 'Click an outline…' : 'Pick an outline'}</button>
+      <button type="button" class="plan-btn" data-wd="pick"${f ? '' : ' disabled'} aria-pressed="${escHtml(this.picking)}" style="${this.picking ? 'outline:2px solid var(--accent,#2563eb)' : ''}">${this.picking ? 'Click an outline…' : 'Pick an outline'}</button>
       ${st ? `<div class="plan-props-sec">Found</div>
         <div style="font-size:13px">${kept.length} wall${kept.length === 1 ? '' : 's'} (${ext} outside, ${kept.length - ext} inside)${doors ? ` · ${doors} door${doors === 1 ? '' : 's'}` : ''}${dropped ? ` <span style="color:#9a3412">· ${dropped} dropped</span>` : ''}${st.loose ? ` · ${st.loose} line${st.loose === 1 ? '' : 's'} not used` : ''}</div>
         <div style="display:flex;gap:6px;margin-top:6px" role="group" aria-label="Click mode"><button type="button" class="plan-btn" data-wd="mkeep" aria-pressed="${this.mode === 'keep'}" style="${this.mode === 'keep' ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">Keep</button><button type="button" class="plan-btn" data-wd="msub" aria-pressed="${this.mode === 'subtract'}" style="${this.mode === 'subtract' ? 'font-weight:600;outline:2px solid #c2410c' : ''}">Subtract</button></div>

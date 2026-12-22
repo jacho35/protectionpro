@@ -222,7 +222,7 @@ const RoadSectionsUI = {
   itemsHtml(sec) {
     const RS = this.RS(), d = sec.items, own = RS.own(sec, 'off'), O = RS.sizes(sec, 'off'), T = RS.sizes(sec, 'trench'), K = RS.sizes(sec, 'kiosk'), M = RS.sizes(sec, 'mh'), nm = t => (typeof PLAN_DEFS !== 'undefined' && PLAN_DEFS.trenchTypes[t] || {}).name || t;
     const tr = t => `${this.esc(nm(t))} ${this.f2(T[t].w)} × ${this.f2(T[t].d)} m`;
-    const row = (k, size, note) => `<tr><td style="white-space:nowrap"><span style="color:${this.OFF_COL[k]}">&#9632;</span> ${this.LABELS.off[k]}</td><td>${this.inp(own ? 'items.' + k + '.off' : 'std.off.' + k, O[k], '', this.LABELS.off[k] + ' offset', !own)}</td><td style="white-space:nowrap">${size}</td><td style="font-size:12px;color:var(--text-muted);min-width:150px">${note}</td></tr>`;
+    const row = (k, size, note) => `<tr><td style="white-space:nowrap"><span style="color:${escHtml(this.OFF_COL[k])}">&#9632;</span> ${this.LABELS.off[k]}</td><td>${this.inp(own ? 'items.' + k + '.off' : 'std.off.' + k, O[k], '', this.LABELS.off[k] + ' offset', !own)}</td><td style="white-space:nowrap">${size}</td><td style="font-size:12px;color:var(--text-muted);min-width:150px">${note}</td></tr>`;
     const table = `<table class="sl-table" style="width:100%"><thead><tr><th>Service</th><th title="From the erf boundary (A)">Offset from A, m</th><th>Trench / size</th><th>What it sets</th></tr></thead><tbody>
       ${row('svc', tr('LV/SL'), 'runs in the LV corridor')}
       ${row('lv', tr('LV/SL'), 'the corridor services and LV run on')}

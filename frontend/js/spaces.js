@@ -102,11 +102,11 @@ const SpacesWS = (() => {
       <td>${esc(r.kindName)}</td>
       <td class="num">${r.area != null ? r.area.toFixed(1) : '–'}</td>
       <td>${r.indoor ? `<select data-sp-set="use" data-id="${esc(r.id)}" data-floor="${esc(r.floorId)}" aria-label="Use of ${esc(r.name)}">${RoomUses.options(r.use)}</select>` : '<span class="sp-na">–</span>'}</td>
-      <td>${r.indoor ? `<input type="number" min="1.5" max="40" step="0.1" data-sp-set="ceilH" data-id="${esc(r.id)}" data-floor="${esc(r.floorId)}" value="${r.ceil != null ? r.ceil : ''}" placeholder="not set" aria-label="Ceiling height of ${esc(r.name)}">` : '<span class="sp-na">–</span>'}</td>
+      <td>${r.indoor ? `<input type="number" min="1.5" max="40" step="0.1" data-sp-set="ceilH" data-id="${esc(r.id)}" data-floor="${esc(r.floorId)}" value="${escHtml(r.ceil)}" placeholder="not set" aria-label="Ceiling height of ${esc(r.name)}">` : '<span class="sp-na">–</span>'}</td>
       <td>${r.kind === 'roof' ? esc(r.pv) : esc(r.light || '–')}</td>
       <td>${tag(r.wifi, r.wifi && r.wifi.own)}</td><td>${tag(r.cctv, r.cctv && r.cctv.own)}</td>
       <td>${esc(r.fire || '–')}</td>
-      <td><span class="sp-dot sp-${r.status}" title="${r.status === 'bad' ? 'No use set' : r.status === 'warn' ? 'A study has no current result' : 'All set'}"></span></td></tr>`).join('');
+      <td><span class="sp-dot sp-${escHtml(r.status)}" title="${r.status === 'bad' ? 'No use set' : r.status === 'warn' ? 'A study has no current result' : 'All set'}"></span></td></tr>`).join('');
     h.innerHTML = `<div class="sp-head"><div><h1>Spaces</h1><div class="sp-sub">Set each space once. Lighting, WiFi, CCTV and Fire read these values. A ✎ marks a value that a tool overrides.</div></div>
       <div class="sp-pills"><span class="sp-pill">${c.total} spaces</span>${c.bad ? `<span class="sp-pill bad">${c.bad} without a use</span>` : ''}${c.warn ? `<span class="sp-pill warn">${c.warn} need attention</span>` : ''}${!c.bad && !c.warn ? '<span class="sp-pill ok">All set</span>' : ''}</div></div>
       <div class="sp-bar"><label>Floor <select data-sp-f="floor"><option value="">All</option>${floors.map(f => `<option${filter.floor === f ? ' selected' : ''}>${esc(f)}</option>`).join('')}</select></label>

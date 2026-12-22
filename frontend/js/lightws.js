@@ -644,7 +644,7 @@ const LightingWS = {
     const itemName = selEl ? (selEl.name || 'Selected') : (z && (z.name || this.KIND[z.kind || 'room']));
     const tabs = z && this.sheet !== 'peek' ? `<div class="lw-sheet-tabs" role="group" aria-label="Panel">${tab('item', itemName)}${tab('tools', stepName + ' tools')}</div>` : '';
     const label = this.sheet === 'peek' ? 'Open the panel' : this.sheet === 'half' ? 'Close the panel (drag up for full height)' : 'Make the panel smaller';
-    head.innerHTML = `<button type="button" class="lw-sheet-grip" data-lw-grip aria-label="${label}"><span></span></button>${steps}${line}${tabs}`;
+    head.innerHTML = `<button type="button" class="lw-sheet-grip" data-lw-grip aria-label="${escHtml(label)}"><span></span></button>${steps}${line}${tabs}`;
     if (!head._grip) { head._grip = true; this._wireGrip(head); }
     const h = head.offsetHeight;
     if (h && planEl.style.getPropertyValue('--lw-head-h') !== h + 'px') planEl.style.setProperty('--lw-head-h', h + 'px');

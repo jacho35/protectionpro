@@ -149,9 +149,9 @@ const PlanBdFireUI = {
     }
     const glyph = (d, hollow) => {
       const c = this.COLORS[d.type] || '#dc2626', x = d.x, y = d.y, r = sw * 3.2, fill = hollow ? '#fff' : c;
-      if (d.type === 'bd_call') return `<rect x="${n2(x - r)}" y="${n2(y - r)}" width="${n2(r * 2)}" height="${n2(r * 2)}" fill="${fill}" stroke="${c}" stroke-width="${n2(sw)}"/>`;
-      if (d.type === 'bd_sounder' || d.type === 'bd_soundersstrobe' || d.type === 'bd_strobe') return `<path d="M${n2(x)} ${n2(y - r * 1.2)} L${n2(x + r * 1.1)} ${n2(y + r * 0.8)} L${n2(x - r * 1.1)} ${n2(y + r * 0.8)} Z" fill="${fill}" stroke="${c}" stroke-width="${n2(sw)}"/>`;
-      return `<circle cx="${n2(x)}" cy="${n2(y)}" r="${n2(r)}" fill="${fill}" stroke="${c}" stroke-width="${n2(sw)}"/>`;
+      if (d.type === 'bd_call') return `<rect x="${n2(x - r)}" y="${n2(y - r)}" width="${n2(r * 2)}" height="${n2(r * 2)}" fill="${escHtml(fill)}" stroke="${c}" stroke-width="${n2(sw)}"/>`;
+      if (d.type === 'bd_sounder' || d.type === 'bd_soundersstrobe' || d.type === 'bd_strobe') return `<path d="M${n2(x)} ${n2(y - r * 1.2)} L${n2(x + r * 1.1)} ${n2(y + r * 0.8)} L${n2(x - r * 1.1)} ${n2(y + r * 0.8)} Z" fill="${escHtml(fill)}" stroke="${c}" stroke-width="${n2(sw)}"/>`;
+      return `<circle cx="${n2(x)}" cy="${n2(y)}" r="${n2(r)}" fill="${escHtml(fill)}" stroke="${c}" stroke-width="${n2(sw)}"/>`;
     };
     for (const hd of model.hand) s += glyph(hd, true);
     for (const d of (result && result.devices) || []) s += glyph(d, false);

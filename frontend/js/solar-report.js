@@ -165,14 +165,14 @@ const SolarReport = {
   },
   _bars(vals, names, cls, unit) {
     const mx = Math.max(...vals, 1e-9);
-    return vals.map((v, i) => `<div class="sr-bar" title="${names[i]}: ${this._n(v, unit === '%' ? 1 : 0)} ${unit}"><div class="${cls}" style="height:${Math.max(2, Math.round(100 * v / mx))}%"></div><span>${names[i].slice(0, 1)}</span></div>`).join('');
+    return vals.map((v, i) => `<div class="sr-bar" title="${escHtml(names[i])}: ${this._n(v, unit === '%' ? 1 : 0)} ${escHtml(unit)}"><div class="${escHtml(cls)}" style="height:${Math.max(2, Math.round(100 * v / mx))}%"></div><span>${names[i].slice(0, 1)}</span></div>`).join('');
   },
   MONTHS: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
   _energy(r) {
     const m = (r.months || []).map(x => +x.kwh || 0); if (!m.length) return '';
     const hi = m.indexOf(Math.max(...m)), lo = m.indexOf(Math.min(...m));
     return `<section id="sr-energy" class="sr-card"><h2>Energy by month <small>kWh, AC</small></h2>
-      <div class="sr-bars" role="img" aria-label="Monthly AC energy: highest in ${this.MONTHS[hi]} (${this._n(m[hi])} kWh), lowest in ${this.MONTHS[lo]} (${this._n(m[lo])} kWh)">${this._bars(m, this.MONTHS, 'sr-fill', 'kWh')}</div>
+      <div class="sr-bars" role="img" aria-label="Monthly AC energy: highest in ${escHtml(this.MONTHS[hi])} (${this._n(m[hi])} kWh), lowest in ${escHtml(this.MONTHS[lo])} (${this._n(m[lo])} kWh)">${this._bars(m, this.MONTHS, 'sr-fill', 'kWh')}</div>
       <div class="sr-note">Point at a bar for its kWh.</div></section>`;
   },
   _losses(r) {
@@ -186,7 +186,7 @@ const SolarReport = {
   },
   _check(status, text) {
     const m = { pass: ['PASS', 'sr-ok'], ok: ['OK', 'sr-ok'], fail: ['FAIL', 'sr-bad'], warn: ['WARN', 'sr-warnt'], info: ['INFO', ''] }[status] || ['INFO', ''];
-    return `<div class="sr-chk"><span class="sr-tag ${m[1]}">${m[0]}</span><span>${escHtml(text)}</span></div>`;
+    return `<div class="sr-chk"><span class="sr-tag ${escHtml(m[1])}">${m[0]}</span><span>${escHtml(text)}</span></div>`;
   },
   _strings() {
     const s = Solar._str, c = Solar.cfg();

@@ -864,7 +864,7 @@ const ReticDiagram = {
       STATUS: v || 'not computed' };
     return `<g><title>${this._esc(tip)}</title>
       <g data-dxf-block="SL_CIRCUIT" data-dxf-at="${x},${y}" data-dxf-attrs="${this._esc(JSON.stringify(dxf))}">
-      <rect x="${x}" y="${y}" width="${W}" height="${H}" rx="6" fill="${P.node}" stroke="${o.stroke}" stroke-width="${o.w}"/>
+      <rect x="${x}" y="${y}" width="${W}" height="${H}" rx="6" fill="${P.node}" stroke="${escHtml(o.stroke)}" stroke-width="${escHtml(o.w)}"/>
       <path d="M ${x + 1} ${y + 7} a 6 6 0 0 1 6 -6 h ${W - 14} a 6 6 0 0 1 6 6 v 14 h -${W - 2} z" fill="${P.slHead}"/>
       <text x="${x + 10}" y="${y + 15}" font-size="11" font-weight="700" fill="${P.ink}" data-dxf-attr="NAME">${this._esc(this._trunc(c.name || 'Street lights', 20))}</text>
       <text x="${x + W - 8}" y="${y + 15}" text-anchor="end" font-size="8" font-weight="700" fill="${P.sl}">STREET LIGHT</text>
@@ -908,7 +908,7 @@ const ReticDiagram = {
       TAPERED: s.tapered ? 'yes' : 'no', STATUS: v || 'not computed' };
     return `<g><title>${this._esc(tip)}</title>
       <g data-dxf-block="LV_STRING" data-dxf-at="${x},${y}" data-dxf-attrs="${this._esc(JSON.stringify(dxf))}">
-      <rect x="${x}" y="${y}" width="${W}" height="${H}" rx="6" fill="${P.node}" stroke="${o.stroke}" stroke-width="${o.w}"/>
+      <rect x="${x}" y="${y}" width="${W}" height="${H}" rx="6" fill="${P.node}" stroke="${escHtml(o.stroke)}" stroke-width="${escHtml(o.w)}"/>
       <path d="M ${x + 1} ${y + 7} a 6 6 0 0 1 6 -6 h ${W - 14} a 6 6 0 0 1 6 6 v 14 h -${W - 2} z" fill="${P.band}"/>
       <text x="${x + 10}" y="${y + 15}" font-size="11" font-weight="700" fill="${P.ink}" data-dxf-attr="NAME">${this._esc(this._trunc(`String ${s.n} · ${range}`, 26))}</text>
       <text x="${x + 10}" y="${y + 37}" font-size="10" fill="${P.inkSec}" data-dxf-attr="KIOSKS_LABEL">${this._esc(this._trunc(l1, 34))}</text>
@@ -1048,7 +1048,7 @@ const ReticDiagram = {
       KVA: kr ? kr.totalKVA : '', WORST_PHASE_A: kr && kr.worstPhaseA != null ? kr.worstPhaseA : '', FEEDER_KVA: kr ? (kr.feederKVA != null ? kr.feederKVA : kr.totalKVA) : '',
       ERVEN_DOWNSTREAM: erven, CONNS_DOWNSTREAM: conns != null ? conns : '', KIOSKS_DOWNSTREAM: nk != null ? nk : '' };
     return `<g><title>${this._esc(tip)}</title><g data-dxf-block="KIOSK" data-dxf-at="${n.x},${n.y}" data-dxf-attrs="${this._esc(JSON.stringify(dxf))}">
-      <rect x="${n.x}" y="${n.y}" width="${W}" height="${H}" rx="6" fill="${P.node}" stroke="${o.stroke}" stroke-width="${o.w}"/>
+      <rect x="${n.x}" y="${n.y}" width="${W}" height="${H}" rx="6" fill="${P.node}" stroke="${escHtml(o.stroke)}" stroke-width="${escHtml(o.w)}"/>
       <path d="M ${n.x} ${n.y + 6} a 6 6 0 0 1 6 -6 h ${W - 12} a 6 6 0 0 1 6 6 v 15 h -${W} z" fill="${P.nodeHead}"/>
       <rect x="${n.x}" y="${n.y + 3}" width="3.5" height="${H - 6}" fill="${stripe}"/>
       <text x="${n.x + 12}" y="${n.y + 15}" font-size="11" font-weight="700" fill="${P.ink}" data-dxf-attr="NAME">${this._esc(name)}</text>
@@ -1161,7 +1161,7 @@ const ReticDiagram = {
       LOWEST_ERF: d && d.erf ? d.erf.name : '', LOWEST_ERF_A: d && d.erf ? d.erf.ifA : '' };
     return `<g><title>${this._esc(this._faultTip(nameFull, isMs, d))}</title>
       <g data-dxf-block="${isMs ? 'MINISUB_FAULT' : 'KIOSK_FAULT'}" data-dxf-at="${x},${y}" data-dxf-attrs="${this._esc(JSON.stringify(dxf))}">
-      <rect x="${x}" y="${y}" width="${W}" height="${H}" rx="6" fill="${isMs ? P.msBody : P.node}" stroke="${o.stroke}" stroke-width="${o.w}"/>
+      <rect x="${x}" y="${y}" width="${W}" height="${H}" rx="6" fill="${isMs ? P.msBody : P.node}" stroke="${escHtml(o.stroke)}" stroke-width="${escHtml(o.w)}"/>
       <path d="M ${x} ${y + 6} a 6 6 0 0 1 6 -6 h ${W - 12} a 6 6 0 0 1 6 6 v 15 h -${W} z" fill="${isMs ? P.msHead : P.nodeHead}"/>
       ${isMs ? '' : `<rect x="${x}" y="${y + 3}" width="3.5" height="${H - 6}" fill="${stripe}"/>`}
       <text x="${x + 12}" y="${y + 15}" font-size="11" font-weight="700" fill="${P.ink}" data-dxf-attr="NAME">${this._esc(name)}</text>

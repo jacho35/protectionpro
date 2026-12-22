@@ -2903,7 +2903,7 @@ const Retic = {
     const head = `<button type="button" class="retic-btn ksl-toggle" data-action="toggle-ksl" data-kiosk="${escHtml(k.id)}" aria-expanded="${open}">${open ? '▾' : '▸'} Kiosk single line</button>`;
     if (!open) return `<div class="ksl-wrap">${head}</div>`;
     const card = `.kiosk-card[data-kiosk="${CSS.escape(k.id)}"]`;
-    const part = (target, cls, html, title) => `<button type="button" class="ksl-dev ${cls}" data-action="ksl-focus" data-target="${escHtml(target)}" title="${escHtml(title)}">${html}</button>`;
+    const part = (target, cls, html, title) => `<button type="button" class="ksl-dev ${escHtml(cls)}" data-action="ksl-focus" data-target="${escHtml(target)}" title="${escHtml(title)}">${html}</button>`;
     const parent = this.kiosks.find(o => o.id === k.fedFrom);
     const ms = parent ? null : this._minisubOf(k);
     const from = `From ${escHtml(parent ? parent.name || 'kiosk' : (ms && ms.name) || 'minisub')}${k.feederCable ? ' · ' + escHtml(k.feederCable) : ''}${k.feederLength ? ' · ' + Math.round(k.feederLength) + ' m' : ''}`;

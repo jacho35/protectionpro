@@ -23,7 +23,7 @@ const WsSteps = (() => {
   /** The control as HTML. `attr` is the handler attribute of the tab, e.g. 'data-wf="view"'. */
   function html(kind, f, attr, label) {
     const st = stepsFor(kind, f);
-    return `<nav class="wss-steps" aria-label="${esc(label || 'Steps')}"><ol>${st.map((x, i) => `<li><button type="button" class="wss-step${x.done ? ' done' : ''}${x.current ? ' cur' : ''}" ${attr} data-v="${x.v}" data-step="${x.id}" title="${esc(x.hint)}"${x.current ? ' aria-current="step"' : ''}><span class="wss-stepn" aria-hidden="true">${x.done ? '✓' : i + 1}</span>${esc(x.label)}</button></li>`).join('<li class="wss-stepsep" aria-hidden="true"></li>')}</ol></nav>`;
+    return `<nav class="wss-steps" aria-label="${esc(label || 'Steps')}"><ol>${st.map((x, i) => `<li><button type="button" class="wss-step${x.done ? ' done' : ''}${x.current ? ' cur' : ''}" ${attr} data-v="${escHtml(x.v)}" data-step="${x.id}" title="${esc(x.hint)}"${x.current ? ' aria-current="step"' : ''}><span class="wss-stepn" aria-hidden="true">${x.done ? '✓' : i + 1}</span>${esc(x.label)}</button></li>`).join('<li class="wss-stepsep" aria-hidden="true"></li>')}</ol></nav>`;
   }
   return { stepsFor, html };
 })();

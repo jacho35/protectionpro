@@ -222,7 +222,7 @@ const PlanDXF = {
         else {
           box.style.color = 'var(--warning, #b45309)';
           box.innerHTML = `${escHtml(size)}It does not fit ${paper} at 1 : ${sc}; the sheets show its middle.`
-            + (f.need ? ` <button type="button" class="btn-small" data-fit="${f.need}">Use 1 : ${f.need}</button>` : ' Pick a larger paper size.');
+            + (f.need ? ` <button type="button" class="btn-small" data-fit="${escHtml(f.need)}">Use 1 : ${f.need}</button>` : ' Pick a larger paper size.');
         }
       };
       ov.addEventListener('change', hint); hint();

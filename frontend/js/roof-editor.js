@@ -41,7 +41,7 @@ const RoofEditor = {
   _aisleRows(roof) {
     if (PlanSolar.usesPlanes(roof)) return '<div class="re-note">Maintenance aisles are for flat roofs, and for gables with panels on the front plane only.</div>';
     const list = PlanSolar.aislesOf(roof).slice().sort((a, b) => a.axis === b.axis ? a.after - b.after : (a.axis === 'row' ? -1 : 1));
-    return list.map(a => `<div class="re-objh"><span>Aisle ${a.axis === 'row' ? 'between rows' : 'between columns'} ${a.after} and ${a.after + 1}</span><button type="button" class="re-btn" data-re-aisle-rm="${a.axis}:${a.after}" aria-label="Remove the aisle ${a.axis === 'row' ? 'between rows' : 'between columns'} ${a.after} and ${a.after + 1}">Remove</button></div>`).join('')
+    return list.map(a => `<div class="re-objh"><span>Aisle ${a.axis === 'row' ? 'between rows' : 'between columns'} ${a.after} and ${a.after + 1}</span><button type="button" class="re-btn" data-re-aisle-rm="${escHtml(a.axis)}:${escHtml(a.after)}" aria-label="Remove the aisle ${a.axis === 'row' ? 'between rows' : 'between columns'} ${escHtml(a.after)} and ${escHtml(a.after + 1)}">Remove</button></div>`).join('')
       + '<div class="re-note">Add or remove aisles with the Row aisle, Column aisle and Remove aisle tools in the Solar toolbar.</div>';
   },
   _esc(x) { return String(x).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])); },
@@ -54,13 +54,13 @@ const RoofEditor = {
     if (!main || !col) return;
     const tools = document.createElement('div');
     tools.id = 're-tools'; tools.className = 're-tools'; tools.hidden = true; tools.setAttribute('role', 'toolbar'); tools.setAttribute('aria-label', 'Roof editor tools');
-    tools.innerHTML = this.TOOLS.map(t => `<button type="button" class="re-tool" data-re-tool="${t[0]}" aria-label="${t[1]}, ${t[2]}" title="${t[1]} (${t[2]})"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${t[3]}"/></svg><span>${t[1]}</span></button>`).join('');
+    tools.innerHTML = this.TOOLS.map(t => `<button type="button" class="re-tool" data-re-tool="${escHtml(t[0])}" aria-label="${escHtml(t[1])}, ${escHtml(t[2])}" title="${escHtml(t[1])} (${escHtml(t[2])})"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${escHtml(t[3])}"/></svg><span>${t[1]}</span></button>`).join('');
     main.insertBefore(tools, col);
     const dock = document.createElement('section');
     dock.id = 're-dock'; dock.className = 're-dock'; dock.hidden = true; dock.setAttribute('aria-label', 'Roof 3D view and properties');
     dock.innerHTML = `<div class="re-head">
         <div class="re-title"><b id="re-name">3D</b><span title="Double-click a roof or object to focus it (empty space: show everything). Arrow keys nudge the picked roof or object: 5 cm, Shift 50 cm, Alt 1 cm. The cube in the corner jumps to a side.">orbit: drag · pan: right-drag · zoom: wheel</span></div>
-        <div class="re-views" role="group" aria-label="Named views">${[['top', 'Top'], ['north', 'From north'], ['east', 'From east'], ['iso', 'Iso']].map(v => `<button type="button" class="re-btn" data-re-view="${v[0]}">${v[1]}</button>`).join('')}</div>
+        <div class="re-views" role="group" aria-label="Named views">${[['top', 'Top'], ['north', 'From north'], ['east', 'From east'], ['iso', 'Iso']].map(v => `<button type="button" class="re-btn" data-re-view="${escHtml(v[0])}">${v[1]}</button>`).join('')}</div>
         <button type="button" class="re-btn" id="re-close" aria-label="Close the roof editor" title="Close the roof editor">✕</button>
       </div>
       <div class="re-body"><div id="re-view" class="re-view"></div><aside id="re-panel" class="re-panel" aria-label="Roof properties"></aside></div>
@@ -367,14 +367,14 @@ const RoofEditor = {
     h += sec(2, 'Tables', num('tableUp', trk ? 'Modules across the axis' : 'Modules up the table', 1, 'min="1" max="6"') + num('tableAcross', 'Modules along the table', 1, 'min="1"')
       + num('tableGap', 'Gap between tables (m)', 0.1) + num('setback', 'Clear strip inside the fence (m)', 0.5)
       + `<div class="re-seg rc-seg" role="group" aria-label="Panel orientation">${sb(PlanSolar.orient(roof) === 'portrait', 'data-re-orient="portrait"', 'Portrait')}${sb(PlanSolar.orient(roof) === 'landscape', 'data-re-orient="landscape"', 'Landscape')}</div>`);
-    h += sec(3, 'Row pitch', `<label class="re-row"><span>Set by</span><select data-re-f="pitchMode">${[['gcr', 'Ground cover ratio'], ...(trk ? [] : [['shadefree', 'No shade at the design hour']]), ['fixed', 'A fixed pitch']].map(o => `<option value="${o[0]}"${mode === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></label>`
+    h += sec(3, 'Row pitch', `<label class="re-row"><span>Set by</span><select data-re-f="pitchMode">${[['gcr', 'Ground cover ratio'], ...(trk ? [] : [['shadefree', 'No shade at the design hour']]), ['fixed', 'A fixed pitch']].map(o => `<option value="${escHtml(o[0])}"${mode === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></label>`
       + (mode === 'gcr' || (trk && mode === 'shadefree') ? num('gcr', 'Ground cover ratio', 0.01, 'min="0.1" max="0.9"') : mode === 'fixed' ? num('pitchM', 'Row pitch (m)', 0.1) : '')
       + (sum ? `<div class="re-note">${sum.error ? esc(sum.error) : `Rows every <b>${sum.pitch.toFixed(2)} m</b>, ground cover ratio ${sum.gcr.toFixed(2)}, ${sum.rows} rows.`}</div>` : '')
       + (mode === 'shadefree' && !trk ? '<div class="re-note">The design hour on the winter solstice is set on Solar PV Design. On a surveyed site each row gets its own pitch from the ground behind it.</div>' : ''));
     h += sec(4, 'Ground', (fit ? `<div class="re-note">From the survey: the ground falls <b>${fit.grade}%</b> toward ${Math.round(fit.aspect)}° ${PlanSolar.compass(fit.aspect)}.</div>`
         : num('grade', 'Slope (%)', 0.5, 'min="0" max="40"') + num('aspect', 'Falls toward (° true)', 1))
       + num('maxTableSlope', 'Leave out tables on ground steeper than (%)', 0.5) + num('albedo', 'Ground reflectance (albedo)', 0.05, 'min="0" max="1"')
-      + `<label class="re-row"><span>Bifacial factor (blank = the module's${pv && pv.bif ? ', ' + pv.bif : ', none'})</span><input type="number" step="0.05" min="0" max="1" value="${roof.bifacial == null ? '' : esc(roof.bifacial)}" placeholder="${pv && pv.bif ? pv.bif : '0'}" data-re-f="bifacial"></label>`
+      + `<label class="re-row"><span>Bifacial factor (blank = the module's${pv && pv.bif ? ', ' + pv.bif : ', none'})</span><input type="number" step="0.05" min="0" max="1" value="${roof.bifacial == null ? '' : esc(roof.bifacial)}" placeholder="${escHtml(pv && pv.bif ? pv.bif : '0')}" data-re-f="bifacial"></label>`
       + '<div class="re-note">A bifacial module also collects the light the ground reflects onto its back: more with a higher clearance and a brighter ground. Albedo: grass 0.2, dry sand 0.3, white gravel 0.4–0.5.</div>');
     const st = roof.array && sum ? `<div class="rc-arr"><b>${sum.modules.toLocaleString()} panels · ${sum.kwp.toFixed(1)} kWp</b><span>${sum.tables} tables of ${esc(sum.table)}${sum.excluded ? ' · ' + sum.excluded + ' left out on steep ground' : ''}</span></div>`
       + `<div class="rc-grid"><button type="button" class="re-btn" data-re-arr="design">Panel type, size, inverter…</button><button type="button" class="re-btn" data-re-arr="remove">Remove the panels</button></div>`
@@ -471,7 +471,7 @@ const RoofEditor = {
   _cardOpen: {},
   _card(key, title, count, body) {
     const open = this._cardOpen[key] !== false;
-    return `<details class="si-card"${open ? ' open' : ''}><summary data-si-card="${key}"><span>${title}</span>${count != null ? `<span class="si-count">${count}</span>` : ''}</summary><div class="si-body">${body}</div></details>`;
+    return `<details class="si-card"${open ? ' open' : ''}><summary data-si-card="${escHtml(key)}"><span>${title}</span>${count != null ? `<span class="si-count">${count}</span>` : ''}</summary><div class="si-body">${body}</div></details>`;
   },
   // The object type being placed on the plan (the roofobject tool is armed), else the 3D Objects tool's, else ''.
   _placing() {
@@ -495,10 +495,10 @@ const RoofEditor = {
     if (typeof SolarBar !== 'undefined') SolarBar.render();
     const esc = this._esc, roof = this._selRoof(), it = roof && this.on && Roof3D._item(roof.id), sc = this.on ? Roof3D.scene : null;
     const nm = document.getElementById('re-name'); if (nm) nm.textContent = roof ? roof.name : '3D';
-    const btn = (on, attr, label, cls = '') => `<button type="button" class="re-btn ${cls}${on ? ' active' : ''}" ${attr} aria-pressed="${on}">${label}</button>`;
+    const btn = (on, attr, label, cls = '') => `<button type="button" class="re-btn ${escHtml(cls)}${on ? ' active' : ''}" ${attr} aria-pressed="${on}">${label}</button>`;
     const num = (k, label, v, step, extra = '') => `<label class="re-row"><span>${label}</span><input type="number" step="${step || 'any'}" value="${esc(Math.round(v * 1000) / 1000)}" data-re-f="${k}" ${extra}></label>`;
     const tabs = [['detail', 'Detail'], ['site', 'Site'], ['sun', 'Sun']];
-    let h = `<div class="si-tabs" role="tablist" aria-label="Inspector">${tabs.map(t => `<button type="button" role="tab" class="si-tab${this.tab === t[0] ? ' on' : ''}" aria-selected="${this.tab === t[0]}" data-si-tab="${t[0]}">${t[1]}</button>`).join('')}</div><div class="si-pane">`;
+    let h = `<div class="si-tabs" role="tablist" aria-label="Inspector">${tabs.map(t => `<button type="button" role="tab" class="si-tab${this.tab === t[0] ? ' on' : ''}" aria-selected="${this.tab === t[0]}" data-si-tab="${escHtml(t[0])}">${t[1]}</button>`).join('')}</div><div class="si-pane">`;
     if (this.tab === 'site') {
       h += `<div class="re-sec"><div class="re-lab">Site orientation</div>${num('north', 'True north, clockwise from plan up (°)', PlanSolar.northAngle(), 1)}<label class="re-row"><span>Slope arrows on the plan</span><input type="checkbox" data-re-f="slope"${PlanSolar.slopeShown() ? ' checked' : ''}></label>${PlanSolar.northSet() ? '' : '<button type="button" class="re-btn re-primary" data-re-northok="1">The plan is drawn north up</button>'}<div class="re-note">Plane azimuths and the solar calculation use true north, so set this when the site plan is turned. The ground arrow marked N in 3D, and the arrow on the plan, point at true north; you can also drag the plan's arrow.</div></div>`;
     } else if (this.tab === 'sun') {
@@ -530,7 +530,7 @@ const RoofEditor = {
         if (!isFlat && roof.shape !== 'wings') {
           const L = roof.lean && +roof.lean.depth > 0 ? roof.lean : null, cur = !L ? 'none' : (this.LEANS.find(x => x[2] && x[2].side === L.side && x[2].kind === L.kind && Math.abs((+x[2].pitch || 0) - (+L.pitch || 0)) < 0.5) || ['none'])[0];
           pb += `<div class="re-lab" style="margin-top:6px">Lean-to</div><div class="re-chips" role="group" aria-label="Lean-to option">${this.LEANS.map(x => btn(cur === x[0], `data-re-lean="${x[0]}"`, (x[0] === 'none' ? '' : x[0] + ' · ') + esc(x[1]))).join('')}</div>`
-            + (L ? `${num('lean.depth', 'Depth (m)', +L.depth, 0.1)}${L.kind === 'catslide' ? '' : num('lean.pitch', 'Lean-to pitch (°)', +L.pitch >= 0 ? +L.pitch : 8, 0.5)}<label class="re-row"><span>Side</span><select data-re-f="lean.side">${[['front', 'Facing side'], ['back', 'Back'], ['end', 'End (+)'], ['end2', 'End (−)']].map(o => `<option value="${o[0]}"${L.side === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></label>` : '<div class="re-note">Needs a rectangular footprint.</div>');
+            + (L ? `${num('lean.depth', 'Depth (m)', +L.depth, 0.1)}${L.kind === 'catslide' ? '' : num('lean.pitch', 'Lean-to pitch (°)', +L.pitch >= 0 ? +L.pitch : 8, 0.5)}<label class="re-row"><span>Side</span><select data-re-f="lean.side">${[['front', 'Facing side'], ['back', 'Back'], ['end', 'End (+)'], ['end2', 'End (−)']].map(o => `<option value="${escHtml(o[0])}"${L.side === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></label>` : '<div class="re-note">Needs a rectangular footprint.</div>');
         }
         if (roof.shape === 'wings') pb += '<div class="re-note">A cross-gable needs an L, T or U outline with straight, axis-aligned edges. The longest wing is the main one; the others stop at its ridge.</div>';
         h += `<div class="si-roofname">${esc(roof.name)}</div>`;
