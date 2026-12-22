@@ -17,7 +17,7 @@ test('the cluster reads settings, primary, guide', () => {
   assert.deepStrictEqual(plain(W.order({ primary: 1, guide: 1 })), ['primary', 'guide']);
 });
 test('every host in the table is a toolbar the app has', () => {
-  const src = ['index.html', 'js/schedules.js', 'js/streetlight.js', 'js/plan.js', 'js/overview.js'].map(f => readFileSync(join(root, f), 'utf8')).join('\n');
+  const src = ['index.html', 'js/schedules.js', 'js/streetlight.js', 'js/plan.js', 'js/overview.js', 'js/wifi.js', 'js/cctv.js'].map(f => readFileSync(join(root, f), 'utf8')).join('\n');
   for (const s of W.SPECS) {
     const key = s.host.replace(/^[#.]/, '').split(/[ .#]/).pop();
     assert.ok(src.includes(key), s.host);

@@ -45,11 +45,12 @@ const ctx = {
 };
 ctx.window.addEventListener = () => {};
 vm.createContext(ctx);
-for (const f of ['constants.js', 'cases.js', 'state.js', 'sync.js', 'plan-defs.js', 'plan-sync.js', 'cablelib.js', 'streetlight.js', 'roadlight.js', 'roadplan.js', 'roadplan-circuits.js']) {
+for (const f of ['constants.js', 'cases.js', 'state.js', 'sync.js', 'plan-defs.js', 'plan-mvnet.js', 'plan-sync.js', 'cablelib.js', 'streetlight.js', 'roadlight.js', 'roadplan.js', 'roadplan-circuits.js']) {
   vm.runInContext(readFileSync(join(js, f), 'utf8'), ctx, { filename: f });
 }
 vm.runInContext(`
   var Retic = {
+    syncToSLD() { return false; },
     get settings() { return AppState.reticulation.settings; },
     get kiosks() { return AppState.reticulation.kiosks; },
     _newKiosk(fedFrom) {
