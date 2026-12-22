@@ -105,7 +105,7 @@ const Properties = {
         <div class="comp-icon">${Symbols.renderPaletteIcon(comp.type)}</div>
         <div class="comp-details">
           <div class="comp-name">${escHtml(comp.props.name || def.name)}</div>
-          <div class="comp-type">${def.name} — ID: ${comp.id}</div>
+          <div class="comp-type">${def.name} — ID: ${escHtml(comp.id)}</div>
         </div>
       </div>`;
 
@@ -2002,8 +2002,19 @@ const Properties = {
     }
   },
 
+  // The component with every text in its props HTML-escaped. The calculation templates below
+  // print props (often through a local such as `vkv`) straight into markup; a number stays a
+  // number, so the arithmetic is unchanged.
+  _escapedProps(comp) {
+    const walk = v => typeof v === 'string' ? escHtml(v)
+      : Array.isArray(v) ? v.map(walk)
+        : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
+    return { ...comp, props: walk(comp.props || {}) };
+  },
+
   // Compute per-unit values for display
-  computePerUnit(comp) {
+  computePerUnit(rawComp) {
+    const comp = this._escapedProps(rawComp);
     const base = AppState.baseMVA;
     let html = '';
 
@@ -2087,7 +2098,7 @@ const Properties = {
         // Worst EL group's standing leakage vs its 30%-of-IΔn limit
         // (IEC 60364-5-53 §531.3.2) — full breakdown lives in the schedule
         if (typeof DBSchedule !== 'undefined') {
-          const { groups, ratings } = DBSchedule._leakageGroups(comp);
+          const { groups, ratings } = DBSchedule._leakageGroups(rawComp);   // escapes its own names
           let worst = null;
           for (const [g, ma] of groups) {
             const limit = ratings[g] * DB_EL_STANDING_LIMIT;
@@ -2279,7 +2290,7 @@ const Properties = {
         if (!busResult) continue;
         const busComp = AppState.components.get(busId);
         const busName = busComp?.props?.name || busId;
-        const vkv = busResult.voltage_kv || 11;
+        const vkv = Number(busResult.voltage_kv) || 11;
         const iBaseKA = AppState.baseMVA / (Math.sqrt(3) * vkv);
         // c_max per IEC 60909 Table 1: 1.10 (+10% tolerance) — matches fault.py
         const cFactor = Number(AppState.voltageFactor) || DEFAULT_VOLTAGE_FACTOR;   // the study's c (Settings)
@@ -2312,8 +2323,8 @@ I"k3 = ${busResult.ik3?.toFixed(3) || 'N/A'} kA (initial symmetrical)
 ${busResult.ik3 ? `S"k3 = √3 × ${vkv} × ${busResult.ik3.toFixed(3)} = ${(Math.sqrt(3) * vkv * busResult.ik3).toFixed(2)} MVA` : ''}
 ${busResult.ip != null ? `
 ─── Peak Current ip (§8.1) ───
-ip = κ × √2 × I"k3 = ${busResult.kappa} × √2 × ${busResult.ik3.toFixed(3)}
-ip = ${busResult.ip.toFixed(3)} kA    κ = ${busResult.kappa} (R/X = ${zeqX !== 0 ? Math.abs(zeqR / zeqX).toFixed(4) : 'N/A'})
+ip = κ × √2 × I"k3 = ${escHtml(busResult.kappa)} × √2 × ${busResult.ik3.toFixed(3)}
+ip = ${busResult.ip.toFixed(3)} kA    κ = ${escHtml(busResult.kappa)} (R/X = ${zeqX !== 0 ? Math.abs(zeqR / zeqX).toFixed(4) : 'N/A'})
 κ = 1.02 + 0.98 × e^(−3 × R/X)` : ''}
 ${busResult.ib != null ? `
 ─── Breaking Current Ib (§9.1) ───
@@ -2327,7 +2338,7 @@ Ik_min = ${busResult.ik_steady_min.toFixed(3)} kA (c_min, motors neglected)` : '
 Generators: λ·I_rG (λ_max TR 60909-1 Eq. 88, λ_min figs. 18/19); network feeders Ik = I"k; induction motors 0` : ''}
 ${busResult.motor_count > 0 ? `
 ─── Motor Contribution (§13) ───
-Motors contributing: ${busResult.motor_count}
+Motors contributing: ${escHtml(busResult.motor_count)}
 I"k3 from network: ${busResult.ik3_network?.toFixed(3) || '—'} kA
 I"k3 from motors:  ${busResult.ik3_motor?.toFixed(3) || '—'} kA (${busResult.ik3 > 0 ? (busResult.ik3_motor / busResult.ik3 * 100).toFixed(1) : 0}% of total)
 Induction motors: sub-transient current decays to 0 within ~200ms
@@ -2336,11 +2347,11 @@ Synchronous motors: sustained contribution (like generators)` : ''}
 ─── Zero-Sequence Impedance (Z0) ───
 ${busResult.z0_mag != null ? `Z0 = ${busResult.z0_real?.toFixed(6)} + j${busResult.z0_imag?.toFixed(6)} p.u. (${(busResult.z0_real * 100)?.toFixed(4)} + j${(busResult.z0_imag * 100)?.toFixed(4)}%)
 |Z0| = ${busResult.z0_mag?.toFixed(6)} p.u. (${(busResult.z0_mag * 100)?.toFixed(4)}%)
-Z0 sources: ${busResult.z0_source_count || 0} path(s)` : `No zero-sequence path found (Z0 → ∞)
+Z0 sources: ${escHtml(busResult.z0_source_count || 0)} path(s)` : `No zero-sequence path found (Z0 → ∞)
 (Bus-side winding is delta or ungrounded star, or no
 grounded transformer provides a Z0 return path)`}
 ${(busResult.z0_sources_detail || []).map((d, i) =>
-  `  Path ${i + 1}: ${d}`
+  `  Path ${i + 1}: ${escHtml(d)}`
 ).join('\n')}
 ${busResult.z0_mag != null ? `
 Z0 model per IEC 60909:
@@ -2404,7 +2415,7 @@ ${busResult.branches.map(br => {
   const motorTag = isMotor ? ' <span style="color:#6a1b9a;font-weight:bold" title="Motor fault contribution">[M]</span>' : '';
   return `<tr style="border-bottom:1px solid #ddd${isMotor ? ';background:#f3e5f5' : ''}">
   <td style="padding:2px 6px">${escHtml(elName)}${motorTag}</td>
-  <td style="padding:2px 6px">${typeLabel}</td>
+  <td style="padding:2px 6px">${escHtml(typeLabel)}</td>
   <td style="text-align:right;padding:2px 6px;font-weight:bold;color:#b71c1c">${br.ik_ka.toFixed(3)}</td>
   <td style="text-align:right;padding:2px 6px">${br.contribution_pct.toFixed(1)}%</td>
   <td style="text-align:right;padding:2px 6px">${br.z_path_mag.toFixed(6)}</td>
@@ -2427,7 +2438,7 @@ ${busResult.branches.map(br => {
         if (!busLF) continue;
         const busComp = AppState.components.get(busId);
         const busName = busComp?.props?.name || busId;
-        const nomV = busComp?.props?.voltage_kv || 11;
+        const nomV = Number(busComp?.props?.voltage_kv) || 11;
         const sMVA = Math.sqrt(busLF.p_mw ** 2 + busLF.q_mvar ** 2);
         const pf = sMVA > 0 ? Math.abs(busLF.p_mw) / sMVA : 1;
         const iCalc = (sMVA * 1000) / (Math.sqrt(3) * nomV);
@@ -2437,7 +2448,7 @@ ${busResult.branches.map(br => {
             <div class="calc-step-title">Load Flow — ${escHtml(busName)}</div>
             <div class="calc-formula">Method: ${lf.method === 'newton_raphson' ? 'Newton-Raphson' : 'Gauss-Seidel'}
 Converged: ${!lf.converged ? 'NO — results may be inaccurate' : lf.solution_quality === 'low_voltage_root' ? 'Yes, but to an implausibly low-voltage (collapse) root — likely not valid' : 'Yes'}
-Iterations: ${lf.iterations}
+Iterations: ${escHtml(lf.iterations)}
 
 ─── Bus Voltage ───
 |V| = ${busLF.voltage_pu?.toFixed(6)} p.u. (${(busLF.voltage_pu * 100)?.toFixed(4)}%)
@@ -2510,9 +2521,9 @@ ${br.losses_mw ? `Losses = ${(br.losses_mw * 1000).toFixed(2)} kW` : ''}</div>
         html += `
           <div class="calc-step">
             <div class="calc-step-title">Unbalanced Load Flow — ${escHtml(busName)}</div>
-            <div class="calc-formula">Method: ${ulf.method || 'Sequence Component'}
+            <div class="calc-formula">Method: ${escHtml(ulf.method || 'Sequence Component')}
 Converged: ${ulf.converged ? 'Yes' : 'NO — results may be inaccurate'}
-Iterations: ${ulf.iterations}
+Iterations: ${escHtml(ulf.iterations)}
 
 ─── Per-Phase Voltages ───
 Va = ${br.va_pu?.toFixed(4)} p.u. ∠${br.angle_a_deg?.toFixed(2)}°  =  ${br.va_kv?.toFixed(4)} kV
@@ -2915,7 +2926,8 @@ ${br.loading_pct > 0 ? `Loading = ${br.loading_pct.toFixed(1)}%${br.loading_pct 
     document.getElementById('calc-modal').style.display = 'none';
   },
 
-  renderCalcSteps(comp) {
+  renderCalcSteps(rawComp) {
+    const comp = this._escapedProps(rawComp);
     const base = AppState.baseMVA;
     let html = '';
 

@@ -1699,11 +1699,13 @@ const AppState = {
           c.id === undefined || c.type === undefined) {
         throw new Error(`malformed project — components[${i}] is not a valid component (needs id and type).`);
       }
+      if (!isPlainId(c.id)) throw new Error(`malformed project — components[${i}] has an id with spaces, quotes or markup.`);
     });
     (data.wires || []).forEach((w, i) => {
       if (w === null || typeof w !== 'object' || Array.isArray(w) || w.id === undefined) {
         throw new Error(`malformed project — wires[${i}] is not a valid wire (needs an id).`);
       }
+      if (!isPlainId(w.id)) throw new Error(`malformed project — wires[${i}] has an id with spaces, quotes or markup.`);
     });
   },
 
@@ -1728,7 +1730,7 @@ const AppState = {
         companyLogo: (typeof data.projectDetails.companyLogo === 'string' && /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(data.projectDetails.companyLogo)) ? data.projectDetails.companyLogo : null,
       };
     }
-    this.baseMVA = data.baseMVA || DEFAULT_BASE_MVA;
+    this.baseMVA = Number(data.baseMVA) || DEFAULT_BASE_MVA;
     this.frequency = data.frequency || DEFAULT_FREQUENCY;
     this.voltageFactor = data.voltageFactor || DEFAULT_VOLTAGE_FACTOR;
     this.defaultLengthUnit = data.defaultLengthUnit || 'm';
@@ -2316,6 +2318,12 @@ function numAttr(v) {
   if (v === '' || v == null) return '';
   const n = Number(v);
   return Number.isFinite(n) ? String(n) : '';
+}
+
+// Ids are written into HTML/SVG attributes and selectors. The app only makes ids like `bus_12`;
+// one that could carry markup comes from a tampered file or a hostile co-editor.
+function isPlainId(id) {
+  return (typeof id === 'string' || typeof id === 'number') && !/[<>"'&`\\\s]/.test(id);
 }
 
 // Escape a string for safe interpolation into HTML/SVG markup

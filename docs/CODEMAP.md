@@ -259,6 +259,7 @@ backend/
 │   ├── duty_check.py       # Equipment fault current rating validation
 │   ├── load_diversity.py   # Maximum demand: nodes (buses/boards) + branches, supply direction from the utility, board-by-board Ks (IEC 61439) roll-up, transformer = its downstream side (parallel units share by rating)
 │   ├── grounding_system.py # IEEE 80 grounding grid design; two-layer soil = IEEE 80 values × method-of-moments ratios (layered vs uniform ρ1); I_G uses the fault engine's `ik1_remote_fraction` (share not returning to a local neutral) × S_f; review: reviews/GROUNDING_REVIEW.md
+│   ├── dxf_worker.py       # DXF import in a child process: time (`PP_DXF_TIME_S`) and memory (`PP_DXF_MEM_MB`) limits, two at once; runs plan_dxf.parse_dxf
 │   ├── earth_grid.py       # Earth grids of any shape (ProjectData.earthGrids, bus `earth_grid_id`): layout/rod/fence generators → wires, method-of-moments solve (bonded = GPR, unbonded groups float), surface potential, touch/step to IEEE 80 Annex H.3 conventions, connectivity + conductor-impedance checks; `preview()` for the editor
 │   ├── earth_grid_study.py # Per-bus result for a bus on an earth grid: IEEE 80 simplified (plain rectangle only) or numerical headline, IEEE 80 or EN 50522 limits (C2/C3/C4); technical basis + validation: reviews/EARTH_GRID_METHOD.md
 │   ├── study_manager.py    # Batch analysis orchestration

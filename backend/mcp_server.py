@@ -27,7 +27,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError, create_model
 
-from .auth import decode_token
+from .auth import decode_token, token_is_current
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
@@ -803,7 +803,7 @@ def _principal(request: Request, db):
     if payload.get("amr") == "automation" or payload.get("page"):
         return None                      # a headless page's token is not an MCP client
     user = db.query(User).filter(User.id == uid).first()
-    if user is None or not user.is_active or int(payload.get("tv", 0) or 0) != (user.token_version or 0):
+    if user is None or not user.is_active or not token_is_current(payload, user):
         return None
     if gid is None:
         # The local relay (clients/mcp) signs in as the person (link sign-in or

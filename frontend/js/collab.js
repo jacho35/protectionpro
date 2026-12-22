@@ -262,6 +262,7 @@ const Collab = {
         }
         continue;
       }
+      if ((op.k === 'comp' || op.k === 'wire') && (!isPlainId(op.id) || (op.v && op.v.id !== op.id))) continue;   // never made by the app
       if (op.k === 'comp' && typeof op.id === 'string') {
         if (op.v) AppState.components.set(op.id, op.v);
         else { AppState.components.delete(op.id); AppState.selectedIds.delete(op.id); }

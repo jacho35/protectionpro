@@ -31,7 +31,7 @@ import jwt
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
-from ..auth import decode_token, resolve_access
+from ..auth import decode_token, token_is_current, resolve_access
 from ..models.database import get_db, Project, User
 from ..notifications import display_name
 
@@ -106,6 +106,21 @@ def revoke_access(user_id: int, project_id: int | None = None):
         pass  # not under a worker thread (scripts/tests); nobody to tell
 
 
+async def _close_room(project_id: int):
+    for peer in list(_rooms.get(project_id, {}).values()):
+        await _refuse(peer.ws, 4404)
+
+
+def project_deleted(project_id: int):
+    """Called by the (sync) delete route: end every live socket on the project."""
+    if project_id not in _rooms:
+        return
+    try:
+        anyio.from_thread.run(_close_room, project_id)
+    except Exception:
+        pass  # not under a worker thread (scripts/tests); nobody to tell
+
+
 def _user_from_token(db: Session, token) -> User | None:
     try:
         payload = decode_token(token)
@@ -116,7 +131,7 @@ def _user_from_token(db: Session, token) -> User | None:
         return None
     if user is None or not user.is_active:
         return None
-    if int(payload.get("tv", 0) or 0) != (user.token_version or 0):
+    if not token_is_current(payload, user):
         return None
     return user
 
