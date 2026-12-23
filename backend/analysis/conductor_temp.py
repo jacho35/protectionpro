@@ -55,7 +55,7 @@ DEFAULT_ALPHA = 0.00403          # aluminium — every conductor in the OH libra
 
 # Default operating temperature for an overhead line with no explicit prop.
 # 75 °C is the conductor temperature the library's own `rated_amps` is quoted
-# at (~40 °C ambient, still air), so resistance and ampacity then describe the
+# at (30 °C ambient), so resistance and ampacity then describe the
 # same conductor state. Conservative for a lightly-loaded line — the safe
 # direction for losses, volt drop and protection reach — and overridable per
 # line with `temperature_c`.
@@ -192,6 +192,8 @@ def apply_to_props(props: dict) -> bool:
         return False   # already at this temperature
 
     changed = False
+    r_rise = None                 # what the conductor itself gained, Ω/km
+    r1_base = None
     for key, base_key in (("r_per_km", "_r20_per_km"), ("r0_per_km", "_r0_20_per_km")):
         # The base is whatever the library gave us the first time round.
         base = _num(props.get(base_key))
@@ -200,7 +202,21 @@ def apply_to_props(props: dict) -> bool:
             if base is None:
                 continue
             props[base_key] = base
-        props[key] = round(resistance_at(base, temp, material), 6)
+        if key == "r_per_km":
+            r1_base = base
+            new = resistance_at(base, temp, material)
+            r_rise = new - base
+        elif base <= 0:
+            continue              # unset: the engines apply their own fallback
+        elif r_rise is None or base < r1_base:
+            new = resistance_at(base, temp, material)
+        else:
+            # [O6] R0 = R1 + earth return (3·π²f·10⁻⁴ ≈ 0.148 Ω/km at 50 Hz).
+            # The soil does not heat up with the conductor, so R0 rises by the
+            # conductor's own increase only. Scaling all of it put R0 18 %
+            # (Dog) to 40 % (Zebra) high at 200 °C and Ik1,min too low.
+            new = base + r_rise
+        props[key] = round(new, 6)
         changed = True
 
     if changed:
@@ -239,3 +255,31 @@ def base_resistance(props: dict, key: str = "r_per_km", default: float = 0.1) ->
     if val is not None:
         return val
     return _num(props.get(key), default) or default
+
+
+# [O4] Palette defaults of a cable (constants.js COMPONENT_DEFS.cable). A feeder
+# switched to "Overhead Line" with no conductor chosen still carries them: a
+# 240 mm² copper cable's impedance on an overhead line (Ik about 3x too high).
+_PALETTE_R, _PALETTE_X = 0.1, 0.08
+
+
+def conductor_missing(props: dict) -> bool:
+    """[O4] Overhead feeder with no conductor and the untouched cable defaults."""
+    if not is_overhead(props) or props.get("overhead_type"):
+        return False
+    r = _num(props.get("_r20_per_km"), _num(props.get("r_per_km"), _PALETTE_R))
+    x = _num(props.get("x_per_km"), _PALETTE_X)
+    return abs(r - _PALETTE_R) < 1e-9 and abs(x - _PALETTE_X) < 1e-9
+
+
+def missing_conductor_notes(components) -> list[tuple[str, str, str]]:
+    """[O4] (id, name, message) for every overhead line without a conductor."""
+    out = []
+    for c in components or []:
+        if getattr(c, "type", None) == "cable" and conductor_missing(c.props):
+            name = str(c.props.get("name") or c.id)
+            out.append((c.id, name, f"'{name}' is an overhead line with no conductor "
+                        "chosen: it still has the default underground-cable impedance, "
+                        "so fault currents read far too high and voltage drop too low. "
+                        "Choose a conductor or enter its impedance."))
+    return out

@@ -1020,11 +1020,10 @@ const Properties = {
       const comp = AppState.components.get(this.currentId);
       // Resolve against whichever library populated this feeder — the cable
       // library (Underground) or the overhead-conductor library (Overhead Line).
-      const stdCable = comp && comp.props.standard_type
-        ? STANDARD_CABLES.find(c => c.id === comp.props.standard_type)
-        : (comp && comp.props.overhead_type
-          ? STANDARD_OVERHEAD_LINES.find(c => c.id === comp.props.overhead_type)
-          : null);
+      const isOhl = comp && comp.props.construction === 'overhead';
+      const stdCable = !comp ? null : isOhl
+        ? STANDARD_OVERHEAD_LINES.find(c => c.id === comp.props.overhead_type)
+        : STANDARD_CABLES.find(c => c.id === comp.props.standard_type);
       if (comp && stdCable) {
         if (stdCable[field.key] !== undefined) {
           const currentVal = parseFloat(value);
@@ -1378,6 +1377,18 @@ const Properties = {
     }
     if (field === 'inertia_h_s' && comp.type === 'generator') {
       comp.props._inertiaAutoSet = false;
+    }
+
+    // Feeder Type switched: load the impedances of the type already chosen on
+    // that side, so an overhead line never keeps a cable's R/X (or the reverse).
+    if (field === 'construction' && comp.type === 'cable') {
+      const over = value === 'overhead';
+      const id = over ? comp.props.overhead_type : comp.props.standard_type;
+      if (id) this.applyStandardType(comp, over ? 'overhead' : 'cable', id);
+      else {
+        const def = COMPONENT_DEFS.cable.defaults;
+        for (const k of ['r_per_km', 'x_per_km', 'r0_per_km', 'x0_per_km', 'rated_amps']) comp.props[k] = def[k];
+      }
     }
 
     // Soil-type preset fills the grounding soil resistivity with a
