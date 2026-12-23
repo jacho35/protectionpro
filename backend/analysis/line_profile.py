@@ -7,7 +7,8 @@ the line)::
     poles    [{d, h, strain, c, name}, ...]    h = lowest attachment above ground
     zones    [{from, to, place}, ...]          road / township stretches
     objects  [{d, height, need, name}, ...]    something crossed: top above ground,
-                                               clearance required to it
+                                               clearance required to it; kind line / building
+                                               takes it from SANS 10280-1 Table E.1
     place    default clearance rule            ("rural")
 
 Method
@@ -21,8 +22,10 @@ Method
     its minimum is where the catenary slope equals the ground slope, so it is
     exact, not sampled.
 
-Not covered: wind, ice, creep, conductor swing, side slope, uplift, pole and
-stay strength, tension differences across pin insulators.
+Wind, swing, uplift, tension limits and stringing tables: ``line_loads``.
+
+Not covered: ice, side slope, pole and stay strength, tension differences
+across pin insulators.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from __future__ import annotations
 import bisect
 import math
 
+from .line_loads import load_cases
 from .line_rating import _cond, _num
 from .line_sag import DEFAULT_C, DEFAULT_REF_C, G, MIN_CLEARANCE_TEMP_C, PLACES, SagError, mechanical, required_clearance
 
@@ -101,12 +105,15 @@ def _unstressed(H, spans, w, ae, beta, dt):
     return sum(_arc(c, L, h) - _tension_ds(H, c, L, h) / ae for L, h in spans) / (1 + beta * dt)
 
 
-def section_tension(h_ref, spans, w, ae, beta, dt) -> float:
-    """Horizontal tension (N) of a strain section ``dt`` above the stringing temperature."""
-    if abs(dt) < 1e-12:
+def section_tension(h_ref, spans, w, ae, beta, dt, w2=None, spans2=None) -> float:
+    """Horizontal tension (N) of a strain section ``dt`` above the stringing
+    temperature, optionally under another resultant weight on swung spans."""
+    if abs(dt) < 1e-12 and w2 is None:
         return h_ref
     target = _unstressed(h_ref, spans, w, ae, beta, 0.0)
-    lo, hi = math.log(w * max(L for L, _h in spans) / 8), math.log(h_ref + ae * beta * abs(dt) + 1)
+    if w2 is not None:
+        spans, w = spans2, w2
+    lo, hi = math.log(w * max(L for L, _h in spans) / 8), math.log(h_ref + ae * beta * abs(dt) + 20 * w * max(L for L, _h in spans) + 1)
     for _ in range(46):
         mid = (lo + hi) / 2
         if _unstressed(math.exp(mid), spans, w, ae, beta, dt) > target:
@@ -175,6 +182,8 @@ def line_profile(props: dict) -> dict:
         if not poles[0]["d"] <= d <= poles[-1]["d"]:
             raise SagError(f"{name}: {d:g} m is not between the first and the last pole.")
         need = _num(o.get("need"), 0) or 0
+        if need <= 0 and o.get("kind") in ("line", "building"):
+            need = required_clearance(kv, o["kind"]) or 0
         objects.append({"name": name, "d": d, "top": ground.at(d) + _f(o.get("height"), f"{name}: height"),
                         "need": need if need > 0 else None})
 
@@ -267,6 +276,18 @@ def line_profile(props: dict) -> dict:
                           "sag_ref_m": s["h"] * dr / s["L"] - _y(c_ref, low_ref, dr),
                           "clearance_m": wst["clearance_m"], "clearance_at_m": wst["d"], "required_m": wst["required_m"],
                           "place": PLACES[wst["place"]][1], "objects": obj, "ok": ok})
+    loads = load_cases(sections=sections, spans=spans, poles=poles, cond=cond, mech=m, w=w, ae=ae, t_ref=t_ref, t_max=t_max,
+                       kv=kv, prof=prof, num=_num, low_point=_low_point,
+                       solve=lambda s, dt, w2, sp2: section_tension(s["h_ref"], s["geo"], w, ae, m["beta"], dt, w2, sp2))
+    for s, o, b in zip(spans, out_spans, loads["spans"]):
+        o.update(b)
+        sags = []
+        for q in loads["sections"][s["sec"]]["stringing"]:
+            c = q["tension_kn"] * 1000 / w
+            x0 = _low_point(c, s["L"], s["h"])
+            x = x0 + c * math.asinh(s["h"] / s["L"])
+            sags.append(s["h"] * x / s["L"] - _y(c, x0, x))
+        o["stringing_sag_m"] = sags
     judged = any(s["required_m"] is not None or any(o["required_m"] is not None for o in s["objects"]) for s in out_spans)
     limit = None
     notes = []
@@ -288,7 +309,8 @@ def line_profile(props: dict) -> dict:
     if t_line < t_max:
         notes.append(f"checked at {t_max:g} °C: SANS 10280-1 does not allow a lower temperature for clearances")
     if m["derived"]:
-        notes.append("mass and area are calculated from the strands; the strength is not known")
+        notes.append("mass and area are calculated from the strands")
+    notes += loads["notes"]
     feeder = (_num(props.get("length_km"), 0) or 0) * 1000
     if feeder > 0 and abs(feeder - length) > 0.02 * length:
         notes.append(f"the feeder length is {feeder:.0f} m, but the conductor along these poles is {length:.0f} m")
@@ -296,11 +318,15 @@ def line_profile(props: dict) -> dict:
              "ruling_span_m": math.sqrt(sum(L ** 3 for L, _h in s["geo"]) / sum(L for L, _h in s["geo"])),
              "tension_ref_kn": s["h_ref"] / 1000, "tension_hot_kn": hot[i] / 1000, "tension_cold_kn": cold[i] / 1000,
              "tension_cold_pct": cold[i] / 10 / m["uts"] if m["uts"] else None} for i, s in enumerate(sections)]
+    for s, extra in zip(secs, loads["sections"]):
+        s.update(extra)
     fails = [s for s in out_spans if s["ok"] is False]
+    all_ok = not fails and all(c["ok"] for c in loads["checks"])
     return {"conductor": cond["name"], "t_ref_c": t_ref, "t_max_c": t_max, "voltage_kv": kv,
             "ok": None if not judged else not fails, "failing_spans": len(fails), "limit_temp_c": limit,
             "route_m": poles[-1]["d"] - poles[0]["d"], "conductor_m": length,
-            "poles": [{k: p[k] for k in ("name", "d", "h", "ground", "level", "strain")} for p in poles],
+            "all_ok": all_ok, "checks": loads["checks"], "creep_c": loads["creep_c"], "damped": loads["damped"],
+            "poles": [{**{k: p[k] for k in ("name", "d", "h", "ground", "level", "strain")}, **q} for p, q in zip(poles, loads["poles"])],
             "sections": secs, "spans": out_spans, "curve_hot": curve_hot, "curve_ref": curve_ref,
             "clearance_line": [[x, zg + need] for s in spans for p, q, z, g, need, _pl in s["pieces"] if need is not None
                                for x, zg in ((p, z), (q, z + g * (q - p)))],

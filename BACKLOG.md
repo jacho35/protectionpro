@@ -911,6 +911,10 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 - **IEC option.** Results modal ▸ Limits: IEEE 519-2014, or IEC (IEC 61000-3-6 planning levels at MV/HV, IEC 61000-2-4 Class 2 at LV, per order), saved as `harmonicsLimits`. Filter sizing stays on IEEE 519.
 - No saved project has a VFD. +15 tests in `test_harmonics_review_fixes.py`. Cache-bust `3.5.152 → 3.5.153`.
 
+### Overhead line profile, stage 2: load cases (2026-12-23)
+- `line_loads.py`: ultimate wind and cold-with-wind tension, vibration (C) limits, blowout, wind and weight spans, uplift, stringing table with an entered creep allowance. `line-profile-report.js`: PDF.
+- Not done: Eskom 240-75884040 Annex B limits as a pick list (typed for now), ice, wind at other angles, line angles, creep from conductor data, comparison with a PLS-CADD project.
+
 ### Overhead line clearances to SANS 10280-1:2017 (2026-12-23)
 - The clearance table was the 1988 regulation one: up to 0.5 m too low outside townships from 6.6 to 44 kV. Now SANS 10280-1:2017 Tables E.1 and E.2, to 765 kV, checked at 50 °C or more (9.1.1).
 - Rating basis *SANS 10280-1*: the deterministic weather of clause 8.3. The default stays Eskom Rate A.
@@ -918,7 +922,6 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 ### Overhead line profile, stage 1 (2026-12-23)
 - `line_profile.py` + `line-profile.js`: ground profile from a survey (distance / level or X, Y, level), poles, strain sections, roads and townships, objects crossed. Sag and clearance per span at the hottest conductor, and the highest temperature at which every clearance holds.
 - Fixed with it: undo / redo after the conductor-position and sag dialogs lost the edit (the snapshot was taken before the change), and both left old results on screen. `UndoManager.amend()` keeps values written back by a calculation in the same undo step.
-- Stage 2 (open): wind and cold cases, creep, swing, uplift, wind and weight spans, stringing tables, PDF profile.
 - Stage 3 (open): drag poles, automatic pole spotting, 3D view, ground from DXF contours.
 
 ### Sag and clearance check, one level span (2026-12-23)

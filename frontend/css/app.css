@@ -4242,7 +4242,9 @@ body.tcc-col-resizing, body.tcc-col-resizing * { cursor: col-resize !important; 
 .lp-side summary { font-weight: 600; font-size: 13px; cursor: pointer; margin-bottom: 8px; }
 .lp-side textarea { width: 100%; box-sizing: border-box; font: 12px/1.4 monospace; tab-size: 12; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 4px; }
 .lp-side .lg-edit-table input[type=number], .lp-side .lg-edit-table input[type=text] { width: 72px; }
-.lp-side .lg-edit-table select { width: 120px; }
+.lp-side .lg-edit-table select { width: 112px; }
+.lp-side #lp-objects input { width: 52px; }
+.lp-side #lp-objects input[type=text] { width: 70px; }
 .lp-even { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
 .lp-even label { font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
 .lp-even input { width: 92px; }
@@ -4271,6 +4273,9 @@ body.tcc-col-resizing, body.tcc-col-resizing * { cursor: col-resize !important; 
 #lp-res { margin-top: 10px; }
 #lp-res .lg-error, #lp-res .lg-pass, #lp-res .lg-note { font-size: 13px; margin: 4px 0; }
 .lp-tables { overflow-x: auto; }
+.lp-out { margin-top: 10px; }
+.lp-out summary { font-weight: 600; font-size: 13px; cursor: pointer; }
+.lp-side .lg-form input[type=checkbox] { width: auto; }
 .lp-table { border-collapse: collapse; font-size: 12px; margin-top: 10px; width: 100%; font-variant-numeric: tabular-nums; }
 .lp-table th, .lp-table td { padding: 4px 8px; border-bottom: 1px solid var(--border-color); text-align: right; }
 .lp-table th:first-child, .lp-table td:first-child { text-align: left; }

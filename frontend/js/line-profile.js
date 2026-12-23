@@ -102,6 +102,7 @@ const LineProfile = {
 
   // ── Dialog ──────────────────────────────────────────────────────────
   PLACES: [['rural', 'Ground'], ['road', 'Road or railway']],
+  KINDS: [['line', 'Power or telecom line'], ['building', 'Building or trees'], ['', 'Other']],
   INPUTS: [['voltage_kv', 'Voltage (kV)', 22], ['sag_c_m', 'Stringing C value (m)', 1425], ['sag_ref_c', 'Stringing temperature (°C)', 15], ['rating_conductor_c', 'Maximum conductor temperature (°C)', 75]],
 
   _state() { return JSON.stringify(this._w); },
@@ -113,7 +114,7 @@ const LineProfile = {
     if (old) old.remove();
     this._comp = comp;
     const p = comp.props.line_profile && typeof comp.props.line_profile === 'object' ? JSON.parse(JSON.stringify(comp.props.line_profile)) : {};
-    this._w = { text: this.groundText(p.ground), poles: p.poles || [], zones: (p.zones || []).filter(z => z.place === 'road'), objects: p.objects || [], place: p.place === 'road' ? 'road' : 'rural', inputs: {} };
+    this._w = { text: this.groundText(p.ground), poles: p.poles || [], zones: (p.zones || []).filter(z => z.place === 'road'), objects: p.objects || [], place: p.place === 'road' ? 'road' : 'rural', damped: !!p.damped, creep_c: p.creep_c ?? '', limits: Object.assign({}, p.limits), inputs: {} };
     for (const [k, , d] of this.INPUTS) this._w.inputs[k] = comp.props[k] ?? d;
     this._base = this._state(); this._res = null; this._err = ''; this.zoom = 1;
     const el = document.createElement('div');
@@ -124,7 +125,9 @@ const LineProfile = {
       <div class="modal-body lp-body"><div class="lp-side">
         <details open><summary>Conductor and rule</summary><div class="lg-form">
           ${this.INPUTS.map(([k, l]) => `<label>${l}<input type="number" step="any" data-in="${k}" value="${escHtml(String(this._w.inputs[k]))}"></label>`).join('')}
-          <label>Ground along the line<select id="lp-place">${opts(this._w.place)}</select></label></div></details>
+          <label>Ground along the line<select id="lp-place">${opts(this._w.place)}</select></label>
+          <label>Vibration dampers fitted<input type="checkbox" id="lp-damped"${this._w.damped ? ' checked' : ''}></label>
+          <label>Creep allowance for stringing (°C)<input type="number" id="lp-creep" min="0" max="60" step="1" placeholder="none" value="${escHtml(String(this._w.creep_c))}"></label></div></details>
         <details open><summary>Ground</summary>
           <p class="lg-help">One point on each line, in order along the line: distance and level, or X, Y and level, in metres. Paste from Excel or import a CSV file.</p>
           <textarea id="lp-ground" rows="6" spellcheck="false" aria-label="Ground points" placeholder="0&#9;102.5&#10;25&#9;103.1">${escHtml(this._w.text)}</textarea>
@@ -134,16 +137,21 @@ const LineProfile = {
           <div class="lp-even"><label>Span up to (m)<input type="number" id="lp-span" min="5" step="5" value="100"></label><label>Attachment (m)<input type="number" id="lp-h" min="1" step="0.1" value="9"></label><button type="button" class="btn-small" id="lp-space">Space evenly</button></div>
           <table class="lg-edit-table"><thead><tr><th>Name</th><th>Distance (m)</th><th>Attachment (m)</th><th>Strain</th><th></th></tr></thead><tbody id="lp-poles"></tbody></table>
           <div class="lg-btns"><button type="button" class="btn-small" id="lp-addp">Add pole</button></div></details>
+        <details><summary>Structure limits</summary>
+          <p class="lg-help">Largest wind and weight span the structure may carry, for this conductor and pole. For Eskom MV structures see 240-75884040 Annex B. Blank = not checked.</p>
+          <table class="lg-edit-table"><thead><tr><th>Poles</th><th>Wind span (m)</th><th>Weight span (m)</th></tr></thead><tbody>
+          ${[['int', 'Intermediate'], ['str', 'Strain']].map(([k, l]) => `<tr><td>${l}</td>${['wind', 'weight'].map(q => `<td><input type="number" min="0" step="any" data-lim="${k}_${q}" aria-label="${l} ${q} span limit" value="${escHtml(String(this._w.limits[k + '_' + q] ?? ''))}"></td>`).join('')}</tr>`).join('')}
+          </tbody></table></details>
         <details><summary>Roads and railways</summary><table class="lg-edit-table"><thead><tr><th>From (m)</th><th>To (m)</th><th>Type</th><th></th></tr></thead><tbody id="lp-zones"></tbody></table>
           <div class="lg-btns"><button type="button" class="btn-small" id="lp-addz">Add stretch</button></div></details>
-        <details><summary>Objects crossed</summary><table class="lg-edit-table"><thead><tr><th>Name</th><th>Distance (m)</th><th>Top (m)</th><th>Clear (m)</th><th></th></tr></thead><tbody id="lp-objects"></tbody></table>
-          <p class="lg-help">Top is the height above ground. Clear is the clearance the owner or standard requires.</p>
+        <details><summary>Objects crossed</summary><table class="lg-edit-table"><thead><tr><th>Name</th><th>Type</th><th>At (m)</th><th>Top (m)</th><th>Clear (m)</th><th></th></tr></thead><tbody id="lp-objects"></tbody></table>
+          <p class="lg-help">Top is the height above ground. Leave Clear blank to use SANS 10280-1 for the type. Owners such as Telkom or Transnet can ask for more.</p>
           <div class="lg-btns"><button type="button" class="btn-small" id="lp-addo">Add object</button></div></details>
       </div><div class="lp-main">
         <div class="lp-zoom"><label>Zoom <input type="range" id="lp-zoom" min="1" max="10" step="0.5" value="1"></label><span class="lp-key"><i class="k-hot"></i>Hottest <i class="k-ref"></i>Stringing <i class="k-need"></i>Required clearance</span></div>
         <div id="lp-plot" tabindex="0" aria-label="Profile drawing"></div><div id="lp-res" aria-live="polite"></div></div></div>
-      <div class="lp-foot"><p class="lg-help">Still air. It does not cover wind, ice, creep, swing, side slope, uplift or pole strength. For preliminary design: do the final line design in PLS-CADD. Clearances are from SANS 10280-1:2017, at 50 °C or more.</p>
-        <button type="button" class="btn-small" id="lp-cancel">Cancel</button><button type="button" class="btn-primary" id="lp-save">Save</button></div></div>`;
+      <div class="lp-foot"><p class="lg-help">For preliminary design: do the final line design in PLS-CADD. It does not cover ice, side slope, broken conductors, or pole, stay and foundation strength. Clearances are from SANS 10280-1:2017, at 50 °C or more.</p>
+        <button type="button" class="btn-small" id="lp-pdf" disabled>PDF report</button><button type="button" class="btn-small" id="lp-cancel">Cancel</button><button type="button" class="btn-primary" id="lp-save">Save</button></div></div>`;
     document.body.appendChild(el);
     this._bind(el);
     this._rows(); this._changed(true);
@@ -168,7 +176,7 @@ const LineProfile = {
       <td><input type="checkbox" data-l="poles" data-i="${i}" data-k="strain" aria-label="Pole ${i + 1} is a strain pole"${p.strain ? ' checked' : ''}></td>${del('poles', i)}</tr>`).join('') || none(5, 'No poles yet. Use “Space evenly” to start.');
     $('lp-zones').innerHTML = w.zones.map((z, i) => `<tr><td>${inp('zones', i, 'from', `Stretch ${i + 1} from`)}</td><td>${inp('zones', i, 'to', `Stretch ${i + 1} to`)}</td>
       <td><select data-l="zones" data-i="${i}" data-k="place" aria-label="Stretch ${i + 1} type">${this.PLACES.slice(1).map(([v, l]) => `<option value="${v}"${z.place === v ? ' selected' : ''}>${l}</option>`).join('')}</select></td>${del('zones', i)}</tr>`).join('') || none(4, 'None.');
-    $('lp-objects').innerHTML = w.objects.map((o, i) => `<tr><td>${inp('objects', i, 'name', `Object ${i + 1} name`, 'text')}</td><td>${inp('objects', i, 'd', `Object ${i + 1} distance`)}</td><td>${inp('objects', i, 'height', `Object ${i + 1} top`)}</td><td>${inp('objects', i, 'need', `Object ${i + 1} clearance`)}</td>${del('objects', i)}</tr>`).join('') || none(5, 'None.');
+    $('lp-objects').innerHTML = w.objects.map((o, i) => `<tr><td>${inp('objects', i, 'name', `Object ${i + 1} name`, 'text')}</td><td><select data-l="objects" data-i="${i}" data-k="kind" aria-label="Object ${i + 1} type">${this.KINDS.map(([v, l]) => `<option value="${v}"${(o.kind || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></td><td>${inp('objects', i, 'd', `Object ${i + 1} distance`)}</td><td>${inp('objects', i, 'height', `Object ${i + 1} top`)}</td><td>${inp('objects', i, 'need', `Object ${i + 1} clearance`)}</td>${del('objects', i)}</tr>`).join('') || none(6, 'None.');
   },
 
   _bind(el) {
@@ -177,6 +185,9 @@ const LineProfile = {
       const t = e.target;
       if (t.id === 'lp-ground') w().text = t.value;
       else if (t.id === 'lp-place') w().place = t.value;
+      else if (t.id === 'lp-damped') w().damped = t.checked;
+      else if (t.id === 'lp-creep') w().creep_c = t.value === '' ? '' : Number(t.value);
+      else if (t.dataset.lim) { if (t.value === '') delete w().limits[t.dataset.lim]; else w().limits[t.dataset.lim] = Number(t.value); }
       else if (t.id === 'lp-zoom') { this.zoom = Number(t.value); this._draw(); return; }
       else if (t.dataset.in) w().inputs[t.dataset.in] = t.value === '' ? '' : Number(t.value);
       else if (t.dataset.l) {
@@ -216,10 +227,11 @@ const LineProfile = {
       this._rows(); this._changed();
     });
     $('lp-addz').addEventListener('click', () => { w().zones.push({ from: '', to: '', place: 'road' }); this._rows(); this._changed(); });
-    $('lp-addo').addEventListener('click', () => { w().objects.push({ name: '', d: '', height: '', need: '' }); this._rows(); this._changed(); });
+    $('lp-addo').addEventListener('click', () => { w().objects.push({ name: '', kind: 'line', d: '', height: '', need: '' }); this._rows(); this._changed(); });
     $('lp-x').addEventListener('click', () => this.close());
     $('lp-cancel').addEventListener('click', () => this.close());
     $('lp-save').addEventListener('click', () => this.save());
+    $('lp-pdf').addEventListener('click', () => this.pdf());
   },
 
   // The feeder props the working copy stands for (blank rows dropped).
@@ -227,6 +239,9 @@ const LineProfile = {
     const w = this._w, g = this.parseGround(w.text), full = (o, ks) => ks.every(k => o[k] !== '' && o[k] != null);
     const p = { line_profile: { ground: g.points || [], poles: w.poles.filter(x => full(x, ['d'])).slice().sort((a, b) => a.d - b.d),
       zones: w.zones.filter(z => full(z, ['from', 'to'])), objects: w.objects.filter(o => full(o, ['d', 'height'])), place: w.place } };
+    if (w.damped) p.line_profile.damped = true;
+    if (w.creep_c !== '' && w.creep_c > 0) p.line_profile.creep_c = w.creep_c;
+    if (Object.keys(w.limits).length) p.line_profile.limits = w.limits;
     for (const [k] of this.INPUTS) if (w.inputs[k] !== '') p[k] = w.inputs[k];
     return { ground: g, props: p };
   },
@@ -257,28 +272,57 @@ const LineProfile = {
     const cls = r.ok === null ? 'lg-note' : r.ok ? 'lg-pass' : 'lg-error';
     const word = r.ok === null ? 'Clearance not judged' : r.ok ? 'Clearance met on every span' : `Clearance NOT met on ${r.failing_spans} of ${r.spans.length} spans`;
     const lim = r.limit_temp_c == null ? '' : r.limit_temp_c >= 99.9 ? ' The clearances hold up to 100 °C.' : r.limit_temp_c < 50 ? ` The clearances hold only up to ${Math.floor(r.limit_temp_c)} °C. SANS 10280-1 needs at least 50 °C: raise or add poles.` : ` The clearances hold up to a ${Math.floor(r.limit_temp_c)} °C conductor: rate the line at no more than that.`;
+    const bad = r.checks.filter(c => !c.ok);
+    // The worst case of each check: a failing one first, then the closest to its limit
+    const near = (c) => (c.name.startsWith('Uplift') ? -c.value : c.value / c.limit), worst = new Map();
+    for (const c of r.checks) { const o = worst.get(c.name); if (!o || (o.ok && !c.ok) || (o.ok === c.ok && near(c) > near(o))) worst.set(c.name, c); }
+    const temps = r.sections[0].stringing.map(q => q.t);
     return `<div class="${escHtml(cls)}"><strong>${escHtml(word)}</strong> at ${n(r.t_max_c, 0)} °C.${escHtml(lim)}</div>
+      <div class="${bad.length ? 'lg-error' : 'lg-pass'}"><strong>${escHtml(bad.length ? `${bad.length} other ${bad.length === 1 ? 'check fails' : 'checks fail'}` : 'All other checks pass')}</strong>${escHtml(bad.length ? `: ${[...new Set(bad.map(c => `${c.name.toLowerCase()} (${c.where})`))].slice(0, 6).join('; ')}${bad.length > 6 ? '; …' : ''}.` : ' (tension, vibration, uplift).')}</div>
       ${r.notes.map(t => `<div class="lg-note">${escHtml(t.charAt(0).toUpperCase() + t.slice(1))}.</div>`).join('')}
-      <div class="lp-tables"><table class="lp-table"><thead><tr><th>Span</th><th>Length (m)</th><th>Rise (m)</th><th>Sag, stringing (m)</th><th>Sag, hottest (m)</th><th>Least clearance (m)</th><th>At (m)</th><th>Required (m)</th></tr></thead><tbody>
-      ${r.spans.map(s => `<tr class="${s.ok === false ? 'lp-fail' : ''}"><td>${escHtml(`${s.from} to ${s.to}`)}</td><td>${n(s.span_m, 1)}</td><td>${n(s.rise_m, 1)}</td><td>${n(s.sag_ref_m)}</td><td>${n(s.sag_hot_m)}</td><td>${n(s.clearance_m)}</td><td>${n(s.clearance_at_m, 1)}</td><td>${s.required_m == null ? 'not held' : n(s.required_m, 1)}</td></tr>
-        ${s.objects.map(o => `<tr class="${o.ok === false ? 'lp-fail' : ''}"><td colspan="5">${escHtml(`Over ${o.name}`)}</td><td>${n(o.clearance_m)}</td><td>${n(o.d, 1)}</td><td>${o.required_m == null ? 'not given' : n(o.required_m, 1)}</td></tr>`).join('')}`).join('')}
-      </tbody></table>
-      <table class="lp-table"><thead><tr><th>Strain section</th><th>Spans</th><th>Ruling span (m)</th><th>C (m)</th><th>Tension, stringing (kN)</th><th>Hottest (kN)</th><th>Cold, −5 °C (kN)</th></tr></thead><tbody>
-      ${r.sections.map(s => `<tr><td>${escHtml(`${s.from} to ${s.to}`)}</td><td>${n(s.spans, 0)}</td><td>${n(s.ruling_span_m, 1)}</td><td>${n(s.c_ref_m, 0)}</td><td>${n(s.tension_ref_kn)}</td><td>${n(s.tension_hot_kn)}</td><td>${n(s.tension_cold_kn)}${s.tension_cold_pct == null ? '' : ` (${n(s.tension_cold_pct, 0)} %)`}</td></tr>`).join('')}
-      </tbody></table></div>
-      <p class="lg-help">${escHtml(r.conductor)}, ${n(r.voltage_kv, 1)} kV. Route ${n(r.route_m, 0)} m, conductor ${n(r.conductor_m, 1)} m for each phase. The percentage is of the conductor strength.</p>`;
+      <details class="lp-out" open><summary>Spans</summary><div class="lp-tables"><table class="lp-table"><thead><tr><th>Span</th><th>Length (m)</th><th>Rise (m)</th><th>Sag, stringing (m)</th><th>Sag, hottest (m)</th><th>Least clearance (m)</th><th>At (m)</th><th>Required (m)</th><th>Blowout (m)</th></tr></thead><tbody>
+      ${r.spans.map(s => `<tr class="${s.ok === false ? 'lp-fail' : ''}"><td>${escHtml(`${s.from} to ${s.to}`)}</td><td>${n(s.span_m, 1)}</td><td>${n(s.rise_m, 1)}</td><td>${n(s.sag_ref_m)}</td><td>${n(s.sag_hot_m)}</td><td>${n(s.clearance_m)}</td><td>${n(s.clearance_at_m, 1)}</td><td>${s.required_m == null ? 'not held' : n(s.required_m, 1)}</td><td>${n(s.blowout_m, 1)}</td></tr>
+        ${s.objects.map(o => `<tr class="${o.ok === false ? 'lp-fail' : ''}"><td colspan="5">${escHtml(`Over ${o.name}`)}</td><td>${n(o.clearance_m)}</td><td>${n(o.d, 1)}</td><td>${o.required_m == null ? 'not given' : n(o.required_m, 1)}</td><td></td></tr>`).join('')}`).join('')}
+      </tbody></table></div></details>
+      <details class="lp-out" open><summary>Checks, worst case of each</summary><div class="lp-tables"><table class="lp-table"><thead><tr><th>Check</th><th>Where</th><th>Value</th><th>Limit</th><th>Basis</th></tr></thead><tbody>
+      ${[...worst.values()].map(c => `<tr class="${c.ok ? '' : 'lp-fail'}"><td>${escHtml(c.name)}</td><td>${escHtml(c.where)}</td><td>${n(c.value, 1)}</td><td>${n(c.limit, 0)} ${escHtml(c.unit)}</td><td>${escHtml(c.source)}</td></tr>`).join('')}</tbody></table></div></details>
+      <details class="lp-out"><summary>Poles</summary><div class="lp-tables"><table class="lp-table"><thead><tr><th>Pole</th><th>Wind span (m)</th><th>Weight span, hottest (m)</th><th>Weight span, −5 °C (m)</th><th>Uplift</th></tr></thead><tbody>
+      ${r.poles.map(p => `<tr class="${p.uplift && !p.strain ? 'lp-fail' : ''}"><td>${escHtml(p.name)}${p.strain ? ' (strain)' : ''}</td><td>${n(p.wind_span_m, 1)}</td><td>${n(p.weight_hot_m, 1)}</td><td>${n(p.weight_cold_m, 1)}</td><td>${p.uplift ? 'Yes' : 'No'}</td></tr>`).join('')}</tbody></table></div></details>
+      <details class="lp-out"><summary>Strain sections</summary><div class="lp-tables"><table class="lp-table"><thead><tr><th>Section</th><th>Spans</th><th>Ruling span (m)</th><th>C (m)</th><th>Stringing (kN)</th><th>Hottest (kN)</th><th>−5 °C (kN)</th><th>−5 °C, wind (kN)</th><th>Ultimate wind (kN)</th></tr></thead><tbody>
+      ${r.sections.map(s => `<tr><td>${escHtml(`${s.from} to ${s.to}`)}</td><td>${n(s.spans, 0)}</td><td>${n(s.ruling_span_m, 1)}</td><td>${n(s.c_ref_m, 0)}</td><td>${n(s.tension_ref_kn)}</td><td>${n(s.tension_hot_kn)}</td><td>${n(s.tension_cold_kn)}</td><td>${n(s.tension_mv_kn)}</td><td>${n(s.tension_wind_kn)}</td></tr>`).join('')}</tbody></table></div></details>
+      <details class="lp-out"><summary>Stringing table</summary><p class="lg-help">${escHtml(r.creep_c > 0 ? `Sag in m for new conductor, with a creep allowance of ${r.creep_c} °C.` : 'Sag in m after creep. No creep allowance is entered: new conductor must be strung tighter.')}</p>
+      <div class="lp-tables"><table class="lp-table"><thead><tr><th>Span</th>${temps.map(t => `<th>${n(t, 0)} °C</th>`).join('')}</tr></thead><tbody>
+      ${r.spans.map(s => `<tr><td>${escHtml(`${s.from} to ${s.to}`)}</td>${s.stringing_sag_m.map(v => `<td>${n(v)}</td>`).join('')}</tr>`).join('')}
+      ${r.sections.map(s => `<tr><td>${escHtml(`Tension ${s.from} to ${s.to} (kN)`)}</td>${s.stringing.map(q => `<td>${n(q.tension_kn)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>
+      <p class="lg-help">${escHtml(r.conductor)}, ${n(r.voltage_kv, 1)} kV. Route ${n(r.route_m, 0)} m, conductor ${n(r.conductor_m, 1)} m for each phase.</p>`;
+  },
+
+  // Objects of the working copy with the level of their top.
+  _objects(g) {
+    const at = (d) => { const i = Math.min(Math.max(g.findIndex(p => p[0] >= d), 1), g.length - 1), a = g[i - 1], b = g[i]; return a[1] + (b[1] - a[1]) * (d - a[0]) / (b[0] - a[0]); };
+    return this.build().props.line_profile.objects.filter(o => o.d >= g[0][0] && o.d <= g[g.length - 1][0]).map((o, i) => ({ d: o.d, top: at(o.d) + o.height, name: o.name || `Object ${i + 1}` }));
+  },
+
+  async pdf() {
+    if (!this._res) return;
+    if (!window.jspdf) { await UI.alert('PDF library not loaded.'); return; }
+    const g = this.parseGround(this._w.text).points;
+    const doc = LineProfileReport.export(this._comp, this._res, g, this._objects(g));
+    doc.save(`${String(AppState.projectName || 'Project').replace(/[^\w-]+/g, '_')}_${String(this._comp.props.name || 'line').replace(/[^\w-]+/g, '_')}_profile.pdf`);
   },
 
   _draw() {
     const plot = document.getElementById('lp-plot'), res = document.getElementById('lp-res');
     if (!plot || !this._w) return;
     const g = this.parseGround(this._w.text).points, r = this._res;
-    const at = (d) => { const i = Math.min(Math.max(g.findIndex(p => p[0] >= d), 1), g.length - 1), a = g[i - 1], b = g[i]; return a[1] + (b[1] - a[1]) * (d - a[0]) / (b[0] - a[0]); };
-    const objs = g ? this.build().props.line_profile.objects.filter(o => o.d >= g[0][0] && o.d <= g[g.length - 1][0]).map((o, i) => ({ d: o.d, top: at(o.d) + o.height, name: o.name || `Object ${i + 1}` })) : [];
+    const objs = g ? this._objects(g) : [];
     const keep = plot.scrollWidth > plot.clientWidth ? plot.scrollLeft / plot.scrollWidth : 0;
     plot.innerHTML = g ? this.svg(g, r, objs, Math.max(420, plot.clientWidth - 4) * this.zoom, 330) : '';
     plot.scrollLeft = keep * plot.scrollWidth;
+    document.getElementById('lp-pdf').disabled = !r;
+    const shut = [...res.querySelectorAll('details')].map(d => d.open);
     res.innerHTML = r ? this.resultHtml(r) : `<div class="prop-ampacity-summary">${escHtml(this._err)}</div>`;
+    if (shut.length) res.querySelectorAll('details').forEach((d, i) => { d.open = shut[i]; });
   },
 
   save() {
