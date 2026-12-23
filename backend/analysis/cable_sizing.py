@@ -152,6 +152,7 @@ STANDARD_OVERHEAD_LINES = [
     {"id": "aaac_150", "name": "AAAC 150 mm²", "material": "AAAC", "size_mm2": 150, "strands": "19", "wire_mm": 3.17, "od_mm": 15.85, "r_per_km": 0.2222, "x_per_km": 0.336, "rated_amps": 454},
     {"id": "aaac_200", "name": "AAAC 200 mm²", "material": "AAAC", "size_mm2": 200, "strands": "19", "wire_mm": 3.66, "od_mm": 18.3, "r_per_km": 0.1657, "x_per_km": 0.325, "rated_amps": 550},
     # LV aerial bundled conductor (SANS 1418), insulated: see is_abc()
+    {"id": "abc_16", "name": "ABC 3×16 + 54.6 mm²", "material": "ABC", "size_mm2": 16, "strands": "abc", "wire_mm": 0, "od_mm": 29.3, "r_per_km": 1.91, "x_per_km": 0.091, "rated_amps": 87},
     {"id": "abc_25", "name": "ABC 3×25 + 54.6 mm²", "material": "ABC", "size_mm2": 25, "strands": "abc", "wire_mm": 0, "od_mm": 33.0, "r_per_km": 1.2, "x_per_km": 0.09, "rated_amps": 111},
     {"id": "abc_35", "name": "ABC 3×35 + 54.6 mm²", "material": "ABC", "size_mm2": 35, "strands": "abc", "wire_mm": 0, "od_mm": 35.5, "r_per_km": 0.868, "x_per_km": 0.09, "rated_amps": 138},
     {"id": "abc_50", "name": "ABC 3×50 + 54.6 mm²", "material": "ABC", "size_mm2": 50, "strands": "abc", "wire_mm": 0, "od_mm": 38.0, "r_per_km": 0.641, "x_per_km": 0.084, "rated_amps": 168},
@@ -175,7 +176,8 @@ K_FACTORS = {
     ("Al", "PVC"): 76,
     ("Cu", "BARE"): 129,
     ("Al", "BARE"): 84,
-    ("Al", "ABC"): 86,      # from the 1 s ratings on the datasheet (3.0 kA at 35, 8.2 kA at 95 mm²)
+    ("Al", "ABC"): 86,      # from the 1 s ratings on the 2006 sheets (3.0 kA at 35, 8.2 kA at 95 mm²);
+                            # the 2026 sheet is higher (9.0 kA at 95), kept low until CBi confirms
 }
 
 # Max conductor operating temperature (°C). BARE overhead conductors are
@@ -190,6 +192,8 @@ MAX_TEMP = {"XLPE": 90, "PVC": 70, "BARE": 200, "ABC": 90}
 # default 30 °C run lifted already-30 °C ratings by another 13 %.
 OVERHEAD_RATED_AMBIENT_C = 30.0
 OVERHEAD_MAX_TEMP_C = 75.0
+# Bundled conductor: CBi-electric: african cables, 90 °C in 35 °C still air, shade.
+ABC_RATED_AMBIENT_C = 35.0
 
 # [N4] The run-level installation method no longer carries a derating of its
 # own: the old {"flat": 0.95, "buried": 0.85} factors were not from IEC
@@ -545,6 +549,11 @@ def _format_ampacity_conditions(amp):
 def _overhead_tmax(cp):
     """Continuous conductor limit: 90 °C for insulated ABC, 75 °C bare."""
     return 90.0 if cp["insulation"] == "ABC" else OVERHEAD_MAX_TEMP_C
+
+
+def _overhead_tref(cp):
+    """Ambient the library rating is given at: 35 °C for ABC, 30 °C bare."""
+    return ABC_RATED_AMBIENT_C if cp["insulation"] == "ABC" else OVERHEAD_RATED_AMBIENT_C
 
 
 def _calc_basis(props):
@@ -1084,9 +1093,9 @@ def run_cable_sizing(project: ProjectData, ambient_temp_c: float = 30,
             _tmax = _overhead_tmax(cp)
             if ambient_temp_c >= _tmax:
                 temp_df = 0.0
-            elif ambient_temp_c != OVERHEAD_RATED_AMBIENT_C:
+            elif ambient_temp_c != _overhead_tref(cp):
                 temp_df = math.sqrt((_tmax - ambient_temp_c)
-                                    / (_tmax - OVERHEAD_RATED_AMBIENT_C))
+                                    / (_tmax - _overhead_tref(cp)))
             else:
                 temp_df = 1.0
             if temp_df <= 0 and not _calc_basis(cable.props):
@@ -1094,7 +1103,7 @@ def run_cable_sizing(project: ProjectData, ambient_temp_c: float = 30,
                 amp_conditions = f"ambient at or above the {_tmax:g} °C conductor limit"
             elif cp["insulation"] == "ABC":
                 derated_amps = rated_amps * temp_df
-                amp_conditions = (f"aerial bundled conductor: datasheet rating at 90 °C / 30 °C air "
+                amp_conditions = (f"aerial bundled conductor: datasheet rating at 90 °C / 35 °C still air "
                                   f"× ambient factor {temp_df:.2f}")
             else:
                 # [O3] heat balance; √ law only for a conductor not in the library

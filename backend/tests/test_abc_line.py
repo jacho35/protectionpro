@@ -12,10 +12,12 @@ from backend.analysis.loadflow import run_load_flow
 from backend.tests.test_overhead_line_audit import BY_ID, net
 
 # size: R ac 90 C, Z, mV/A/m three-phase
-SHEET = {25: (1.539, 1.541, 2.67), 35: (1.113, 1.117, 1.93), 50: (.822, .826, 1.43), 70: (.568, .574, .99),
+# 16 mm²: the sheet prints 2.372 / 2.374 / 4.11 at 90 °C, 3 % below its own 1.91 at
+# 20 °C corrected to 90 °C as every other size is. The consistent, higher value is used.
+SHEET = {16: (2.449, 2.451, 4.245), 25: (1.539, 1.541, 2.67), 35: (1.113, 1.117, 1.93), 50: (.822, .826, 1.43), 70: (.568, .574, .99),
          95: (.411, .419, .73), 120: (.325, .334, .58), 150: (.265, .276, .48)}
 NEUTRAL = {54.6: (12.4, 9.45, .630), 70: (13.5, 10.5, .500)}
-CORE = {25: (6.2, 9.2), 35: (7.0, 10.3), 50: (8.2, 11.5), 70: (9.8, 13.6), 95: (11.6, 15.4), 120: (13.5, 17.3), 150: (14.4, 18.2)}
+CORE = {16: (5.0, 7.5), 25: (6.2, 9.2), 35: (7.0, 10.3), 50: (8.2, 11.5), 70: (9.8, 13.6), 95: (11.6, 15.4), 120: (13.5, 17.3), 150: (14.4, 18.2)}
 
 
 def loop_z0(s):
@@ -76,11 +78,17 @@ def test_minimum_earth_fault_heats_the_whole_loop():
 
 def test_sizing_treats_it_as_insulated_and_recommends_a_bundle():
     c = run_cable_sizing(net(props(25, 0.05), 0.4, 20, load={"rated_kva": 130, "power_factor": .95}))["cables"][0]
-    assert c["derated_ampacity_a"] == pytest.approx(111, abs=0.1)
+    assert c["derated_ampacity_a"] == pytest.approx(111 * math.sqrt(60 / 55), abs=0.1)   # 30 °C default
     assert c["status"] == "fail"
     assert c["recommended_cable"].startswith("ABC") or "No standard" in c["recommended_cable"]
     hot = run_cable_sizing(net(props(95, 0.05), 0.4, 20, load={"rated_kva": 50, "power_factor": .95}), ambient_temp_c=45)["cables"][0]
-    assert hot["derated_ampacity_a"] == pytest.approx(258 * math.sqrt(45 / 60), abs=0.2)
+    assert hot["derated_ampacity_a"] == pytest.approx(258 * math.sqrt(45 / 55), abs=0.2)
+
+
+@pytest.mark.parametrize("s,amps", [(16, 87), (25, 111), (35, 138), (50, 168), (70, 213), (95, 258), (120, 300), (150, 339)])
+def test_rating_is_the_sheet_value_at_35_c(s, amps):
+    c = run_cable_sizing(net(props(s, 0.05), 0.4, 20, load={"rated_kva": 20, "power_factor": .95}), ambient_temp_c=35)["cables"][0]
+    assert c["derated_ampacity_a"] == pytest.approx(amps, abs=0.1)
 
 
 def test_bare_line_never_gets_a_bundle():
