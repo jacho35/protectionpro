@@ -1250,6 +1250,10 @@ def run_unbalanced_load_flow(
                 element_name=comp.props.get("name", comp.id),
                 message=drawn_coupling_note(g),
             ))
+    from .line_geometry import disclosure as _line_disclosure
+    for _cid, _cname, _msg, _attn in _line_disclosure(project.components):
+        if _attn:
+            warnings.append(LoadFlowWarning(elementId=_cid, element_name=_cname, message=_msg))
     for comp in project.components:
         if comp.type != "cable":
             continue

@@ -121,7 +121,11 @@ $$z_m=\pi^{2}f\cdot10^{-4}+j\,4\pi f\cdot10^{-4}\ln\frac{D_e}{D_m}\ \ \Omega/\te
 D_e=658.87\sqrt{\frac{\rho}{f}}\ \text{m}$$
 <p>$D_m$ is the geometric-mean distance between the two circuits' conductors, $\rho$ the soil resistivity, and the zero-sequence mutual is $Z_{0m}=3z_m$.</p>
 <p>The same coupling applies when a double circuit is <strong>drawn as separate feeders</strong> between the same two buses (reached through closed switchgear only): each feeder is given the uncoupled equivalent $Z'_i=1/(\mathbf{Z}^{-1}\mathbf{1})_i$ of the coupled group, with $Z_{ii}$ its own $Z_0$ and $Z_{ij}=Z_{0m}\min(L_i,L_j)$. This reproduces the group impedance and each feeder's share of the current. For two identical feeders it is $Z_{0s}+Z_{0m}$ each. Set coupling to None on a feeder that runs on its own route.</p>
-<p>The soil resistivity enters $Z_{0m}$ only: the line's own $Z_{0s}$ is used as entered, so give the resistivity that $Z_{0s}$ was calculated at.</p>
+<h4>Line impedance from the pole-top geometry</h4>
+<p>An overhead line's <strong>Line Impedance</strong> can come from a structure, from conductor positions, or from a GMD. All three use one calculation:</p>
+$$z_{ii}=R_i+\pi^2f\,10^{-4}+j\,4\pi f\,10^{-4}\ln\frac{D_e}{GMR_i},\qquad z_{ij}=\pi^2f\,10^{-4}+j\,4\pi f\,10^{-4}\ln\frac{D_e}{D_{ij}}$$
+<p>Earth wires are eliminated (Kron reduction) and the line is taken as transposed. The geometric mean radius comes from the strand positions. For single-layer ACSR (6/1: Squirrel to Hare) it is 0.30 of the radius, from published reactances, because the steel core is magnetised. That value applies near rated current; at low current the reactance is up to 0.013 Ω/km lower. A typical structure is assumed until one is chosen, and the results say so.</p>
+<p>With <strong>entered values</strong> the soil resistivity enters $Z_{0m}$ only: the line's own $Z_{0s}$ is used as entered, so give the resistivity that $Z_{0s}$ was calculated at.</p>
 <h4>Conductor operating temperature</h4>
 <p>Underground cable libraries quote resistance hot (90 °C XLPE, 70 °C PVC) while overhead conductors are quoted at 20 °C. Every engine therefore sees an overhead line's resistance corrected once, when the project is built:</p>
 $$R(T)=R_{20}\left[1+\alpha\,(T-20)\right]$$

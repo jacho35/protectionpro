@@ -280,3 +280,5 @@ backend/
     ├── drawing_dxf.py      # POST /api/drawing/dxf-export — drawing payload → DXF download
     └── reports.py          # CSV & PDF export endpoints
 ```
+
+- `line-geometry.js`: overhead line impedance block and conductor-position dialog; calls `/analysis/line-constants`.

@@ -15,7 +15,7 @@
 // App version = 1.<PR number>b — set to the number of the PR that ships the change
 // (CLAUDE.md › Development Workflow). It also stamps saved study results, so
 // every bump marks results from older builds as stale.
-const APP_VERSION = '2.831';
+const APP_VERSION = '2.832';
 
 // Way poles (DB schedule, GA, drawings): '1P' live + neutral; '2P' live + neutral, or two
 // phases (L–L) when `phase` is a pair RW / WB / BR; '3P' R W B; '4P' R W B + neutral.
@@ -301,6 +301,18 @@ const STANDARD_OVERHEAD_LINES = [
   { id: 'aaac_100', name: 'AAAC 100 mm²', material: 'AAAC', size_mm2: 100, strands: '19', wire_mm: 2.59, od_mm: 12.95, r_per_km: 0.3388, x_per_km: 0.351, r0_per_km: 0.4868, x0_per_km: 1.229, rated_amps: 346 },
   { id: 'aaac_150', name: 'AAAC 150 mm²', material: 'AAAC', size_mm2: 150, strands: '19', wire_mm: 3.17, od_mm: 15.85, r_per_km: 0.2222, x_per_km: 0.336, r0_per_km: 0.3702, x0_per_km: 1.176, rated_amps: 454 },
   { id: 'aaac_200', name: 'AAAC 200 mm²', material: 'AAAC', size_mm2: 200, strands: '19', wire_mm: 3.66, od_mm: 18.3, r_per_km: 0.1657, x_per_km: 0.325, r0_per_km: 0.3137, x0_per_km: 1.138, rated_amps: 550 },
+];
+
+// Structures the line geometry can start from. Coordinates and sources live in
+// backend/analysis/line_geometry.py STRUCTURES (a test checks the ids match).
+const LINE_STRUCTURES = [
+  { value: 'auto', label: 'Typical for the voltage (assumed)' },
+  { value: 'mv_delta_2500', label: 'MV delta, 2.5 m crossarm (D-DT-1743)' },
+  { value: 'mv_delta_1300', label: 'MV delta, 1.3 m crossarm (D-DT-1734)' },
+  { value: 'mv_vertical_800', label: 'MV vertical, 800 mm (D-DT-1711)' },
+  { value: 'lv_vertical_300', label: 'LV open wire, 300 mm (typical)' },
+  { value: 'hv66_flat', label: '66 kV flat, 2.5 m (typical)' },
+  { value: 'hv132_delta_ew', label: '132 kV, 4 m, earth wire (typical)' },
 ];
 
 // ─── Standard Transformer Library ───
@@ -1677,8 +1689,12 @@ const FIELD_INFO = {
   'cable.temperature_c': 'Operating conductor temperature (°C) for an overhead line. The conductor library stores resistance at 20 °C (the BS 215 / IEC 61089 codeword convention), while the underground cable library stores HOT values (90 °C XLPE / 70 °C PVC) — so without this correction an overhead line would run cold in every engine and its losses and voltage drop would come out ~15–25 % optimistic.\nThe engines apply R(T) = R₂₀·[1 + α(T − 20)] with the conductor\'s own temperature coefficient (ACSR/AAC α ≈ 0.00403, AAAC ≈ 0.0036, copper ≈ 0.00393).\nDefault 75 °C — the conductor temperature the library\'s current rating is quoted at (30 °C ambient), so resistance and ampacity describe the same conductor state. Lower it to model a lightly-loaded line, raise it for summer or emergency ratings.\nUsed by: Load Flow, Fault Analysis, Harmonics, Unbalanced Load Flow, Contingency.',
   'cable.z0_coupling': 'How the zero-sequence impedance of PARALLEL overhead circuits is modelled (num_parallel > 1).\nZero-sequence current is in phase in all three conductors and returns through earth, so two circuits on a shared tower are strongly coupled through that common earth return. The mutual term RAISES the effective Z₀ well above the naive Z₀/n — by ~1.7× on a typical MV double-circuit tower — which directly changes every earth-fault current on the line.\n• Auto — Carson mutual impedance from the circuit spacing and soil resistivity: Z₀_eff = [Z₀s + (n−1)·Z₀m]/n.\n• None — the old plain Z₀/n divide; correct only for genuinely independent circuits on separate routes.\n• Manual ratio — enter Z₀m/Z₀s directly from a line-parameter study.\nSingle circuits are unaffected. Two or more overhead feeders DRAWN between the same two buses (through closed switchgear) are treated the same way — coupled as circuits on one tower — unless one of them is set to None.\nUsed by: Fault Analysis (SLG / LLG), Unbalanced Load Flow (zero-sequence network).',
   'cable.circuit_spacing_m': 'Geometric mean distance between the two parallel circuits\' conductors (m) — the geometric mean of the nine inter-circuit conductor distances on a double-circuit tower. Smaller spacing means tighter zero-sequence coupling and a higher effective Z₀. Typical: 6–12 m on a transmission tower, about 2 m for two 11/22 kV circuits on one pole (the 8 m default is a tower figure — on an MV pole it understates the coupling and overstates earth-fault current by several %).\nUsed by: Fault Analysis, Unbalanced Load Flow (parallel Z₀ coupling, Auto mode — also for two overhead feeders drawn between the same buses).',
-  'cable.soil_resistivity_ohm_m': 'Soil resistivity ρ (Ω·m) for Carson\'s earth-return depth D_e = 658.87·√(ρ/f). Higher resistivity pushes the return current deeper, increasing the mutual reactance between parallel circuits. Typical: 30 Ω·m wet clay, 100 Ω·m average soil, 1000 Ω·m dry sand/rock.\nIt sets the MUTUAL term only: the line’s own Z₀ (r0/x0) is used as entered. Enter the resistivity that Z₀ was calculated at — the library’s Z₀ is a nominal figure with no stated soil basis, so leave 100 Ω·m with library conductors, or enter both r0/x0 and ρ from one line-parameter study.\nUsed by: Fault Analysis, Unbalanced Load Flow (parallel Z₀ coupling, Auto mode).',
+  'cable.soil_resistivity_ohm_m': 'Soil resistivity ρ (Ω·m) for Carson\'s earth-return depth D_e = 658.87·√(ρ/f). Higher resistivity pushes the return current deeper, increasing the mutual reactance between parallel circuits. Typical: 30 Ω·m wet clay, 100 Ω·m average soil, 1000 Ω·m dry sand/rock.\nWith Line Impedance set to a structure, positions or GMD it also sets the line\'s own Z₀. With entered values it sets the MUTUAL term only: the line’s own Z₀ (r0/x0) is used as entered. Enter the resistivity that Z₀ was calculated at — the library’s Z₀ is a nominal figure with no stated soil basis, so leave 100 Ω·m with library conductors, or enter both r0/x0 and ρ from one line-parameter study.\nUsed by: Fault Analysis, Unbalanced Load Flow (parallel Z₀ coupling, Auto mode).',
   'cable.z0_mutual_factor': 'Zero-sequence mutual/self impedance ratio Z₀m/Z₀s, entered directly (Manual mode). Typical shared-tower double circuits: 0.5–0.7. Capped at 0.95 — the mutual can never reach the self impedance.\nUsed by: Fault Analysis, Unbalanced Load Flow (parallel Z₀ coupling, Manual mode).',
+  'cable.line_method': 'Where R, X, R₀ and X₀ of an overhead line come from.\n• From a structure — a pole-top layout; the typical one for the voltage is assumed until you choose.\n• From conductor positions — your own coordinates, earth wire and second circuit.\n• From GMD and height — early design; no earth wire.\n• Entered values — library figures, or data from the utility.\nThe first three use Carson\'s earth return with the soil resistivity below, so soil and geometry change the earth-fault current.\nUsed by: Fault Analysis, Load Flow, Unbalanced Load Flow, Harmonics.',
+  'cable.line_structure': 'Pole-top layout. D-DT entries use the phase spacing on the Eskom drawing; the others are typical layouts, not from a drawing. Heights are averages above ground and only affect capacitance.',
+  'cable.line_gmd_m': 'Geometric mean of the three phase-to-phase distances: ∛(D_ab · D_bc · D_ca).',
+  'cable.line_height_m': 'Average conductor height above ground: attachment height less two thirds of the sag. Blank = 9 m. Affects capacitance only.',
   'cable.construction': 'How this feeder is built.\n• Underground Cable — insulated Cu/Al cable; the Cable Type library and the IEC 60364-5-52 installed-ampacity calculator (installation method, ambient/grouping derating) apply.\n• Overhead Line — bare ACSR/AAAC conductor; the Conductor library provides the conductor with its reactance and current rating (75 °C conductor, 30 °C ambient; valid only if the line clearances allow 75 °C). The IEC install-method ampacity derating does not apply. Choose a conductor: without one the line keeps the default cable impedance and the studies stop.\nBoth types feed the same R/X/rating into the fault and load-flow engines, so switching type only changes which selector + defaults you see.',
   'cable.r_per_km':    'Default R = 0.1 Ω/km — typical for 240mm² Cu XLPE cable at 90°C.\nSource: IEC 60502-2 Table 2 — conductor resistance values.',
   'cable.x_per_km':    'Default X = 0.08 Ω/km — typical reactance for XLPE cables in trefoil.\nSource: IEC 60502-2 Annex C — cable reactance values.',
@@ -3092,6 +3108,8 @@ const COMPONENT_DEFS = {
       construction: 'cable',
       standard_type: '',
       overhead_type: '',
+      line_method: 'preset',
+      line_structure: 'auto',
       length_km: 0.1,
       r_per_km: 0.1,
       x_per_km: 0.08,
@@ -3113,6 +3131,11 @@ const COMPONENT_DEFS = {
       { key: 'construction', label: 'Feeder Type', type: 'select', options: [{ value: 'cable', label: 'Underground Cable' }, { value: 'overhead', label: 'Overhead Line' }] },
       { key: 'standard_type', label: 'Cable Type', type: 'standard_select', library: 'cable', showWhen: { field: 'construction', values: ['cable'] } },
       { key: 'overhead_type', label: 'Conductor', type: 'standard_select', library: 'overhead', showWhen: { field: 'construction', values: ['overhead'] } },
+      { key: 'line_method', label: 'Line Impedance', type: 'select', options: [{ value: 'preset', label: 'From a structure' }, { value: 'custom', label: 'From conductor positions' }, { value: 'gmd', label: 'From GMD and height' }, { value: '', label: 'Entered values' }], showWhen: { field: 'construction', values: ['overhead'] } },
+      { key: 'line_structure', label: 'Structure', type: 'select', options: LINE_STRUCTURES, showWhen: { field: 'line_method', values: ['preset'], also: { field: 'construction', values: ['overhead'] } } },
+      { key: 'line_gmd_m', label: 'Phase Spacing (GMD)', type: 'number', unit: 'm', min: 0.1, step: 0.1, showWhen: { field: 'line_method', values: ['gmd'], also: { field: 'construction', values: ['overhead'] } } },
+      { key: 'line_height_m', label: 'Average Height', type: 'number', unit: 'm', min: 1, step: 0.5, showWhen: { field: 'line_method', values: ['gmd'], also: { field: 'construction', values: ['overhead'] } } },
+      { key: '_line_geometry', label: 'Calculated line constants', type: 'line_geometry', showWhen: { field: 'construction', values: ['overhead'] } },
       { key: 'length_km', label: 'Length', type: 'number', unit: 'm', unitOptions: [{ label: 'm', mult: 0.001 }, { label: 'km', mult: 1 }] },
       { key: 'voltage_kv', label: 'Voltage', type: 'number', unit: 'kV', unitOptions: [{ label: 'kV', mult: 1 }, { label: 'V', mult: 0.001 }] },
       { key: 'ampacity_standard', label: 'Ampacity Standard', type: 'select', options: ['IEC', 'NEC'], section: 'cable_sizing', showWhen: { field: 'construction', values: ['cable'] } },

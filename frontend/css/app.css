@@ -4199,3 +4199,29 @@ body.tcc-col-resizing, body.tcc-col-resizing * { cursor: col-resize !important; 
 
 .tcc-ol-btn.muted { opacity: .5; }
 .tcc-callout-show { font-weight: 600; }
+
+/* Overhead line geometry (line-geometry.js) */
+.lg-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.lg-table td { padding: 2px 0; }
+.lg-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.lg-note, .lg-error { font-size: 11px; margin-top: 4px; color: var(--warning, #b45309); }
+.lg-error { color: var(--danger, #c0392b); }
+.lg-edit { width: 100%; padding: 6px 10px; cursor: pointer; }
+.lg-modal { width: min(720px, 94vw); }
+.lg-cols { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; }
+@media (max-width: 640px) { .lg-cols { grid-template-columns: 1fr; } .lg-modal { min-width: 0; } }
+.lg-help { font-size: 12px; color: var(--text-muted); margin: 0 0 10px; }
+.lg-edit-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.lg-edit-table th { text-align: left; font-weight: 600; padding: 2px 4px; }
+.lg-edit-table td { padding: 2px 4px; }
+.lg-edit-table input, .lg-ewrow input { width: 84px; }
+.lg-del { border: none; background: none; cursor: pointer; color: var(--text-muted); font-size: 16px; }
+.lg-btns, .lg-ewrow, .lg-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.lg-ewrow label { font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+.lg-foot { justify-content: flex-end; }
+.lg-svg { width: 100%; max-height: 260px; border: 1px solid var(--border-color); border-radius: 6px; }
+.lg-svg text { font-size: 11px; fill: var(--text-primary); }
+.lg-svg .lg-ph { fill: var(--accent); }
+.lg-svg .lg-ew { fill: var(--text-muted); }
+.lg-svg .lg-ground { stroke: var(--text-muted); stroke-width: 2; }
+.lg-svg .lg-pole { stroke: var(--border-color); stroke-width: 3; }

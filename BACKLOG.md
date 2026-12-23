@@ -21,8 +21,6 @@ section and adding the `## Completed` entry.
 
 ### Overhead line model — remaining fidelity gaps
 
-13. **Geometry-driven reactance** — spacing/bundle input, `X₁ = 0.145·log₁₀(GMD/GMR)`, 2/3/4-sub bundles.
-14. **Earth-wire / soil-resistivity Z₀** — Carson-based calculator replacing the fixed ≈3.5× library multiplier.
 15. **Line charging / shunt susceptance** — per-km `c_per_km` π-model (exact π for long lines) for overhead lines *and cables*: load-flow charging and Ferranti rise, plus cable capacitance in the harmonics / frequency-scan networks.
 16. **IEEE 738 thermal rating (ampacity)** — ambient/wind/solar, seasonal and emergency ratings.
 17. **Conductor library breadth** — AAC, ACAR, HTLS/ACCC, copper OH; explicit skin-effect uplift.
@@ -262,8 +260,8 @@ Overhead lines are modelled as a "Feeder Type" of the Cable component (`construc
 
 - ~~**Conductor-temperature dependence of R**: the overhead library stores 20 °C resistance and the engines use it as-is, while the underground cable library stores *hot* (90 °C/70 °C) values. In one study, overhead runs cold and cables run hot, so overhead load-flow losses/voltage-drop come out ~15–25 % optimistic.~~ **Done** — see Completed.
 - ~~**Parallel-circuit zero-sequence mutual coupling**: `num_parallel` simply divides Z₀, but double-circuit lines on shared towers have strong Z₀ mutual coupling that *raises* effective Z₀ and skews ground-fault current.~~ **Done** — see Completed.
-- **Geometry-driven reactance**: X₁ is a single library value at an assumed "typical spacing". Add a spacing/bundle input and compute `X₁ = 0.145·log₁₀(GMD/GMR)` (and support 2/3/4-sub bundle conductors, not representable today) to replace the "adjust for your tower geometry" caveat.
-- **Earth-wire / soil-resistivity Z₀ model**: today Z₀ is a fixed ≈3.5× multiplier baked into the library with no dependence on soil resistivity or a shield-wire/OPGW return path (which can roughly halve X₀). Add a Carson-based Z₀ calculator with soil resistivity + optional earth wire.
+- ~~**Geometry-driven reactance**~~ **Done** except bundles — see Completed. Was: X₁ is a single library value at an assumed "typical spacing". Add a spacing/bundle input and compute `X₁ = 0.145·log₁₀(GMD/GMR)` (and support 2/3/4-sub bundle conductors, not representable today) to replace the "adjust for your tower geometry" caveat.
+- ~~**Earth-wire / soil-resistivity Z₀ model**~~ **Done** — see Completed. Was: today Z₀ is a fixed ≈3.5× multiplier baked into the library with no dependence on soil resistivity or a shield-wire/OPGW return path (which can roughly halve X₀). Add a Carson-based Z₀ calculator with soil resistivity + optional earth wire.
 - **Line charging / shunt susceptance (B)**: both cable and overhead are pure series R+jX, the short-line model. Rough scale: a 132 kV overhead line produces ~50 kvar/km (~5 Mvar per 100 km), an 11 kV XLPE cable ~15 kvar/km, an 11 kV overhead line ~0.4 kvar/km. Add a per-km `c_per_km` (positive-sequence) prop and stamp a nominal π (Y/2 at each end bus; no internal node, unlike the T model) into the load-flow, unbalanced and harmonics Y-buses. Use the exact π for long lines (> ~240 km at 50 Hz): Z′ = Z·sinh(γl)/(γl), Y′/2 = (Y/2)·tanh(γl/2)/(γl/2). Wins: charging and Ferranti rise at light load on long HV lines and large MV cable networks; cable-capacitance parallel resonances in the frequency scan and harmonics (today only capacitor banks and filters resonate). The fault study keeps neglecting positive-sequence C (IEC 60909-0 §2.3.1 e); for zero-sequence C₀ see Fault Analysis Enhancements.
 - **Dynamic/static thermal rating (ampacity)**: `rated_amps` is one fixed still-air number. Add an IEEE 738 static rating (ambient + wind + solar + conductor temp) with seasonal/emergency ratings and sag-limited limits, since overload flags and cable-sizing verdicts key off this value.
 - **Conductor library breadth**: only ACSR + AAAC. Add AAC, ACAR, modern HTLS/ACCC conductors, and copper OH for legacy networks; make AC/skin-effect uplift at 50 Hz explicit for large conductors.
@@ -914,6 +912,13 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 - **L1/L3.** The PCC current is the utility's only; a lumped load's `motor_fraction` is an X″ sink.
 - **IEC option.** Results modal ▸ Limits: IEEE 519-2014, or IEC (IEC 61000-3-6 planning levels at MV/HV, IEC 61000-2-4 Class 2 at LV, per order), saved as `harmonicsLimits`. Filter sizing stays on IEEE 519.
 - No saved project has a VFD. +15 tests in `test_harmonics_review_fixes.py`. Cache-bust `3.5.152 → 3.5.153`.
+
+### Overhead line constants from geometry, O1, O2, O8 (2026-12-23)
+- `line_geometry.py`: Carson series matrix, Kron earth wires, potential coefficients, second circuit. Reproduces Kersting Examples 4.1 and 5.1. One engine, four inputs: structure preset, conductor positions, GMD and height, entered values.
+- New overhead lines start on the typical structure for the voltage and the results say it is assumed. Saved lines keep their impedances (no `line_method`).
+- Soil resistivity and earth wires now move a single circuit's Z0. Two circuits on an MV pole default to 2.2 m, not 8 m.
+- Single-layer ACSR GMR = 0.30 r (steel-core magnetisation, back-calculated from published 6/1 reactances).
+- Not done: bundled conductors; 66/132 kV presets are typical layouts until drawings are supplied; the extra AC resistance of single-layer ACSR at high current (published AC/DC ratios suggest 5 to 20 % at rated current).
 
 ### Overhead line audit O3, O4, O6, O7: ratings, missing conductor, R0 (2026-12-23)
 - First-principles audit (independent Carson / Kron / IEEE 738 model). Solver arithmetic exact; the line data were not.

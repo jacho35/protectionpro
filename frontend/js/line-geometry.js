@@ -1,0 +1,193 @@
+/* Overhead line geometry: the Line Impedance block of an overhead feeder and the
+ * conductor-position dialog. The arithmetic is the backend's
+ * (analysis/line_geometry.py, POST /analysis/line-constants), never repeated
+ * here: this file asks for it, shows it, and writes R, X, R0, X0 back to the
+ * feeder so labels, reports and exports show what the studies use. */
+const LineGeometry = {
+  INPUTS: ['construction', 'line_method', 'line_structure', 'line_conductors', 'line_gmd_m', 'line_height_m',
+    'line_ew_type', 'line_ew_r_per_km', 'line_ew_od_mm', 'overhead_type', 'voltage_kv', 'soil_resistivity_ohm_m', 'num_parallel'],
+  OUTPUTS: ['r_per_km', 'x_per_km', 'r0_per_km', 'x0_per_km'],
+  _cache: new Map(),
+  _busy: new Set(),
+
+  active(comp) {
+    return !!comp && comp.type === 'cable' && comp.props.construction === 'overhead'
+      && ['preset', 'custom', 'gmd'].includes(comp.props.line_method);
+  },
+
+  _payload(props) {
+    const p = {};
+    for (const k of this.INPUTS) if (props[k] !== undefined) p[k] = props[k];
+    return p;
+  },
+
+  sig(props) { return JSON.stringify([this._payload(props), AppState.frequency || 50]); },
+
+  async fetch(props) {
+    const s = this.sig(props);
+    if (this._cache.has(s)) return this._cache.get(s);
+    const r = await API.lineConstants({ props: this._payload(props), frequency: AppState.frequency || 50 });
+    if (this._cache.size > 200) this._cache.clear();
+    this._cache.set(s, r);
+    return r;
+  },
+
+  // Recalculate a feeder. `write` puts the result on the feeder (after an edit);
+  // without it only the panel summary is refreshed.
+  async refresh(comp, write) {
+    if (!this.active(comp) || typeof API === 'undefined') return;
+    const s = this.sig(comp.props);
+    const key = comp.id + s + (write ? 'w' : '');
+    if (this._busy.has(key)) return;
+    this._busy.add(key);
+    try {
+      const r = await this.fetch(comp.props);
+      if (this.sig(comp.props) !== s) return;   // edited again while waiting
+      if (write && r && r.ok) {
+        for (const k of this.OUTPUTS) comp.props[k] = Number(r[k].toFixed(5));
+        AppState.dirty = true;
+        if (typeof Canvas !== 'undefined' && Canvas.render) Canvas.render();
+      }
+      if (typeof Properties !== 'undefined' && Properties.currentId === comp.id) Properties.show(comp.id);
+    } catch (e) {
+      this._cache.delete(s);
+    } finally {
+      this._busy.delete(key);
+    }
+  },
+
+  resultHtml(r) {
+    if (!r) return '<div class="prop-ampacity-summary prop-ampacity-summary--empty">Calculating…</div>';
+    if (!r.ok) return `<div class="prop-ampacity-summary lg-error">${escHtml(r.error)}</div>`;
+    const n = (v, d = 3) => Number(v).toFixed(d);
+    const notes = (r.notes || []).map(t => `<div class="lg-note">${escHtml(t.charAt(0).toUpperCase() + t.slice(1))}.</div>`).join('');
+    return `<table class="lg-table"><tbody>
+        <tr><td>R1 + jX1 (20 °C)</td><td>${n(r.r_per_km)} + j${n(r.x_per_km)} Ω/km</td></tr>
+        <tr><td>R0 + jX0 (20 °C)</td><td>${n(r.r0_per_km)} + j${n(r.x0_per_km)} Ω/km</td></tr>
+        <tr><td>C1 / C0</td><td>${n(r.c1_nf_per_km, 2)} / ${n(r.c0_nf_per_km, 2)} nF/km</td></tr>
+        <tr><td>GMD / GMR</td><td>${n(r.gmd_m, 2)} m / ${n(r.gmr_mm, 2)} mm</td></tr>
+        <tr><td>Untransposed unbalance</td><td>${n(r.unbalance_pct, 1)} %</td></tr>
+        ${r.earth_wire ? `<tr><td>Earth wire</td><td>${escHtml(r.earth_wire)}</td></tr>` : ''}
+      </tbody></table>
+      <div class="prop-ampacity-summary">${escHtml(r.label.charAt(0).toUpperCase() + r.label.slice(1))}. Soil ${escHtml(String(r.soil_resistivity_ohm_m))} Ω·m.</div>${notes}`;
+  },
+
+  // The panel row (field type 'line_geometry').
+  rowHtml(comp) {
+    if (!this.active(comp)) return '';
+    const r = this._cache.get(this.sig(comp.props));
+    if (!r) setTimeout(() => this.refresh(comp, false), 0);
+    const btn = comp.props.line_method === 'custom'
+      ? '<div class="prop-ampacity-btns"><button class="lg-edit" type="button">Edit conductor positions…</button></div>' : '';
+    return `<div class="prop-row prop-row--ampacity">${this.resultHtml(r)}${btn}</div>`;
+  },
+
+  // "A -0.6 9; …" <-> rows
+  parse(text) {
+    return String(text || '').split(/[;\n]/).map(t => t.trim()).filter(Boolean).map(t => {
+      const [k, x, y] = t.replace(/,/g, ' ').split(/\s+/);
+      return { k: (k || '').toUpperCase(), x: x === undefined ? '' : x, y: y === undefined ? '' : y };
+    });
+  },
+  format(rows) { return rows.filter(r => r.k && r.x !== '' && r.y !== '').map(r => `${r.k} ${r.x} ${r.y}`).join('; '); },
+
+  START: 'A -0.6 9; B 0.6 9; C 0 9.6',
+
+  previewSvg(rows) {
+    const pts = rows.map(r => ({ k: r.k, x: Number(r.x), y: Number(r.y) })).filter(p => p.k && isFinite(p.x) && isFinite(p.y) && p.y > 0);
+    const W = 260, H = 260, pad = 26;
+    if (!pts.length) return `<svg viewBox="0 0 ${W} ${H}" class="lg-svg" role="img" aria-label="No conductors"></svg>`;
+    const half = Math.max(1, ...pts.map(p => Math.abs(p.x))) * 1.15, top = Math.max(...pts.map(p => p.y)) * 1.05;
+    const s = Math.min((W - 2 * pad) / (2 * half), (H - 2 * pad) / top);
+    const X = x => W / 2 + x * s, Y = y => H - pad - y * s;
+    return `<svg viewBox="0 0 ${W} ${H}" class="lg-svg" role="img" aria-label="Conductor positions, to scale">
+      <line x1="8" y1="${Y(0)}" x2="${W - 8}" y2="${Y(0)}" class="lg-ground"/>
+      <line x1="${X(0)}" y1="${Y(0)}" x2="${X(0)}" y2="${Y(top)}" class="lg-pole"/>
+      ${pts.map(p => `<circle cx="${X(p.x).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="4" class="${/^[EN]/.test(p.k) ? 'lg-ew' : 'lg-ph'}"/>
+        <text x="${(X(p.x) + 7).toFixed(1)}" y="${(Y(p.y) + 4).toFixed(1)}">${escHtml(p.k)}</text>`).join('')}
+    </svg>`;
+  },
+
+  open(comp) {
+    if (!comp) return;
+    const old = document.getElementById('line-geometry-modal');
+    if (old) old.remove();
+    let rows = this.parse(comp.props.line_conductors || this.START);
+    const ews = [['steel_7_3.35', 'Steel 7/3.35 (typical)'], ['opgw_typical', 'OPGW 14 mm (typical)'], ['phase', 'Same as the phase conductor']];
+    const el = document.createElement('div');
+    el.className = 'modal';
+    el.id = 'line-geometry-modal';
+    el.innerHTML = `<div class="modal-content lg-modal" role="dialog" aria-modal="true" aria-labelledby="lg-title">
+      <div class="modal-header"><h3 id="lg-title">Conductor positions</h3><button class="modal-close" type="button" id="lg-x" aria-label="Close">&times;</button></div>
+      <div class="modal-body"><div class="lg-cols"><div>
+        <p class="lg-help">x is measured from the pole. Height is the average height above ground (attachment height less two thirds of the sag). E is an earth wire, or a neutral earthed at many points. A2, B2 and C2 are a second circuit.</p>
+        <table class="lg-edit-table"><thead><tr><th>Conductor</th><th>x (m)</th><th>Height (m)</th><th></th></tr></thead><tbody id="lg-rows"></tbody></table>
+        <div class="lg-btns"><button type="button" class="btn-small" id="lg-add-e">Add earth wire</button><button type="button" class="btn-small" id="lg-add-2">Add second circuit</button></div>
+        <div class="lg-ewrow"><label>Earth wire <select id="lg-ew">${ews.map(([v, l]) => `<option value="${v}"${(comp.props.line_ew_type || 'steel_7_3.35') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label>R (Ω/km) <input type="number" id="lg-ewr" min="0" step="0.1" placeholder="typical" value="${escHtml(String(comp.props.line_ew_r_per_km || ''))}"></label>
+          <label>Diameter (mm) <input type="number" id="lg-ewd" min="0" step="0.1" placeholder="typical" value="${escHtml(String(comp.props.line_ew_od_mm || ''))}"></label></div>
+        </div><div><div id="lg-prev"></div><div id="lg-res"></div></div></div>
+        <div class="lg-foot"><button type="button" class="btn-small" id="lg-cancel">Cancel</button><button type="button" class="btn-primary" id="lg-ok">Apply</button></div>
+      </div></div>`;
+    document.body.appendChild(el);
+    const $ = id => el.querySelector('#' + id);
+    const draft = () => Object.assign({}, comp.props, {
+      line_method: 'custom', line_conductors: this.format(rows), line_ew_type: $('lg-ew').value,
+      line_ew_r_per_km: Number($('lg-ewr').value) || 0, line_ew_od_mm: Number($('lg-ewd').value) || 0,
+    });
+    let timer = null;
+    const recalc = () => {
+      $('lg-prev').innerHTML = this.previewSvg(rows);
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const d = draft(), s = this.sig(d);
+        try {
+          const r = await this.fetch(d);
+          if (document.body.contains(el) && this.sig(draft()) === s) { $('lg-res').innerHTML = this.resultHtml(r); $('lg-ok').disabled = !r.ok; }
+        } catch (e) {
+          $('lg-res').innerHTML = `<div class="prop-ampacity-summary lg-error">${escHtml('The calculation could not be reached: ' + (e.message || e))}</div>`;
+        }
+      }, 250);
+    };
+    const draw = () => {
+      $('lg-rows').innerHTML = rows.map((r, i) => `<tr><td>${escHtml(r.k)}</td>
+        <td><input type="number" step="0.1" data-i="${i}" data-k="x" aria-label="${escHtml(r.k)} x" value="${escHtml(String(r.x))}"></td>
+        <td><input type="number" step="0.1" min="0" data-i="${i}" data-k="y" aria-label="${escHtml(r.k)} height" value="${escHtml(String(r.y))}"></td>
+        <td>${/^[ABC]$/.test(r.k) ? '' : `<button type="button" class="lg-del" data-del="${i}" aria-label="Remove ${escHtml(r.k)}">&times;</button>`}</td></tr>`).join('');
+      $('lg-add-2').disabled = rows.some(r => /2$/.test(r.k));
+      recalc();
+    };
+    const close = () => el.remove();
+    $('lg-rows').addEventListener('input', e => { const t = e.target; if (t.dataset.i !== undefined) { rows[+t.dataset.i][t.dataset.k] = t.value; recalc(); } });
+    $('lg-rows').addEventListener('click', e => {
+      const b = e.target.closest('[data-del]');
+      if (!b) return;
+      const k = rows[+b.dataset.del].k;
+      rows = /2$/.test(k) ? rows.filter(r => !/2$/.test(r.k)) : rows.filter((_, i) => i !== +b.dataset.del);
+      draw();
+    });
+    $('lg-add-e').addEventListener('click', () => { rows.push({ k: 'E', x: 0, y: Math.max(...rows.map(r => Number(r.y) || 0)) + 2 }); draw(); });
+    $('lg-add-2').addEventListener('click', () => {
+      const ph = rows.filter(r => /^[ABC]$/.test(r.k));
+      const off = 2 * Math.max(1, ...ph.map(r => Math.abs(Number(r.x) || 0))) + 1;
+      rows.push(...ph.map(r => ({ k: r.k + '2', x: Number(((Number(r.x) || 0) + off).toFixed(2)), y: r.y })));
+      draw();
+    });
+    ['lg-ew', 'lg-ewr', 'lg-ewd'].forEach(id => $(id).addEventListener('input', recalc));
+    $('lg-x').addEventListener('click', close);
+    $('lg-cancel').addEventListener('click', close);
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+    $('lg-ok').addEventListener('click', () => {
+      if (typeof UndoManager !== 'undefined') UndoManager.snapshot();
+      const d = draft();
+      for (const k of ['line_method', 'line_conductors', 'line_ew_type', 'line_ew_r_per_km', 'line_ew_od_mm']) comp.props[k] = d[k];
+      AppState.dirty = true;
+      close();
+      this.refresh(comp, true);
+    });
+    draw();
+    const first = $('lg-rows').querySelector('input');
+    if (first) first.focus();
+  },
+};
+if (typeof module !== 'undefined' && module.exports) module.exports = LineGeometry;
