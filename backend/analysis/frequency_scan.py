@@ -26,7 +26,7 @@ ranked in per unit ([FS1]).
 The network is the one the fundamental load flow energises ([FS4]): buses in
 a sourceless island are not scanned, and a voltage-regulating SVC takes the
 output the load flow solved ([FS5]). The model is positive-sequence and
-balanced: cable capacitance, frequency-dependent resistance and the
+balanced: capacitance of lines without a value for it, frequency-dependent resistance and the
 zero-sequence (triplen) network are not represented.
 """
 
@@ -162,12 +162,16 @@ def run_frequency_scan(project, bus_ids=None, h_max: float = 25.0,
                        if c.type != "vfd"]
                 for b in buses}
 
+    from .line_charging import line_shunts   # [O5]
+    line_b = {b: v[0] for b, v in line_shunts(components, adjacency, base_mva, f0).items()
+              if b in bus_idx}
+
     def shunts(h):
-        out = {}
+        out = {b: complex(0, h * v) for b, v in line_b.items() if v > 0}
         for b in buses:
             acc = bus_shunt_admittance(b, comps_at[b.id], base_mva, h, svc_q)
             if acc != 0:
-                out[b.id] = acc
+                out[b.id] = out.get(b.id, 0) + acc
         return out
 
     if not shunts(1.0):
@@ -187,7 +191,8 @@ def run_frequency_scan(project, bus_ids=None, h_max: float = 25.0,
         y2 = _shunt_admittance_at_h(c, base_mva, 2.0, svc_q.get(c.id))
         return y2.imag > y1.imag > 0
     has_cap = any(capacitive(c) for bid in live_ids for c in comps_at[bid]
-                  if c.type in ("capacitor_bank", "svc", "statcom"))
+                  if c.type in ("capacitor_bank", "svc", "statcom")) \
+        or any(v > 0 and b in live_ids for b, v in line_b.items())
     if not has_cap:
         warnings.append(
             "No capacitor banks / FACTS shunts in service on the live network "

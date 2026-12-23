@@ -495,6 +495,8 @@ def run_fault_analysis(project: ProjectData, fault_bus_id: str = None, fault_typ
         ikLL_angle = None
         ikLLG_angle = None
 
+        ice_a = None                    # [O5] set when Ik1 has no earth path
+
         # Three-phase fault: I"k3 = c * V_n / (sqrt(3) * |Z_eq|)
         if not fault_type or fault_type == "3phase":
             ik3_pu = c_factor / abs(z_eq) if abs(z_eq) > 1e-10 else 0
@@ -549,6 +551,23 @@ def run_fault_analysis(project: ProjectData, fault_bus_id: str = None, fault_typ
                 # No zero-sequence path exists (e.g. bus between delta windings)
                 # Z0 → ∞, so SLG fault current ≈ 0
                 ik1_ka = 0.0
+                # [O5] …except the capacitive current of the healthy phases,
+                # which is what earth-fault relays on such a network see.
+                if _bus_kv(bus) > 1.0:
+                    from .line_charging import capacitive_earth_fault
+                    _ice = capacitive_earth_fault(bus.id, components, adjacency,
+                                                  float(project.frequency or 50), c_factor)
+                    _miss = _ice["missing"]
+                    _mtxt = (f" {_miss} connected line{'s have' if _miss != 1 else ' has'} no "
+                             "capacitance entered, so the real current is higher.") if _miss else ""
+                    if _ice["ice_a"] > 0:
+                        ice_a = round(_ice["ice_a"], 2)
+                        study_warnings.append(
+                            f"No earthed neutral feeds this bus: an earth fault draws "
+                            f"{_ice['ice_a']:.1f} A capacitive (3ωC0·c·U/√3)." + _mtxt)
+                    elif _miss:
+                        study_warnings.append(
+                            "No earthed neutral feeds this bus, so Ik1 is only capacitive." + _mtxt)
 
         # Line-to-line fault: I"kLL = c * V_n / |Z1 + Z2|
         if not fault_type or fault_type == "ll":
@@ -784,6 +803,7 @@ def run_fault_analysis(project: ProjectData, fault_bus_id: str = None, fault_typ
             branches=branches,
             network_topology="meshed" if meshed else "radial",
             topology_warnings=study_warnings or None,
+            ice_a=ice_a,
             thevenin_basis=thevenin_basis,
         )
 

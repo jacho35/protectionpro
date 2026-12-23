@@ -126,6 +126,8 @@ D_e=658.87\sqrt{\frac{\rho}{f}}\ \text{m}$$
 $$z_{ii}=R_i+\pi^2f\,10^{-4}+j\,4\pi f\,10^{-4}\ln\frac{D_e}{GMR_i},\qquad z_{ij}=\pi^2f\,10^{-4}+j\,4\pi f\,10^{-4}\ln\frac{D_e}{D_{ij}}$$
 <p>Earth wires are eliminated (Kron reduction) and the line is taken as transposed. The geometric mean radius comes from the strand positions. For single-layer ACSR (6/1: Squirrel to Hare) it is 0.30 of the radius, from published reactances, because the steel core is magnetised. That value applies near rated current; at low current the reactance is up to 0.013 Ω/km lower. A typical structure is assumed until one is chosen, and the results say so.</p>
 <p>With <strong>entered values</strong> the soil resistivity enters $Z_{0m}$ only: the line's own $Z_{0s}$ is used as entered, so give the resistivity that $Z_{0s}$ was calculated at.</p>
+<h4>Line capacitance</h4>
+<p>A line with a known capacitance puts half of it at each end bus in the load flow, unbalanced, harmonic and frequency-scan studies. On an unearthed network the series model gives $I_{k1}=0$; the fault study then reports the capacitive current of the connected lines, $I_{CE}=3\omega C_0\,cU_n/\sqrt3$. Lines with no capacitance value are counted in the note, because the real current is then higher.</p>
 <h4>Conductor operating temperature</h4>
 <p>Underground cable libraries quote resistance hot (90 °C XLPE, 70 °C PVC) while overhead conductors are quoted at 20 °C. Every engine therefore sees an overhead line's resistance corrected once, when the project is built:</p>
 $$R(T)=R_{20}\left[1+\alpha\,(T-20)\right]$$
