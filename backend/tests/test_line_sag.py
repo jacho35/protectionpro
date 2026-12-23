@@ -36,21 +36,24 @@ def test_hand_value_from_the_audit():
 
 
 def test_no_temperature_change_changes_nothing():
-    r = LS.line_sag({**HARE, "rating_conductor_c": 15})
+    r = LS.line_sag({**HARE, "sag_ref_c": 50, "rating_conductor_c": 50})
     assert r["sag_max_temp_m"] == pytest.approx(r["sag_ref_m"], rel=1e-6)
 
 
-@pytest.mark.parametrize("kv,place,need", [(0.4, "rural", 4.9), (11, "road", 6.3), (22, "rural", 5.2), (33, "township", 5.5),
-                                           (66, "road", 6.9), (132, "rural", 6.3), (275, "rural", None)])
+@pytest.mark.parametrize("kv,place,need", [
+    (0.4, "rural", 4.9), (0.4, "road", 6.1), (6.6, "rural", 5.5), (11, "rural", 5.5), (11, "road", 6.3), (22, "rural", 5.5),
+    (22, "township", 5.5), (22, "road", 6.4), (22, "line", 0.9), (33, "rural", 5.5), (66, "rural", 5.7), (66, "road", 6.9),
+    (88, "building", 3.4), (132, "rural", 6.3), (132, "road", 7.5), (275, "rural", 7.4), (400, "road", 9.3), (765, "rural", 10.4),
+    (20, "road", 6.4), (800, "rural", None)])
 def test_clearance_table(kv, place, need):
     assert LS.required_clearance(kv, place) == need
 
 
 def test_limit_temperature_is_where_the_clearance_is_just_met():
-    r = LS.line_sag({**HARE, "sag_span_m": 150, "sag_attach_m": 8.3})
-    assert r["clearance_ok"] is False and 15 < r["limit_temp_c"] < 75
-    at = LS.line_sag({**HARE, "sag_span_m": 150, "sag_attach_m": 8.3, "rating_conductor_c": r["limit_temp_c"]})
-    assert at["clearance_m"] == pytest.approx(5.2, abs=1e-3)
+    r = LS.line_sag({**HARE, "sag_span_m": 150, "sag_attach_m": 8.6})
+    assert r["clearance_ok"] is False and 50 < r["limit_temp_c"] < 75
+    at = LS.line_sag({**HARE, "sag_span_m": 150, "sag_attach_m": 8.6, "rating_conductor_c": r["limit_temp_c"]})
+    assert at["clearance_m"] == pytest.approx(5.5, abs=1e-3)
 
 
 def test_impossible_clearance_says_so():
@@ -68,3 +71,9 @@ def test_derived_mass_matches_eskom_where_both_exist():
 def test_refused_input(bad):
     with pytest.raises(LS.SagError):
         LS.line_sag({**HARE, **bad})
+
+
+def test_clearance_is_never_checked_below_50_c():
+    """SANS 10280-1 9.1.1. The line may be rated lower; its clearance may not be."""
+    a, b = (LS.line_sag({**HARE, "sag_attach_m": 9, "rating_conductor_c": t}) for t in (35, 50))
+    assert a["clearance_m"] == b["clearance_m"] and any("50 °C" in n for n in a["notes"]) and not b["notes"]

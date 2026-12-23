@@ -35,14 +35,19 @@ _MECH = {"acsr_squirrel": (24.48, 85.2, 8.02), "acsr_fox": (42.8, 149, 13.1), "a
          "acsr_goat": (399.98, 1500, 136), "acsr_tern": (431.6, 1340, 98.7), "acsr_zebra": (484.48, 1630, 133)}
 _STEEL = {"6/1": (1, None), "6/7": (7, 1.57), "30/7": (7, None)}      # wires, diameter (None = as Al)
 
-# Minimum clearance (m): highest voltage kV -> outside townships, in townships,
-# roads / railways, buildings. Electrical Machinery Regulations table (1988,
-# reg. 15); SANS 10280-1 governs under the 2011 regulations.
-CLEARANCES = ((1.1, 4.9, 5.5, 6.1, 3.0), (7.2, 5.0, 5.5, 6.2, 3.0), (12, 5.1, 5.5, 6.3, 3.0),
-              (24, 5.2, 5.5, 6.4, 3.0), (36, 5.3, 5.5, 6.5, 3.0), (48, 5.4, 5.5, 6.6, 3.0),
-              (72, 5.7, 5.7, 6.9, 3.2), (100, 5.9, 5.9, 7.1, 3.4), (145, 6.3, 6.3, 7.5, 3.8))
-PLACES = {"rural": (1, "above ground outside townships"), "township": (2, "above ground in townships"),
-          "road": (3, "above roads, railways and tramways")}
+# Minimum vertical clearance (m) by nominal voltage: ground in all areas; proclaimed
+# and township roads and railways; buildings, structures and vegetation; other power
+# and telecommunication lines. SANS 10280-1:2017 (Ed 2.1) Table E.1; up to 1.1 kV
+# Table E.2, bare conductor.
+CLEARANCES = ((1.1, 4.9, 6.1, 3.0, 0.6), (6.6, 5.5, 6.2, 3.0, 0.7), (11, 5.5, 6.3, 3.0, 0.8), (22, 5.5, 6.4, 3.0, 0.9),
+              (33, 5.5, 6.5, 3.0, 1.0), (44, 5.5, 6.6, 3.0, 1.1), (66, 5.7, 6.9, 3.2, 1.4), (88, 5.9, 7.1, 3.4, 1.6),
+              (132, 6.3, 7.5, 3.8, 2.0), (220, 7.0, 8.2, 4.5, 2.7), (275, 7.4, 8.6, 4.9, 3.1), (330, 7.8, 9.0, 5.3, 3.5),
+              (400, 8.1, 9.3, 5.6, 3.8), (765, 10.4, 11.6, 8.5, 6.1))
+# "township" is kept for saved projects: the standard has one ground value for all areas.
+PLACES = {"rural": (1, "above ground"), "township": (1, "above ground"),
+          "road": (2, "above roads and railways"), "building": (3, "to buildings and vegetation"),
+          "line": (4, "to other power and telecommunication lines")}
+MIN_CLEARANCE_TEMP_C = 50.0      # SANS 10280-1 9.1.1: design temperature, not less than 50 C
 DEFAULT_C, DEFAULT_REF_C = 1425.0, 15.0
 
 
@@ -51,9 +56,8 @@ class SagError(ValueError):
 
 
 def required_clearance(kv: float, place: str) -> float | None:
-    """None above 132 kV nominal (outside the table held here)."""
-    um = kv * 12 / 11 if kv > 1.1 else kv      # 11 -> 12, 22 -> 24, 66 -> 72, 132 -> 144 (145)
-    row = next((r for r in CLEARANCES if um <= r[0] + 1e-9), None)
+    """None above 765 kV. A voltage between two rows takes the higher row."""
+    row = next((r for r in CLEARANCES if kv <= r[0] * 1.001), None)
     return row[PLACES[place][0]] if row else None
 
 
@@ -103,8 +107,9 @@ def line_sag(props: dict) -> dict:
     if not 100 <= c_ref <= 3000:
         raise SagError("The catenary constant C must be between 100 and 3000 m.")
     t_ref = _num(props.get("sag_ref_c"), DEFAULT_REF_C)
-    t_max = _num(props.get("rating_conductor_c"), 75.0) or 75.0
-    if t_max < t_ref:
+    t_line = _num(props.get("rating_conductor_c"), 75.0) or 75.0
+    t_max = max(t_line, MIN_CLEARANCE_TEMP_C)
+    if t_line < t_ref:
         raise SagError("The maximum conductor temperature is below the stringing temperature.")
     kv = _num(props.get("voltage_kv"), 11.0) or 11.0
     place = props.get("sag_place") if props.get("sag_place") in PLACES else "rural"
@@ -127,6 +132,8 @@ def line_sag(props: dict) -> dict:
         "place": PLACES[place][1], "required_m": required_clearance(kv, place),
         "clearance_m": None, "clearance_ok": None, "limit_temp_c": None, "notes": [],
     }
+    if t_line < t_max:
+        out["notes"].append(f"checked at {t_max:g} °C: SANS 10280-1 does not allow a lower temperature for clearances")
     if m["derived"]:
         out["notes"].append("mass and area are calculated from the strands; the strength is not known")
     if out["required_m"] is None:

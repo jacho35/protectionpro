@@ -31,7 +31,7 @@ import bisect
 import math
 
 from .line_rating import _cond, _num
-from .line_sag import DEFAULT_C, DEFAULT_REF_C, G, PLACES, SagError, mechanical, required_clearance
+from .line_sag import DEFAULT_C, DEFAULT_REF_C, G, MIN_CLEARANCE_TEMP_C, PLACES, SagError, mechanical, required_clearance
 
 MAX_GROUND, MAX_POLES, MAX_ITEMS = 5000, 400, 200
 COLD_C, HOT_LIMIT_C = -5.0, 100.0
@@ -155,8 +155,9 @@ def line_profile(props: dict) -> dict:
     kv = _num(props.get("voltage_kv"), 11.0) or 11.0
     c_line = _num(props.get("sag_c_m"), DEFAULT_C) or DEFAULT_C
     t_ref = _num(props.get("sag_ref_c"), DEFAULT_REF_C)
-    t_max = _num(props.get("rating_conductor_c"), 75.0) or 75.0
-    if t_max < t_ref:
+    t_line = _num(props.get("rating_conductor_c"), 75.0) or 75.0
+    t_max = max(t_line, MIN_CLEARANCE_TEMP_C)
+    if t_line < t_ref:
         raise SagError("The maximum conductor temperature is below the stringing temperature.")
     if t_max > 150:
         raise SagError("The maximum conductor temperature must be 150 °C or less.")
@@ -284,6 +285,8 @@ def line_profile(props: dict) -> dict:
         notes.append(f"no ground clearance is held for {kv:g} kV: check SANS 10280-1")
     if any(o["required_m"] is None for s in out_spans for o in s["objects"]):
         notes.append("an object without a required clearance is shown but not judged")
+    if t_line < t_max:
+        notes.append(f"checked at {t_max:g} °C: SANS 10280-1 does not allow a lower temperature for clearances")
     if m["derived"]:
         notes.append("mass and area are calculated from the strands; the strength is not known")
     feeder = (_num(props.get("length_km"), 0) or 0) * 1000

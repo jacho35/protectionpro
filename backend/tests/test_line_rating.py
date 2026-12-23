@@ -76,3 +76,12 @@ def test_saved_value_is_restored_on_dump():
 def test_refused_conditions(bad):
     with pytest.raises(LR.RatingError):
         LR.line_rating(calc(**bad))
+
+
+@pytest.mark.parametrize("cid,amps", [("acsr_fox", 162), ("acsr_mink", 227), ("acsr_hare", 312), ("acsr_wolf", 405), ("acsr_zebra", 745)])
+def test_sans_deterministic_basis(cid, amps):
+    """SANS 10280-1 8.3: 40 C, 0.6 m/s, 1000 W/m2, 0.8. Typed conditions are ignored."""
+    p = line_props(cid, 1, 22, rating_basis="sans", rating_ambient_c=10, rating_sun_w_m2=0)
+    assert LR.line_rating(p)["amps"] == pytest.approx(amps, abs=1)
+    c = _size(net(p, 22, load={"rated_kva": 1000, "power_factor": .95}), ambient_temp_c=20)
+    assert c["derated_ampacity_a"] == pytest.approx(amps, abs=1)

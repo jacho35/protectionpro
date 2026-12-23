@@ -911,15 +911,19 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 - **IEC option.** Results modal ▸ Limits: IEEE 519-2014, or IEC (IEC 61000-3-6 planning levels at MV/HV, IEC 61000-2-4 Class 2 at LV, per order), saved as `harmonicsLimits`. Filter sizing stays on IEEE 519.
 - No saved project has a VFD. +15 tests in `test_harmonics_review_fixes.py`. Cache-bust `3.5.152 → 3.5.153`.
 
+### Overhead line clearances to SANS 10280-1:2017 (2026-12-23)
+- The clearance table was the 1988 regulation one: up to 0.5 m too low outside townships from 6.6 to 44 kV. Now SANS 10280-1:2017 Tables E.1 and E.2, to 765 kV, checked at 50 °C or more (9.1.1).
+- Rating basis *SANS 10280-1*: the deterministic weather of clause 8.3. The default stays Eskom Rate A.
+
 ### Overhead line profile, stage 1 (2026-12-23)
 - `line_profile.py` + `line-profile.js`: ground profile from a survey (distance / level or X, Y, level), poles, strain sections, roads and townships, objects crossed. Sag and clearance per span at the hottest conductor, and the highest temperature at which every clearance holds.
 - Fixed with it: undo / redo after the conductor-position and sag dialogs lost the edit (the snapshot was taken before the change), and both left old results on screen. `UndoManager.amend()` keeps values written back by a calculation in the same undo step.
-- Stage 2 (open): wind and cold cases, creep, swing, uplift, wind and weight spans, stringing tables, PDF profile. Needs the wind pressures and tension limits of SANS 10280-1 or Eskom 240-75884040.
+- Stage 2 (open): wind and cold cases, creep, swing, uplift, wind and weight spans, stringing tables, PDF profile.
 - Stage 3 (open): drag poles, automatic pole spotting, 3D view, ground from DXF contours.
 
 ### Sag and clearance check, one level span (2026-12-23)
 - `line_sag.py` + dialog: catenary sag, change-of-state tension on Eskom moduli, clearance at the hottest conductor temperature, and the highest temperature at which the clearance holds (the figure the rating needs).
-- Not done: ruling span, sloping ground, wind / ice, creep, structure loading. Confirm the clearance table against the current SANS 10280-1.
+- Not done: ruling span, sloping ground, wind / ice, creep, structure loading.
 
 ### LV aerial bundled conductor (2026-12-23)
 - Eight SANS 1418 supporting-core bundles, 16 to 150 mm² (CBi-electric: african cables, rated in 35 °C still air), in the overhead library: datasheet R, X and rating at 90 °C. Z0 is the four-core loop with the whole return in the neutral core. XLPE end-of-fault temperature, k = 86, overload check as for cable; never recommended in place of a bare line or the reverse.

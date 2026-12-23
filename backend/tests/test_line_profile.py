@@ -114,7 +114,7 @@ def test_strain_pole_separates_tensions():
 def test_road_zone_raises_the_requirement_only_there():
     z = {"zones": [{"from": 40, "to": 60, "place": "road"}]}
     r = run([(0, 9), (100, 9), (200, 9)], extra=z)
-    assert [s["required_m"] for s in r["spans"]] == [6.4, 5.2]
+    assert [s["required_m"] for s in r["spans"]] == [6.4, 5.5]
     assert "roads" in r["spans"][0]["place"]
     assert 40 <= r["spans"][0]["clearance_at_m"] <= 60
 
@@ -130,10 +130,10 @@ def test_object_crossed():
 
 def test_limit_temperature_just_meets_the_worst_span():
     g = [[0, 100], [150, 101.4], [420, 100]]
-    p = [(0, 8), (140, 8), (290, 8), (420, 8)]
+    p = [(0, 8.9), (140, 8.9), (290, 8.9), (420, 8.9)]
     r = run(p, g)
-    assert r["ok"] is False and 0 < r["limit_temp_c"] < 75
-    at = run(p, g, rating_conductor_c=max(15, r["limit_temp_c"]))
+    assert r["ok"] is False and 50 < r["limit_temp_c"] < 75
+    at = run(p, g, rating_conductor_c=r["limit_temp_c"])
     assert min(s["clearance_m"] - s["required_m"] for s in at["spans"]) == pytest.approx(0, abs=0.01)
 
 
@@ -147,8 +147,8 @@ def test_datum_and_direction_do_not_matter():
         assert q["limit_temp_c"] == a["limit_temp_c"]
 
 
-def test_above_132_kv_is_not_judged():
-    r = run([(0, 25), (200, 25)], voltage_kv=275)
+def test_above_765_kv_is_not_judged():
+    r = run([(0, 25), (200, 25)], voltage_kv=800)
     assert r["ok"] is None and r["limit_temp_c"] is None
 
 
