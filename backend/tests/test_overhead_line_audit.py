@@ -52,6 +52,8 @@ class TestO3O7Library:
         block = js.split("const STANDARD_OVERHEAD_LINES = [", 1)[1].split("];", 1)[0]
         rows = {}
         for line in block.strip().splitlines():
+            if line.strip().startswith("//"):
+                continue
             obj = re.sub(r"(\w+): ", r'"\1": ', line.strip().rstrip(",")).replace("'", '"')
             d = json.loads(obj)
             rows[d["id"]] = d

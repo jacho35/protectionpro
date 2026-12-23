@@ -15,7 +15,7 @@
 // App version = 1.<PR number>b — set to the number of the PR that ships the change
 // (CLAUDE.md › Development Workflow). It also stamps saved study results, so
 // every bump marks results from older builds as stale.
-const APP_VERSION = '2.834';
+const APP_VERSION = '2.835';
 
 // Way poles (DB schedule, GA, drawings): '1P' live + neutral; '2P' live + neutral, or two
 // phases (L–L) when `phase` is a pair RW / WB / BR; '3P' R W B; '4P' R W B + neutral.
@@ -301,6 +301,16 @@ const STANDARD_OVERHEAD_LINES = [
   { id: 'aaac_100', name: 'AAAC 100 mm²', material: 'AAAC', size_mm2: 100, strands: '19', wire_mm: 2.59, od_mm: 12.95, r_per_km: 0.3388, x_per_km: 0.351, r0_per_km: 0.4868, x0_per_km: 1.229, rated_amps: 346 },
   { id: 'aaac_150', name: 'AAAC 150 mm²', material: 'AAAC', size_mm2: 150, strands: '19', wire_mm: 3.17, od_mm: 15.85, r_per_km: 0.2222, x_per_km: 0.336, r0_per_km: 0.3702, x0_per_km: 1.176, rated_amps: 454 },
   { id: 'aaac_200', name: 'AAAC 200 mm²', material: 'AAAC', size_mm2: 200, strands: '19', wire_mm: 3.66, od_mm: 18.3, r_per_km: 0.1657, x_per_km: 0.325, r0_per_km: 0.3137, x0_per_km: 1.138, rated_amps: 550 },
+  // LV aerial bundled conductor, SANS 1418 supporting-core bundle, 0.6/1 kV XLPE.
+  // R20, X and rating (90 °C, 30 °C air) from the supplier datasheet. R0/X0 = the
+  // phase cores with the whole return in the supporting neutral core.
+  { id: 'abc_25', name: 'ABC 3×25 + 54.6 mm²', material: 'ABC', size_mm2: 25, strands: 'abc', wire_mm: 0, od_mm: 33.0, r_per_km: 1.2, x_per_km: 0.09, r0_per_km: 3.09, x0_per_km: 0.3323, rated_amps: 111 },
+  { id: 'abc_35', name: 'ABC 3×35 + 54.6 mm²', material: 'ABC', size_mm2: 35, strands: 'abc', wire_mm: 0, od_mm: 35.5, r_per_km: 0.868, x_per_km: 0.09, r0_per_km: 2.758, x0_per_km: 0.3292, rated_amps: 138 },
+  { id: 'abc_50', name: 'ABC 3×50 + 54.6 mm²', material: 'ABC', size_mm2: 50, strands: 'abc', wire_mm: 0, od_mm: 38.0, r_per_km: 0.641, x_per_km: 0.084, r0_per_km: 2.531, x0_per_km: 0.3248, rated_amps: 168 },
+  { id: 'abc_70', name: 'ABC 3×70 + 54.6 mm²', material: 'ABC', size_mm2: 70, strands: 'abc', wire_mm: 0, od_mm: 42.5, r_per_km: 0.443, x_per_km: 0.083, r0_per_km: 2.333, x0_per_km: 0.3243, rated_amps: 213 },
+  { id: 'abc_95', name: 'ABC 3×95 + 54.6 mm²', material: 'ABC', size_mm2: 95, strands: 'abc', wire_mm: 0, od_mm: 46.5, r_per_km: 0.32, x_per_km: 0.08, r0_per_km: 2.21, x0_per_km: 0.3233, rated_amps: 258 },
+  { id: 'abc_120', name: 'ABC 3×120 + 70 mm²', material: 'ABC', size_mm2: 120, strands: 'abc', wire_mm: 0, od_mm: 50.5, r_per_km: 0.253, x_per_km: 0.078, r0_per_km: 1.753, x0_per_km: 0.3179, rated_amps: 300 },
+  { id: 'abc_150', name: 'ABC 3×150 + 70 mm²', material: 'ABC', size_mm2: 150, strands: 'abc', wire_mm: 0, od_mm: 52.5, r_per_km: 0.206, x_per_km: 0.077, r0_per_km: 1.706, x0_per_km: 0.3184, rated_amps: 339 },
 ];
 
 // Structures the line geometry can start from. Coordinates and sources live in
@@ -1703,7 +1713,7 @@ const FIELD_INFO = {
   'cable.line_structure': 'Pole-top layout. D-DT entries use the phase spacing on the Eskom drawing; the others are typical layouts, not from a drawing. Heights are averages above ground and only affect capacitance.',
   'cable.line_gmd_m': 'Geometric mean of the three phase-to-phase distances: ∛(D_ab · D_bc · D_ca).',
   'cable.line_height_m': 'Average conductor height above ground: attachment height less two thirds of the sag. Blank = 9 m. Affects capacitance only.',
-  'cable.construction': 'How this feeder is built.\n• Underground Cable — insulated Cu/Al cable; the Cable Type library and the IEC 60364-5-52 installed-ampacity calculator (installation method, ambient/grouping derating) apply.\n• Overhead Line — bare ACSR/AAAC conductor; the Conductor library provides the conductor with its reactance and current rating (75 °C conductor, 30 °C ambient; valid only if the line clearances allow 75 °C). The IEC install-method ampacity derating does not apply. Choose a conductor: without one the line keeps the default cable impedance and the studies stop.\nBoth types feed the same R/X/rating into the fault and load-flow engines, so switching type only changes which selector + defaults you see.',
+  'cable.construction': 'How this feeder is built.\n• Underground Cable — insulated Cu/Al cable; the Cable Type library and the IEC 60364-5-52 installed-ampacity calculator (installation method, ambient/grouping derating) apply.\n• Overhead Line — bare ACSR/AAAC conductor, or LV aerial bundled conductor (ABC); the Conductor library provides the conductor with its reactance and current rating (75 °C conductor, 30 °C ambient; valid only if the line clearances allow 75 °C). The IEC install-method ampacity derating does not apply. Choose a conductor: without one the line keeps the default cable impedance and the studies stop.\nBoth types feed the same R/X/rating into the fault and load-flow engines, so switching type only changes which selector + defaults you see.',
   'cable.r_per_km':    'Default R = 0.1 Ω/km — typical for 240mm² Cu XLPE cable at 90°C.\nSource: IEC 60502-2 Table 2 — conductor resistance values.',
   'cable.x_per_km':    'Default X = 0.08 Ω/km — typical reactance for XLPE cables in trefoil.\nSource: IEC 60502-2 Annex C — cable reactance values.',
   'cable.rated_amps':  'Default 400A — typical rating for medium-voltage distribution cable.\nSource: IEC 60502 / IEC 60364-5-52 — current-carrying capacity tables.',

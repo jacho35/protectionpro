@@ -74,6 +74,7 @@ def _cond(oid):
 
 def is_calc(props) -> bool:
     return (str(props.get("construction", "")).strip().lower() == "overhead"
+            and not str(props.get("overhead_type") or "").startswith("abc_")
             and str(props.get("rating_basis") or "") == "calc")
 
 
@@ -88,6 +89,8 @@ def conditions(props) -> dict:
 def line_rating(props) -> dict:
     """Rating of one feeder for its own conditions."""
     cond = _cond(props.get("overhead_type"))
+    if cond is not None and cond["material"] == "ABC":
+        raise RatingError("Bundled conductor uses its datasheet rating.")
     if cond is None:
         raise RatingError("Choose a conductor: the rating needs its diameter and resistance.")
     c = conditions(props)
