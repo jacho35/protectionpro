@@ -911,9 +911,13 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 - **IEC option.** Results modal ▸ Limits: IEEE 519-2014, or IEC (IEC 61000-3-6 planning levels at MV/HV, IEC 61000-2-4 Class 2 at LV, per order), saved as `harmonicsLimits`. Filter sizing stays on IEEE 519.
 - No saved project has a VFD. +15 tests in `test_harmonics_review_fixes.py`. Cache-bust `3.5.152 → 3.5.153`.
 
+### Line profile: structure pick list (2026-12-23)
+- Structure and pole for intermediate, strain and end poles, from a table on the server (`templates/line_structures.json`, not in git). Checks wind and weight span, span for conductor spacing and attachment height. A pole listed with 0 may not be used.
+- Not done: a structure per pole, line angles.
+
 ### Overhead line profile, stage 2: load cases (2026-12-23)
 - `line_loads.py`: ultimate wind and cold-with-wind tension, vibration (C) limits, blowout, wind and weight spans, uplift, stringing table with an entered creep allowance. `line-profile-report.js`: PDF.
-- Not done: Eskom 240-75884040 Annex B limits as a pick list (typed for now), ice, wind at other angles, line angles, creep from conductor data, comparison with a PLS-CADD project.
+- Not done: ice, wind at other angles, line angles, creep from conductor data, comparison with a PLS-CADD project.
 
 ### Overhead line clearances to SANS 10280-1:2017 (2026-12-23)
 - The clearance table was the 1988 regulation one: up to 0.5 m too low outside townships from 6.6 to 44 kV. Now SANS 10280-1:2017 Tables E.1 and E.2, to 765 kV, checked at 50 °C or more (9.1.1).

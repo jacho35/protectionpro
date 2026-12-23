@@ -33,7 +33,7 @@ from __future__ import annotations
 import bisect
 import math
 
-from .line_loads import load_cases
+from .line_loads import StructureError, load_cases
 from .line_rating import _cond, _num
 from .line_sag import DEFAULT_C, DEFAULT_REF_C, G, MIN_CLEARANCE_TEMP_C, PLACES, SagError, mechanical, required_clearance
 
@@ -276,9 +276,12 @@ def line_profile(props: dict) -> dict:
                           "sag_ref_m": s["h"] * dr / s["L"] - _y(c_ref, low_ref, dr),
                           "clearance_m": wst["clearance_m"], "clearance_at_m": wst["d"], "required_m": wst["required_m"],
                           "place": PLACES[wst["place"]][1], "objects": obj, "ok": ok})
-    loads = load_cases(sections=sections, spans=spans, poles=poles, cond=cond, mech=m, w=w, ae=ae, t_ref=t_ref, t_max=t_max,
-                       kv=kv, prof=prof, num=_num, low_point=_low_point,
-                       solve=lambda s, dt, w2, sp2: section_tension(s["h_ref"], s["geo"], w, ae, m["beta"], dt, w2, sp2))
+    try:
+        loads = load_cases(sections=sections, spans=spans, poles=poles, cond=cond, mech=m, w=w, ae=ae, t_ref=t_ref, t_max=t_max,
+                           kv=kv, prof=prof, num=_num, low_point=_low_point,
+                           solve=lambda s, dt, w2, sp2: section_tension(s["h_ref"], s["geo"], w, ae, m["beta"], dt, w2, sp2))
+    except StructureError as e:
+        raise SagError(str(e)) from None
     for s, o, b in zip(spans, out_spans, loads["spans"]):
         o.update(b)
         sags = []
@@ -321,7 +324,7 @@ def line_profile(props: dict) -> dict:
     for s, extra in zip(secs, loads["sections"]):
         s.update(extra)
     fails = [s for s in out_spans if s["ok"] is False]
-    all_ok = not fails and all(c["ok"] for c in loads["checks"])
+    all_ok = not fails and loads["complete"] and all(c["ok"] for c in loads["checks"])
     return {"conductor": cond["name"], "t_ref_c": t_ref, "t_max_c": t_max, "voltage_kv": kv,
             "ok": None if not judged else not fails, "failing_spans": len(fails), "limit_temp_c": limit,
             "route_m": poles[-1]["d"] - poles[0]["d"], "conductor_m": length,

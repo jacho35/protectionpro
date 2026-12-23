@@ -283,4 +283,5 @@ backend/
 
 - `line-geometry.js`: overhead line impedance block and conductor-position dialog; calls `/analysis/line-constants`.
 - `line-profile.js`: Line profile dialog of an overhead feeder (`props.line_profile`); `parseGround`, `spacePoles` and `svg` are node-tested (`testing/unit/lineprofile.test.js`). No physics: calls `/analysis/line-profile`.
+- Structure limits of the Line profile: `backend/analysis/line_structures.py` reads `line_structures.json` from the template folder (kept out of git: the source table may not be published). Tests use a synthetic table.
 - `line-profile-report.js`: PDF of the Line profile dialog's last result (`LineProfileReport.export` returns the jsPDF document).

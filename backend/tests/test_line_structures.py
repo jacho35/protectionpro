@@ -1,0 +1,101 @@
+"""Structure table: synthetic values only (the real table is not in the repository)."""
+import json
+
+import pytest
+
+from backend.analysis import line_structures as ST
+from backend.analysis.line_sag import SagError
+from backend.tests.test_line_profile import run
+
+TABLE = {"source": "Test table", "c_max_m": 1425, "conductors": {"acsr_hare": "h", "acsr_fox": "f"}, "planting_m": {"11": 1.8, "12": 2.0},
+         "groups": {"h": {"I1": {"name": "Inter", "kind": "int", "span33_m": 90, "span22_m": 150, "poles": [[11, 160, 110, 200], [12, 160, 95, 0], [12, 180, 130, 260]]},
+                          "S1": {"name": "Strain", "kind": "strain", "span33_m": 200, "span22_m": 400, "poles": [[11, 160, 300, 500], [12, 160, -1, 500]]},
+                          "E1": {"name": "End", "kind": "end", "span33_m": 200, "span22_m": 400, "poles": [[11, 160, 55, 90]]},
+                          "Z": {"name": "None usable", "kind": "int", "span33_m": 1, "span22_m": 1, "poles": [[11, 160, 0, 0]]}},
+                    "f": {}}}
+
+
+@pytest.fixture(autouse=True)
+def folder(tmp_path, monkeypatch):
+    (tmp_path / "line_structures.json").write_text(json.dumps(TABLE))
+    monkeypatch.setenv("PP_DXF_TEMPLATES", str(tmp_path))
+    return tmp_path
+
+
+def named(r, name):
+    return {c["where"]: c for c in r["checks"] if c["name"] == name}
+
+
+def line(picks, h=9, **kw):
+    return run([(0, h), (100, h), {"d": 220, "h": h, "strain": True}, (300, h)], extra={"limits": picks}, **kw)
+
+
+ALL = {"int_pick": "I1|11|160", "str_pick": "S1|11|160", "end_pick": "E1|11|160"}
+
+
+def test_each_pole_class_takes_its_own_limits():
+    w = named(line(ALL), "Wind span")
+    assert {k: c["limit"] for k, c in w.items()} == {"pole 1": 55, "pole 2": 110, "pole 3": 300, "pole 4": 55}
+    assert w["pole 2"]["value"] == 110 and w["pole 2"]["ok"] and "Test table" in w["pole 2"]["source"]
+    assert {k: c["limit"] for k, c in named(line(ALL), "Weight span").items()}["pole 2"] == 200
+
+
+def test_unusable_poles_are_never_offered():
+    s = {x["id"]: x["poles"] for x in ST.options("acsr_hare")["structures"]}
+    assert s["I1"] == [[11, 160, 110, 200], [12, 180, 130, 260]] and s["S1"] == [[11, 160, 300, 500]] and "Z" not in s
+    assert ST.options("acsr_fox") == {"available": True, "source": "Test table", "structures": []}
+
+
+@pytest.mark.parametrize("pick", ["I1|12|160", "S1|11|160", "Z|11|160", "nope|11|160", "I1|13|160", "I1", "I1|x|y"])
+def test_a_choice_that_may_not_be_used_is_refused(pick):
+    """Zero, negative, wrong class, unknown: an error, never an unchecked pole."""
+    with pytest.raises(SagError, match="intermediate"):
+        line({**ALL, "int_pick": pick})
+
+
+def test_changed_conductor_or_voltage_is_refused():
+    for kw in ({"overhead_type": "acsr_fox"}, {"voltage_kv": 66}):
+        with pytest.raises(SagError):
+            line(ALL, h=20, **kw)
+
+
+def test_a_choice_beats_typed_numbers():
+    assert named(line({**ALL, "int_wind": 9999}), "Wind span")["pole 2"]["limit"] == 110
+
+
+def test_typed_strain_limits_still_cover_the_end_poles():
+    w = named(line({"str_wind": 70}), "Wind span")
+    assert set(w) == {"pole 1", "pole 3", "pole 4"}
+    w = named(line({"str_wind": 70, "end_wind": 45}), "Wind span")
+    assert w["pole 1"]["limit"] == 45 and w["pole 3"]["limit"] == 70
+
+
+def test_span_for_conductor_spacing_uses_the_tighter_end():
+    a = named(line(ALL), "Span for conductor spacing")
+    assert {k: c["limit"] for k, c in a.items()} == {"1 to 2": 150, "2 to 3": 150, "3 to 4": 400} and all(c["ok"] for c in a.values())
+    b = named(line(ALL, voltage_kv=33), "Span for conductor spacing")
+    assert b["1 to 2"]["limit"] == 90 and not b["1 to 2"]["ok"] and b["3 to 4"]["ok"]
+
+
+def test_attachment_must_be_reachable():
+    a = named(line(ALL, h=9.2), "Attachment height")
+    assert a["pole 2"]["limit"] == pytest.approx(9.2) and all(c["ok"] for c in a.values())
+    assert not named(line(ALL, h=9.3), "Attachment height")["pole 2"]["ok"]
+
+
+def test_tighter_stringing_than_the_table_is_said():
+    assert not any("C of" in n for n in line(ALL)["notes"])
+    assert any("1425 m" in n for n in line(ALL, sag_c_m=1600)["notes"])
+
+
+def test_no_table_on_the_server(folder):
+    (folder / "line_structures.json").unlink()
+    assert ST.options("acsr_hare") == {"available": False, "source": "", "structures": []}
+    r = line(ALL)
+    assert r["all_ok"] is False and not named(r, "Wind span")
+    assert any("not on this server" in n for n in r["notes"])
+
+
+def test_broken_file_counts_as_none(folder):
+    (folder / "line_structures.json").write_text("{")
+    assert ST.options("acsr_hare")["available"] is False
