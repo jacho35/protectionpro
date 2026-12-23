@@ -29,8 +29,8 @@ class DxfTooHeavy(DxfError):
     """It ran past the time or memory limit."""
 
 
-async def parse_in_worker(raw: bytes) -> bytes:
-    """parse_dxf(raw) as JSON bytes, from a limited child process."""
+async def parse_in_worker(raw: bytes, what: str = "plan") -> bytes:
+    """parse_dxf(raw), or read_terrain(raw) for what="terrain", as JSON bytes from a limited child process."""
     root = Path(__file__).resolve().parents[2]
     env = {k: v for k, v in os.environ.items() if k not in ("SECRET_KEY", "BOOTSTRAP_TOKEN")}
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(root), env.get("PYTHONPATH")]))
@@ -39,7 +39,7 @@ async def parse_in_worker(raw: bytes) -> bytes:
         with tempfile.TemporaryDirectory(prefix="ppdxf-") as tmp:
             env["TMPDIR"] = tmp
             proc = await asyncio.create_subprocess_exec(
-                sys.executable, "-m", "backend.analysis.dxf_worker", cwd=str(root), env=env,
+                sys.executable, "-m", "backend.analysis.dxf_worker", what, cwd=str(root), env=env,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
             try:
                 out, _ = await asyncio.wait_for(proc.communicate(raw), TIME_LIMIT_S)
@@ -65,9 +65,12 @@ def main() -> int:
         resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
     except (ImportError, ValueError, OSError):
         pass   # no such limit on this system
-    from .plan_dxf import parse_dxf
+    if sys.argv[1:] == ["terrain"]:
+        from .line_terrain import read_terrain as parse
+    else:
+        from .plan_dxf import parse_dxf as parse
     try:
-        out = json.dumps(parse_dxf(raw), ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        out = json.dumps(parse(raw), ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     except MemoryError:
         return 4
     except Exception as e:

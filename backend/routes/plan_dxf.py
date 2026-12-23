@@ -79,15 +79,25 @@ async def dxf_export(request: Request, db: Session = Depends(get_db), user: User
     )
 
 
-@router.post("/dxf-import")
-async def dxf_import(file: UploadFile = File(...)):
+async def _import(file: UploadFile, what: str) -> Response:
     raw = await file.read()
     if len(raw) > 60 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="DXF too large (60 MB limit).")
     try:
-        body = await parse_in_worker(raw)
+        body = await parse_in_worker(raw, what)
     except DxfTooHeavy as e:
         raise HTTPException(status_code=413, detail=f"That DXF is too heavy to import: {e}")
     except DxfError as e:
         raise HTTPException(status_code=400, detail=f"Could not read that DXF: {e}")
     return Response(body, media_type="application/json")
+
+
+@router.post("/dxf-import")
+async def dxf_import(file: UploadFile = File(...)):
+    return await _import(file, "plan")
+
+
+@router.post("/dxf-terrain")
+async def dxf_terrain(file: UploadFile = File(...)):
+    """Contours, 3D lines and spot heights of a survey drawing, for the ground of a line profile."""
+    return await _import(file, "terrain")

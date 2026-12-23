@@ -163,9 +163,9 @@ const LineProfile = {
           <label>Vibration dampers fitted<input type="checkbox" id="lp-damped"${this._w.damped ? ' checked' : ''}></label>
           <label>Creep allowance for stringing (°C)<input type="number" id="lp-creep" min="0" max="60" step="1" placeholder="none" value="${escHtml(String(this._w.creep_c))}"></label></div></details>
         <details open><summary>Ground</summary>
-          <p class="lg-help">One point on each line, in order along the line: distance and level, or X, Y and level, in metres. Paste from Excel or import a CSV file.</p>
+          <p class="lg-help">One point on each line, in order along the line: distance and level, or X, Y and level, in metres. Paste from Excel, import a CSV file, or draw the line on a survey drawing (DXF) with contours.</p>
           <textarea id="lp-ground" rows="6" spellcheck="false" aria-label="Ground points" placeholder="0&#9;102.5&#10;25&#9;103.1">${escHtml(this._w.text)}</textarea>
-          <div class="lg-btns"><button type="button" class="btn-small" id="lp-import">Import CSV…</button><input type="file" id="lp-file" accept=".csv,.txt" hidden></div>
+          <div class="lg-btns"><button type="button" class="btn-small" id="lp-import">Import CSV…</button><input type="file" id="lp-file" accept=".csv,.txt" hidden><button type="button" class="btn-small" id="lp-dxf">From survey DXF…</button><input type="file" id="lp-dxffile" accept=".dxf" hidden></div>
           <div id="lp-ginfo" class="prop-ampacity-summary"></div></details>
         <details open><summary>Poles</summary>
           <div class="lp-even"><label>Span up to (m)<input type="number" id="lp-span" min="5" step="5" value="100"></label><label>Attachment (m)<input type="number" id="lp-h" min="1" step="0.1" value="9"></label><button type="button" class="btn-small" id="lp-space">Space evenly</button></div>
@@ -399,6 +399,16 @@ const LineProfile = {
     return true;
   },
 
+  // The ground cut from a survey drawing. Distances start again at 0, so older rows may no longer fit.
+  async _useTerrain(r, atBends) {
+    const w = this._w;
+    if ((w.poles.length || w.zones.length || w.objects.length) && !(await UI.confirm(`This replaces the ground${atBends && w.poles.length ? ' and the poles' : ''}. Roads, objects and ${atBends ? 'other distances' : 'poles'} stay at the distances you gave. Check them after this. Continue?`, { okText: 'Replace' }))) return;
+    if (this._w !== w) return;
+    w.text = this.groundText(r.points); document.getElementById('lp-ground').value = w.text;
+    if (atBends) { w.poles = LineTerrain.polesFor(r, this._num(document.getElementById('lp-h').value) || 9); this._one = ''; this._before = ''; }
+    this._rows(); this._structRows(); this._changed(true);
+  },
+
   // Results while dragging: one calculation at a time, always followed by the latest position.
   async _live() {
     if (this._busy) { this._again = true; return; }
@@ -453,6 +463,11 @@ const LineProfile = {
       if (!f) return;
       if (f.size > 2e6) { UI.toast('That file is too large for a line profile (2 MB at most).', 'error'); return; }
       w().text = await f.text(); $('lp-ground').value = w().text; this._changed();
+    });
+    $('lp-dxf').addEventListener('click', () => $('lp-dxffile').click());
+    $('lp-dxffile').addEventListener('change', (e) => {
+      const f = e.target.files[0], comp = this._comp; e.target.value = '';
+      if (f) LineTerrain.open(f, (r, poles) => { if (this._comp === comp) this._useTerrain(r, poles); });
     });
     $('lp-space').addEventListener('click', async () => {
       const g = this.parseGround(w().text), span = this._num($('lp-span').value), h = this._num($('lp-h').value);
