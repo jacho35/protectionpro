@@ -15,7 +15,7 @@
 // App version = 1.<PR number>b — set to the number of the PR that ships the change
 // (CLAUDE.md › Development Workflow). It also stamps saved study results, so
 // every bump marks results from older builds as stale.
-const APP_VERSION = '2.836';
+const APP_VERSION = '2.837';
 
 // Way poles (DB schedule, GA, drawings): '1P' live + neutral; '2P' live + neutral, or two
 // phases (L–L) when `phase` is a pair RW / WB / BR; '3P' R W B; '4P' R W B + neutral.
@@ -302,8 +302,10 @@ const STANDARD_OVERHEAD_LINES = [
   { id: 'aaac_150', name: 'AAAC 150 mm²', material: 'AAAC', size_mm2: 150, strands: '19', wire_mm: 3.17, od_mm: 15.85, r_per_km: 0.2222, x_per_km: 0.336, r0_per_km: 0.3702, x0_per_km: 1.176, rated_amps: 454 },
   { id: 'aaac_200', name: 'AAAC 200 mm²', material: 'AAAC', size_mm2: 200, strands: '19', wire_mm: 3.66, od_mm: 18.3, r_per_km: 0.1657, x_per_km: 0.325, r0_per_km: 0.3137, x0_per_km: 1.138, rated_amps: 550 },
   // LV aerial bundled conductor, SANS 1418 supporting-core bundle, 0.6/1 kV XLPE.
-  // R20, X and rating (90 °C, 30 °C air) from the supplier datasheet. R0/X0 = the
+  // R20, X and rating (90 °C, 35 °C still air, shade) from the CBi-electric:
+  // african cables sheets (Feb 2026; 16 mm² May 2006). R0/X0 = the
   // phase cores with the whole return in the supporting neutral core.
+  { id: 'abc_16', name: 'ABC 3×16 + 54.6 mm²', material: 'ABC', size_mm2: 16, strands: 'abc', wire_mm: 0, od_mm: 29.3, r_per_km: 1.91, x_per_km: 0.091, r0_per_km: 3.8, x0_per_km: 0.3406, rated_amps: 87 },
   { id: 'abc_25', name: 'ABC 3×25 + 54.6 mm²', material: 'ABC', size_mm2: 25, strands: 'abc', wire_mm: 0, od_mm: 33.0, r_per_km: 1.2, x_per_km: 0.09, r0_per_km: 3.09, x0_per_km: 0.3323, rated_amps: 111 },
   { id: 'abc_35', name: 'ABC 3×35 + 54.6 mm²', material: 'ABC', size_mm2: 35, strands: 'abc', wire_mm: 0, od_mm: 35.5, r_per_km: 0.868, x_per_km: 0.09, r0_per_km: 2.758, x0_per_km: 0.3292, rated_amps: 138 },
   { id: 'abc_50', name: 'ABC 3×50 + 54.6 mm²', material: 'ABC', size_mm2: 50, strands: 'abc', wire_mm: 0, od_mm: 38.0, r_per_km: 0.641, x_per_km: 0.084, r0_per_km: 2.531, x0_per_km: 0.3248, rated_amps: 168 },
@@ -1701,7 +1703,7 @@ const FIELD_INFO = {
   'cable.circuit_spacing_m': 'Geometric mean distance between the two parallel circuits\' conductors (m) — the geometric mean of the nine inter-circuit conductor distances on a double-circuit tower. Smaller spacing means tighter zero-sequence coupling and a higher effective Z₀. Typical: 6–12 m on a transmission tower, about 2 m for two 11/22 kV circuits on one pole (the 8 m default is a tower figure — on an MV pole it understates the coupling and overstates earth-fault current by several %).\nUsed by: Fault Analysis, Unbalanced Load Flow (parallel Z₀ coupling, Auto mode — also for two overhead feeders drawn between the same buses).',
   'cable.soil_resistivity_ohm_m': 'Soil resistivity ρ (Ω·m) for Carson\'s earth-return depth D_e = 658.87·√(ρ/f). Higher resistivity pushes the return current deeper, increasing the mutual reactance between parallel circuits. Typical: 30 Ω·m wet clay, 100 Ω·m average soil, 1000 Ω·m dry sand/rock.\nWith Line Impedance set to a structure, positions or GMD it also sets the line\'s own Z₀. With entered values it sets the MUTUAL term only: the line’s own Z₀ (r0/x0) is used as entered. Enter the resistivity that Z₀ was calculated at — the library’s Z₀ is a nominal figure with no stated soil basis, so leave 100 Ω·m with library conductors, or enter both r0/x0 and ρ from one line-parameter study.\nUsed by: Fault Analysis, Unbalanced Load Flow (parallel Z₀ coupling, Auto mode).',
   'cable.z0_mutual_factor': 'Zero-sequence mutual/self impedance ratio Z₀m/Z₀s, entered directly (Manual mode). Typical shared-tower double circuits: 0.5–0.7. Capped at 0.95 — the mutual can never reach the self impedance.\nUsed by: Fault Analysis, Unbalanced Load Flow (parallel Z₀ coupling, Manual mode).',
-  'cable.rating_basis': 'Library: Eskom Rate A at a 75 °C conductor and 30 °C ambient; the sizing study adjusts it for its own ambient.\nCalculate for this line: IEEE 738 heat balance for the conditions below. Use it when the line clearances allow less than 75 °C, or for a site rating.\nUsed by: Load Flow (loading %), Cable Sizing, Contingency.',
+  'cable.rating_basis': 'Library: bare conductor is Eskom Rate A at a 75 °C conductor and 30 °C ambient; bundled conductor (ABC) is the CBi rating at 90 °C in 35 °C still air, in shade. The sizing study adjusts it for its own ambient.\nCalculate for this line: IEEE 738 heat balance for the conditions below. Use it when the line clearances allow less than 75 °C, or for a site rating.\nUsed by: Load Flow (loading %), Cable Sizing, Contingency.',
   'cable.rating_conductor_c': 'Highest conductor temperature the ground clearances allow (the templating temperature). Many older lines are templated at 50 °C, which roughly halves the rating in summer sun. Blank = 75 °C.',
   'cable.rating_ambient_c': 'Air temperature for the rating. Blank = 30 °C.',
   'cable.rating_wind_ms': 'Wind across the line. 0.6 m/s is the usual design value; 0 gives natural convection only. Blank = 0.6 m/s.',
@@ -3166,7 +3168,7 @@ const COMPONENT_DEFS = {
       { key: 'circuit_spacing_m', label: 'Circuit Spacing (GMD)', type: 'number', unit: 'm', min: 0.1, step: 0.5, section: 'fault', showWhen: { field: 'construction', values: ['overhead'] } },
       { key: 'soil_resistivity_ohm_m', label: 'Soil Resistivity', type: 'number', unit: 'Ω·m', min: 1, step: 10, section: 'fault', showWhen: { field: 'construction', values: ['overhead'] } },
       { key: 'z0_mutual_factor', label: 'Manual Z₀m / Z₀s Ratio', type: 'number', min: 0, max: 0.95, step: 0.05, section: 'fault', showWhen: { field: 'z0_coupling', values: ['manual'] } },
-      { key: 'rating_basis', label: 'Current Rating', type: 'select', section: 'cable_sizing', options: [{ value: '', label: 'Library (75 °C, 30 °C ambient)' }, { value: 'calc', label: 'Calculate for this line' }], showWhen: { field: 'construction', values: ['overhead'] } },
+      { key: 'rating_basis', label: 'Current Rating', type: 'select', section: 'cable_sizing', options: [{ value: '', label: 'Library rating' }, { value: 'calc', label: 'Calculate for this line' }], showWhen: { field: 'construction', values: ['overhead'] } },
       { key: 'rating_conductor_c', label: 'Max Conductor Temp', type: 'number', unit: '°C', min: 30, step: 5, placeholder: '75', clearable: true, section: 'cable_sizing', showWhen: { field: 'rating_basis', values: ['calc'], also: { field: 'construction', values: ['overhead'] } } },
       { key: 'rating_ambient_c', label: 'Ambient', type: 'number', unit: '°C', min: -20, step: 1, placeholder: '30', clearable: true, section: 'cable_sizing', showWhen: { field: 'rating_basis', values: ['calc'], also: { field: 'construction', values: ['overhead'] } } },
       { key: 'rating_wind_ms', label: 'Wind Speed', type: 'number', unit: 'm/s', min: 0, step: 0.1, placeholder: '0.6', clearable: true, section: 'cable_sizing', showWhen: { field: 'rating_basis', values: ['calc'], also: { field: 'construction', values: ['overhead'] } } },

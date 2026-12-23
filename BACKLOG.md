@@ -916,7 +916,7 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 - Not done: ruling span, sloping ground, wind / ice, creep, structure loading. Confirm the clearance table against the current SANS 10280-1.
 
 ### LV aerial bundled conductor (2026-12-23)
-- Seven SANS 1418 supporting-core bundles, 25 to 150 mm², in the overhead library: datasheet R, X and rating at 90 °C. Z0 is the four-core loop with the whole return in the neutral core. XLPE end-of-fault temperature, k = 86, overload check as for cable; never recommended in place of a bare line or the reverse.
+- Eight SANS 1418 supporting-core bundles, 16 to 150 mm² (CBi-electric: african cables, rated in 35 °C still air), in the overhead library: datasheet R, X and rating at 90 °C. Z0 is the four-core loop with the whole return in the neutral core. XLPE end-of-fault temperature, k = 86, overload check as for cable; never recommended in place of a bare line or the reverse.
 - Not done: MV ABC, self-supporting (equal-core) bundles, the street-light core, single-phase bundles.
 
 ### Heat-balance rating of overhead lines, O3 (2026-12-23)
