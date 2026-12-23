@@ -552,6 +552,7 @@ const Properties = {
           if (typeof UndoManager !== 'undefined') UndoManager.snapshot();
           Canvas.render();
           this.show(comp.id);
+          if (typeof LineGeometry !== 'undefined' && LineGeometry.RATING.includes(fieldKey)) LineGeometry.refreshRating(comp);
         }
       });
     });
@@ -690,6 +691,7 @@ const Properties = {
     if (!comp) return false;
     // Impedances calculated from the pole-top geometry
     if (typeof LineGeometry !== 'undefined' && LineGeometry.active(comp) && LineGeometry.OUTPUTS.includes(fieldKey)) return true;
+    if (typeof LineGeometry !== 'undefined' && fieldKey === 'rated_amps' && LineGeometry.ratingActive(comp)) return true;
     const leg = comp.type === 'changeover' && /^cb([12])_(.+)$/.exec(fieldKey);
     if (leg) {
       return this._libraryControlledFields.cb.includes(leg[2]) && !!comp.props[`cb${leg[1]}_standard_type`];
@@ -1327,6 +1329,12 @@ const Properties = {
     // Clearable override fields (e.g. generator Q limits): re-render on commit
     // so the "clear to auto" ✕ button appears/disappears with the value's
     // presence. Section expand state persists, so the panel doesn't jump.
+    // Before the clearable return below: the rating conditions are clearable.
+    if (comp.type === 'cable' && typeof LineGeometry !== 'undefined' && commit && LineGeometry.RATING.includes(field)
+        && (field === 'rating_basis' || LineGeometry.ratingActive(comp))) {
+      LineGeometry.refreshRating(comp);
+    }
+
     if (commit) {
       const _fdef = (COMPONENT_DEFS[comp.type]?.fields || []).find(f => f.key === field);
       // An owned field (sync.js) switches between "from plan" and "typed · Reset".
@@ -1967,7 +1975,10 @@ const Properties = {
         comp.props.rated_amps = line.rated_amps;
         // Overhead conductors are not voltage-rated — keep the feeder's voltage
         // (set by the connected bus / user), unlike the cable library.
-        if (typeof LineGeometry !== 'undefined') LineGeometry.refresh(comp, true);
+        if (typeof LineGeometry !== 'undefined') {
+          LineGeometry.refresh(comp, true);
+          if (LineGeometry.ratingActive(comp)) LineGeometry.refreshRating(comp);
+        }
       }
     } else if (libraryType === 'transformer') {
       const xfmr = STANDARD_TRANSFORMERS.find(t => t.id === typeId);

@@ -56,6 +56,32 @@ const LineGeometry = {
     }
   },
 
+  RATING: ['construction', 'rating_basis', 'rating_conductor_c', 'rating_ambient_c', 'rating_wind_ms', 'rating_sun_w_m2', 'rating_altitude_m', 'overhead_type'],
+
+  ratingActive(comp) {
+    return !!comp && comp.type === 'cable' && comp.props.construction === 'overhead' && comp.props.rating_basis === 'calc';
+  },
+
+  // Recalculate the heat-balance rating after an edit and put it on the feeder.
+  async refreshRating(comp) {
+    if (!comp || comp.type !== 'cable' || comp.props.construction !== 'overhead') return;
+    if (!this.ratingActive(comp)) {
+      const lib = STANDARD_OVERHEAD_LINES.find(c => c.id === comp.props.overhead_type);
+      if (lib) comp.props.rated_amps = lib.rated_amps;
+      if (Properties.currentId === comp.id) Properties.show(comp.id);
+      return;
+    }
+    const pick = () => { const p = {}; for (const k of this.RATING) if (comp.props[k] !== undefined && comp.props[k] !== '') p[k] = comp.props[k]; return p; };
+    const p = pick(), s = JSON.stringify(p);
+    try {
+      const r = await API.lineRating({ props: p });
+      if (JSON.stringify(pick()) !== s) return;
+      if (r.ok) { comp.props.rated_amps = Math.round(r.amps); AppState.dirty = true; }
+      else if (typeof UI !== 'undefined' && UI.toast) UI.toast(r.error, 'error');
+      if (Properties.currentId === comp.id) Properties.show(comp.id);
+    } catch (e) { /* offline: the backend rates the line again in every study */ }
+  },
+
   resultHtml(r) {
     if (!r) return '<div class="prop-ampacity-summary prop-ampacity-summary--empty">Calculating…</div>';
     if (!r.ok) return `<div class="prop-ampacity-summary lg-error">${escHtml(r.error)}</div>`;
