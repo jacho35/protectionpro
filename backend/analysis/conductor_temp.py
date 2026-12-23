@@ -47,6 +47,7 @@ TEMP_COEFF = {
     "AAAC": 0.00360,     # aluminium alloy (slightly lower than pure aluminium)
     "AAC": 0.00403,
     "ACAR": 0.00380,
+    "ABC": 0.00403,      # hard-drawn aluminium phase cores
     "ALUMINIUM": 0.00403,
     "ALUMINUM": 0.00403,
     "COPPER": 0.00393,
@@ -120,8 +121,15 @@ def insulated_hot_factor(props: dict) -> float:
     return _HOT_FACTOR.get((cond, ins), 1.275)
 
 
+def is_abc(props: dict) -> bool:
+    """LV aerial bundled conductor: strung like a line, insulated like a cable."""
+    return is_overhead(props) and str((props or {}).get("overhead_type") or "").startswith("abc_")
+
+
 def final_temp_c(props: dict) -> float:
     """[CT2] θe for a minimum-current study (see FINAL_TEMP_C)."""
+    if is_abc(props):
+        return FINAL_TEMP_C["XLPE"]
     if is_overhead(props):
         return OVERHEAD_FINAL_TEMP_C
     _cond, ins = insulated_conductor_and_insulation(props)
@@ -208,7 +216,7 @@ def apply_to_props(props: dict) -> bool:
             r_rise = new - base
         elif base <= 0:
             continue              # unset: the engines apply their own fallback
-        elif r_rise is None or base < r1_base:
+        elif r_rise is None or base < r1_base or is_abc(props):   # ABC: all-metal return
             new = resistance_at(base, temp, material)
         else:
             # [O6] R0 = R1 + earth return (3·π²f·10⁻⁴ ≈ 0.148 Ω/km at 50 Hz).

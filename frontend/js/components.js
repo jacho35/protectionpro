@@ -611,6 +611,14 @@ const Components = {
       }
     }
 
+    // 1d. Bundled conductor is a 0.6/1 kV product
+    for (const c of AppState.components.values()) {
+      const p = c.props || {};
+      if (c.type === 'cable' && p.construction === 'overhead' && String(p.overhead_type || '').startsWith('abc_') && Number(p.voltage_kv) > 1) {
+        warnings.push({ type: 'warning', compId: c.id, msg: `${p.name || 'Overhead line'} is LV bundled conductor (0.6/1 kV) on ${p.voltage_kv} kV.` });
+      }
+    }
+
     // 2. Check for isolated components (no connections at all)
     for (const comp of AppState.components.values()) {
       if (comp.type === 'relay') continue;

@@ -98,6 +98,8 @@ def coupling_mode(props: dict) -> str:
     mode = str(props.get("z0_coupling", "") or "").strip().lower()
     if mode in ("none", "auto", "manual"):
         return mode
+    if str(props.get("overhead_type") or "").startswith("abc_"):
+        return "none"             # zero-sequence current returns in the bundle, not in earth
     return "auto" if str(props.get("construction", "")).strip().lower() == "overhead" else "none"
 
 
@@ -204,8 +206,9 @@ def coupling_note(props: dict, z0_self_per_km: complex,
     mode = s["mode"]
 
     if mode == "none":
-        if str(props.get("construction", "")).strip().lower() != "overhead":
-            return None                  # underground default — not news
+        if (str(props.get("construction", "")).strip().lower() != "overhead"
+                or str(props.get("overhead_type") or "").startswith("abc_")):
+            return None                  # own metallic return — not news
         # Overhead with coupling switched OFF is a deliberate override that
         # moves earth-fault current the non-conservative way. Say so.
         return (f"{n} parallel OVERHEAD circuits with zero-sequence mutual "

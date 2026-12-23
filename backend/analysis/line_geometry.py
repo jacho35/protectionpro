@@ -125,6 +125,8 @@ def _num(v, default=None):
 def method_of(props: dict) -> str:
     if str(props.get("construction", "")).strip().lower() != "overhead":
         return ""
+    if str(props.get("overhead_type") or "").startswith("abc_"):
+        return ""                 # the bundle is its own geometry
     m = str(props.get("line_method") or "").strip().lower()
     return m if m in METHODS else ""
 
@@ -418,7 +420,12 @@ def disclosure(components) -> list[tuple[str, str, str, bool]]:
             continue
         p, name = c.props, str(c.props.get("name") or c.id)
         rho = _num(p.get("soil_resistivity_ohm_m"), DEFAULT_RHO)
-        if p.get("_geom_error"):
+        if str(p.get("overhead_type") or "").startswith("abc_"):
+            kv = _num(p.get("voltage_kv"), 0) or 0
+            out.append((c.id, name, f"'{name}': aerial bundled conductor, datasheet impedance; the "
+                        "earth-fault return is taken wholly in the neutral core."
+                        + (f" It is rated 0.6/1 kV but runs at {kv:g} kV." if kv > 1.0 else ""), kv > 1.0))
+        elif p.get("_geom_error"):
             out.append((c.id, name, f"'{name}': the line geometry could not be used, so the "
                         f"entered impedances are. {p['_geom_error']}", True))
         elif method_of(p):

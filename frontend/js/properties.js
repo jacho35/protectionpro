@@ -1970,6 +1970,10 @@ const Properties = {
         comp.props.r0_per_km = line.r0_per_km;
         comp.props.x0_per_km = line.x0_per_km;
         comp.props.rated_amps = line.rated_amps;
+        // Resistance follows the limit of the conductor: 90 °C bundled, 75 °C bare
+        const t = Number(comp.props.temperature_c);
+        if (line.material === 'ABC' && t === 75) comp.props.temperature_c = 90;
+        else if (line.material !== 'ABC' && t === 90) comp.props.temperature_c = 75;
         // Overhead conductors are not voltage-rated — keep the feeder's voltage
         // (set by the connected bus / user), unlike the cable library.
         if (typeof LineGeometry !== 'undefined') {

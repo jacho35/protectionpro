@@ -10,8 +10,10 @@ const LineGeometry = {
   _cache: new Map(),
   _busy: new Set(),
 
+  isAbc(comp) { return !!comp && String(comp.props.overhead_type || '').startsWith('abc_'); },
+
   active(comp) {
-    return !!comp && comp.type === 'cable' && comp.props.construction === 'overhead'
+    return !!comp && !this.isAbc(comp) && comp.type === 'cable' && comp.props.construction === 'overhead'
       && ['preset', 'custom', 'gmd'].includes(comp.props.line_method);
   },
 
@@ -59,7 +61,7 @@ const LineGeometry = {
   RATING: ['construction', 'rating_basis', 'rating_conductor_c', 'rating_ambient_c', 'rating_wind_ms', 'rating_sun_w_m2', 'rating_altitude_m', 'overhead_type'],
 
   ratingActive(comp) {
-    return !!comp && comp.type === 'cable' && comp.props.construction === 'overhead' && comp.props.rating_basis === 'calc';
+    return !!comp && !this.isAbc(comp) && comp.type === 'cable' && comp.props.construction === 'overhead' && comp.props.rating_basis === 'calc';
   },
 
   // Recalculate the heat-balance rating after an edit and put it on the feeder.
@@ -100,6 +102,9 @@ const LineGeometry = {
 
   // The panel row (field type 'line_geometry').
   rowHtml(comp) {
+    if (comp && comp.props.construction === 'overhead' && this.isAbc(comp)) {
+      return '<div class="prop-row prop-row--ampacity"><div class="prop-ampacity-summary">Bundled conductor: datasheet impedance. The structure and geometry settings do not apply.</div></div>';
+    }
     if (!this.active(comp)) return '';
     const r = this._cache.get(this.sig(comp.props));
     if (!r) setTimeout(() => this.refresh(comp, false), 0);

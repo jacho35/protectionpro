@@ -911,6 +911,10 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 - **IEC option.** Results modal ▸ Limits: IEEE 519-2014, or IEC (IEC 61000-3-6 planning levels at MV/HV, IEC 61000-2-4 Class 2 at LV, per order), saved as `harmonicsLimits`. Filter sizing stays on IEEE 519.
 - No saved project has a VFD. +15 tests in `test_harmonics_review_fixes.py`. Cache-bust `3.5.152 → 3.5.153`.
 
+### LV aerial bundled conductor (2026-12-23)
+- Seven SANS 1418 supporting-core bundles, 25 to 150 mm², in the overhead library: datasheet R, X and rating at 90 °C. Z0 is the four-core loop with the whole return in the neutral core. XLPE end-of-fault temperature, k = 86, overload check as for cable; never recommended in place of a bare line or the reverse.
+- Not done: MV ABC, self-supporting (equal-core) bundles, the street-light core, single-phase bundles.
+
 ### Heat-balance rating of overhead lines, O3 (2026-12-23)
 - `line_rating.py`: IEEE 738 steady state, checked against the standard's Drake example (1025 A) and 12 Eskom Rate A values. Library ratings follow the study ambient by heat balance; `rating_basis: calc` rates a line for its own conductor temperature, ambient, wind, sun and altitude, in load flow, sizing and the recommendation.
 - Not done: seasonal / emergency sets, transient ratings, wind angle.

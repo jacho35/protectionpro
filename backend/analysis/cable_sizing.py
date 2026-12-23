@@ -151,6 +151,14 @@ STANDARD_OVERHEAD_LINES = [
     {"id": "aaac_100", "name": "AAAC 100 mm²", "material": "AAAC", "size_mm2": 100, "strands": "19", "wire_mm": 2.59, "od_mm": 12.95, "r_per_km": 0.3388, "x_per_km": 0.351, "rated_amps": 346},
     {"id": "aaac_150", "name": "AAAC 150 mm²", "material": "AAAC", "size_mm2": 150, "strands": "19", "wire_mm": 3.17, "od_mm": 15.85, "r_per_km": 0.2222, "x_per_km": 0.336, "rated_amps": 454},
     {"id": "aaac_200", "name": "AAAC 200 mm²", "material": "AAAC", "size_mm2": 200, "strands": "19", "wire_mm": 3.66, "od_mm": 18.3, "r_per_km": 0.1657, "x_per_km": 0.325, "rated_amps": 550},
+    # LV aerial bundled conductor (SANS 1418), insulated: see is_abc()
+    {"id": "abc_25", "name": "ABC 3×25 + 54.6 mm²", "material": "ABC", "size_mm2": 25, "strands": "abc", "wire_mm": 0, "od_mm": 33.0, "r_per_km": 1.2, "x_per_km": 0.09, "rated_amps": 111},
+    {"id": "abc_35", "name": "ABC 3×35 + 54.6 mm²", "material": "ABC", "size_mm2": 35, "strands": "abc", "wire_mm": 0, "od_mm": 35.5, "r_per_km": 0.868, "x_per_km": 0.09, "rated_amps": 138},
+    {"id": "abc_50", "name": "ABC 3×50 + 54.6 mm²", "material": "ABC", "size_mm2": 50, "strands": "abc", "wire_mm": 0, "od_mm": 38.0, "r_per_km": 0.641, "x_per_km": 0.084, "rated_amps": 168},
+    {"id": "abc_70", "name": "ABC 3×70 + 54.6 mm²", "material": "ABC", "size_mm2": 70, "strands": "abc", "wire_mm": 0, "od_mm": 42.5, "r_per_km": 0.443, "x_per_km": 0.083, "rated_amps": 213},
+    {"id": "abc_95", "name": "ABC 3×95 + 54.6 mm²", "material": "ABC", "size_mm2": 95, "strands": "abc", "wire_mm": 0, "od_mm": 46.5, "r_per_km": 0.32, "x_per_km": 0.08, "rated_amps": 258},
+    {"id": "abc_120", "name": "ABC 3×120 + 70 mm²", "material": "ABC", "size_mm2": 120, "strands": "abc", "wire_mm": 0, "od_mm": 50.5, "r_per_km": 0.253, "x_per_km": 0.078, "rated_amps": 300},
+    {"id": "abc_150", "name": "ABC 3×150 + 70 mm²", "material": "ABC", "size_mm2": 150, "strands": "abc", "wire_mm": 0, "od_mm": 52.5, "r_per_km": 0.206, "x_per_km": 0.077, "rated_amps": 339},
 ]
 
 # Adiabatic withstand constant k (A√s / mm²)
@@ -167,12 +175,13 @@ K_FACTORS = {
     ("Al", "PVC"): 76,
     ("Cu", "BARE"): 129,
     ("Al", "BARE"): 84,
+    ("Al", "ABC"): 86,      # from the 1 s ratings on the datasheet (3.0 kA at 35, 8.2 kA at 95 mm²)
 }
 
 # Max conductor operating temperature (°C). BARE overhead conductors are
 # short-circuit-limited to ~200 °C (aluminium annealing) — a fault-withstand
 # figure, not the continuous ampacity rating (see OVERHEAD_* below).
-MAX_TEMP = {"XLPE": 90, "PVC": 70, "BARE": 200}
+MAX_TEMP = {"XLPE": 90, "PVC": 70, "BARE": 200, "ABC": 90}
 
 # [P4] Overhead ampacity ambient scaler. [O3] STANDARD_OVERHEAD_LINES.rated_amps
 # is Eskom 240-152844641 Rate A at a 75 °C conductor, which an IEEE 738 heat
@@ -533,6 +542,11 @@ def _format_ampacity_conditions(amp):
     return " · ".join(parts)
 
 
+def _overhead_tmax(cp):
+    """Continuous conductor limit: 90 °C for insulated ABC, 75 °C bare."""
+    return 90.0 if cp["insulation"] == "ABC" else OVERHEAD_MAX_TEMP_C
+
+
 def _calc_basis(props):
     from .line_rating import is_calc
     return is_calc(props)
@@ -553,7 +567,8 @@ def _get_cable_props(cable):
         # the size is derived from the 20 °C aluminium resistivity (the overhead
         # library stores 20 °C values, unlike the hot insulated-cable tables).
         conductor = "Al"
-        insulation = "BARE"
+        from .conductor_temp import is_abc
+        insulation = "ABC" if is_abc(p) else "BARE"
         # The area must come from the 20 °C resistance: RESISTIVITY["Al"] is a
         # 20 °C resistivity, so feeding it the operating-temperature value that
         # conductor_temp writes into r_per_km would under-report the conductor
@@ -1066,16 +1081,21 @@ def run_cable_sizing(project: ProjectData, ambient_temp_c: float = 30,
             # conductors; this is an approximation of a heat-balance rating
             # (IEEE 738 / IEC TR 61597) and is disclosed as such.
             install_df = 1.0
-            if ambient_temp_c >= OVERHEAD_MAX_TEMP_C:
+            _tmax = _overhead_tmax(cp)
+            if ambient_temp_c >= _tmax:
                 temp_df = 0.0
             elif ambient_temp_c != OVERHEAD_RATED_AMBIENT_C:
-                temp_df = math.sqrt((OVERHEAD_MAX_TEMP_C - ambient_temp_c)
-                                    / (OVERHEAD_MAX_TEMP_C - OVERHEAD_RATED_AMBIENT_C))
+                temp_df = math.sqrt((_tmax - ambient_temp_c)
+                                    / (_tmax - OVERHEAD_RATED_AMBIENT_C))
             else:
                 temp_df = 1.0
             if temp_df <= 0 and not _calc_basis(cable.props):
                 derated_amps = 0.0
-                amp_conditions = "bare conductor: ambient at or above the 75 °C conductor limit"
+                amp_conditions = f"ambient at or above the {_tmax:g} °C conductor limit"
+            elif cp["insulation"] == "ABC":
+                derated_amps = rated_amps * temp_df
+                amp_conditions = (f"aerial bundled conductor: datasheet rating at 90 °C / 30 °C air "
+                                  f"× ambient factor {temp_df:.2f}")
             else:
                 # [O3] heat balance; √ law only for a conductor not in the library
                 from .line_rating import overhead_rating_at
@@ -1127,7 +1147,7 @@ def run_cable_sizing(project: ProjectData, ambient_temp_c: float = 30,
         overload_ok = None
         overload_note = ""
         iz_total = derated_amps * num_parallel
-        ol = _overload_device(device, relay_by_cb) if (is_lv and not cp["overhead"]) else None
+        ol = _overload_device(device, relay_by_cb) if (is_lv and cp["insulation"] != "BARE") else None
         if ol is not None and iz_total > 0:
             i_n, f_i2, dev_label = ol
             i2 = f_i2 * i_n
@@ -1274,7 +1294,7 @@ def run_cable_sizing(project: ProjectData, ambient_temp_c: float = 30,
         # ── Issues ──
         if not thermal_ok:
             if temp_df <= 0:
-                _max_op_temp = OVERHEAD_MAX_TEMP_C if cp["overhead"] else MAX_TEMP.get(insulation, 90)
+                _max_op_temp = _overhead_tmax(cp) if cp["overhead"] else MAX_TEMP.get(insulation, 90)
                 issues.insert(0, f"Ambient temperature {ambient_temp_c:.0f}°C at/above conductor max operating temperature ({_max_op_temp:.0f}°C) — cable has no usable ampacity")
             else:
                 issues.insert(0, f"Thermal overload: {current_per_cable:.1f}A exceeds derated capacity {derated_amps:.1f}A ({thermal_loading_pct:.0f}%)")
@@ -1420,17 +1440,23 @@ def _find_minimum_size(cp, load_current, num_parallel, length_km, system_kv, cla
         from .conductor_temp import resistance_at, DEFAULT_OVERHEAD_TEMP_C
         from .line_rating import overhead_rating_at
         for ov in sorted(STANDARD_OVERHEAD_LINES, key=lambda x: x["size_mm2"]):
-            if ambient_temp_c >= OVERHEAD_MAX_TEMP_C and not _calc_basis(cp["props"]):
+            if (ov["material"] == "ABC") != (cp["insulation"] == "ABC"):
+                continue          # never swap a bare line for a bundle, or the reverse
+            if cp["insulation"] == "ABC":
+                derated = ov["rated_amps"] * temp_df
+            elif ambient_temp_c >= OVERHEAD_MAX_TEMP_C and not _calc_basis(cp["props"]):
                 derated = 0.0
             else:
                 derated, _ = overhead_rating_at(ov["id"], ov["rated_amps"], cp["props"],
                                                 ambient_temp_c, 1.0)
             if current_per_cable > derated:
                 continue
-            if not _drop_ok(resistance_at(ov["r_per_km"], DEFAULT_OVERHEAD_TEMP_C, ov["material"]),
+            if not _drop_ok(resistance_at(ov["r_per_km"], _overhead_tmax(cp), ov["material"]),
                             ov["x_per_km"]):
                 continue
             if ov["size_mm2"] < s_req_fault:
+                continue
+            if overload is not None and not _overload_ok(derated):
                 continue
             return ov["size_mm2"]
         return None
@@ -1476,13 +1502,15 @@ def _find_recommended_cable(conductor, insulation, voltage_kv, min_size_mm2, ove
     specific kV the way an insulated cable's voltage class is).
     """
     if overhead:
-        candidates = [ov for ov in STANDARD_OVERHEAD_LINES if ov["size_mm2"] >= min_size_mm2]
+        candidates = [ov for ov in STANDARD_OVERHEAD_LINES
+                      if ov["size_mm2"] >= min_size_mm2
+                      and (ov["material"] == "ABC") == (insulation == "ABC")]
         if not candidates:
             return None
         candidates.sort(key=lambda c: c["size_mm2"])
         best = candidates[0]
         return {"size_mm2": best["size_mm2"], "conductor": best["material"],
-                "insulation": "BARE", "name": best["name"]}
+                "insulation": insulation, "name": best["name"]}
     candidates = [
         sc for sc in STANDARD_CABLES
         if sc["conductor"] == conductor
