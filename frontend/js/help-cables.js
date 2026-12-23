@@ -20,10 +20,10 @@ $$\frac{I_b}{n_{par}}\le I_z=I_{tab}\cdot k_{inst}\cdot k_{amb}\ \ (\cdot\,k_{gr
 $$I=\sqrt{\frac{q_c+q_r-q_s}{R(T_c)}}$$
 <p>Use the temperature the ground clearances allow. The extra AC resistance of single-layer ACSR at high current is not included. <strong>Check sag and clearance</strong> finds that temperature for one level span: the sag from the stringing tension and the change of temperature, against the statutory ground clearance. It does not replace a line design.</p>
 <h4>Line profile</h4>
-<p><strong>Line profile…</strong> on an overhead line checks the whole line on its ground profile. Paste or import the survey (distance and level, or X, Y and level), place the poles, and mark roads, townships and objects crossed.</p>
+<p><strong>Line profile…</strong> on an overhead line checks the whole line on its ground profile. Paste or import the survey (distance and level, or X, Y and level), place the poles, and mark roads, railways and objects crossed.</p>
 <p>All spans between two strain poles share one horizontal tension $H$. At another temperature, $H$ is the tension that keeps the unstressed conductor length of the section, summed over the true inclined catenaries:</p>
 $$\sum_i\frac{S_i(H)-\frac{1}{AE}\int T\,ds}{1+\beta\,\Delta T}=\text{constant}$$
-<p>The clearance is the least vertical distance from the conductor to the ground, or to an object crossed, at the maximum conductor temperature. The check also finds the highest temperature at which every clearance holds. On lines with pin or post insulators the tension can differ from span to span, so uneven spans are less exact.</p>
+<p>The clearance is the least vertical distance from the conductor to the ground, or to an object crossed, at the maximum conductor temperature, or at 50 °C if that is higher (SANS 10280-1). The check also finds the highest temperature at which every clearance holds. On lines with pin or post insulators the tension can differ from span to span, so uneven spans are less exact.</p>
 <p>It is for preliminary design, in still air. Wind, ice, creep, swing, side slope, uplift and pole strength are not included.</p>
 
 <h4>2 · Overload protection (LV)</h4>

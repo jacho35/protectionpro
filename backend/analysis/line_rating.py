@@ -9,6 +9,7 @@ IEEE 738 steady state: q_c + q_r = q_s + I^2 R(Tc), so
   * absent / ''  the library rating (75 C conductor, 30 C ambient), scaled to the
                  study ambient with the heat balance at 0.6 m/s and no sun, the
                  conditions that reproduce Eskom 240-152844641 Rate A;
+  * ``sans``     SANS 10280-1:2017 8.3 deterministic weather: 40 C, 0.6 m/s, 1000 W/m2;
   * ``calc``     rated for the line's own conditions: ``rating_conductor_c`` (the
                  temperature its clearances allow), ``rating_ambient_c``,
                  ``rating_wind_ms``, ``rating_sun_w_m2``. The study ambient does
@@ -75,10 +76,13 @@ def _cond(oid):
 def is_calc(props) -> bool:
     return (str(props.get("construction", "")).strip().lower() == "overhead"
             and not str(props.get("overhead_type") or "").startswith("abc_")
-            and str(props.get("rating_basis") or "") == "calc")
+            and str(props.get("rating_basis") or "") in ("calc", "sans"))
 
 
 def conditions(props) -> dict:
+    if str(props.get("rating_basis") or "") == "sans":      # SANS 10280-1:2017 8.3, deterministic
+        return {"tc": _num(props.get("rating_conductor_c"), LIB_CONDUCTOR_C), "ta": 40.0, "wind": 0.6,
+                "sun": 1000.0, "altitude_m": 0.0}
     return {"tc": _num(props.get("rating_conductor_c"), LIB_CONDUCTOR_C),
             "ta": _num(props.get("rating_ambient_c"), LIB_AMBIENT_C),
             "wind": max(0.0, _num(props.get("rating_wind_ms"), LIB_WIND_MS)),

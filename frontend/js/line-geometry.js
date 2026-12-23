@@ -70,7 +70,7 @@ const LineGeometry = {
   RATING: ['construction', 'rating_basis', 'rating_conductor_c', 'rating_ambient_c', 'rating_wind_ms', 'rating_sun_w_m2', 'rating_altitude_m', 'overhead_type'],
 
   ratingActive(comp) {
-    return !!comp && !this.isAbc(comp) && comp.type === 'cable' && comp.props.construction === 'overhead' && comp.props.rating_basis === 'calc';
+    return !!comp && !this.isAbc(comp) && comp.type === 'cable' && comp.props.construction === 'overhead' && ['calc', 'sans'].includes(comp.props.rating_basis);
   },
 
   // Recalculate the heat-balance rating after an edit and put it on the feeder.
@@ -162,7 +162,7 @@ const LineGeometry = {
       const need = r.required_m == null ? '' : `, ${n(r.required_m, 1)} m required ${escHtml(r.place)}`;
       const cls = r.clearance_ok == null ? 'lg-note' : r.clearance_ok ? 'lg-pass' : 'lg-error';
       verdict = `<div class="${escHtml(cls)}"><strong>${r.clearance_ok == null ? 'Clearance' : r.clearance_ok ? 'Clearance met' : 'Clearance NOT met'}:</strong> ${n(r.clearance_m)} m${need}.</div>`;
-      if (r.limit_temp_c != null) verdict += `<div class="prop-ampacity-summary">${r.limit_temp_c >= 99.9 ? 'The clearance holds up to 100 °C.' : `The clearance holds up to a ${n(r.limit_temp_c, 0)} °C conductor. Rate the line at no more than that.`}</div>`;
+      if (r.limit_temp_c != null) verdict += `<div class="prop-ampacity-summary">${r.limit_temp_c >= 99.9 ? 'The clearance holds up to 100 °C.' : r.limit_temp_c < 50 ? `The clearance holds only up to ${n(Math.floor(r.limit_temp_c), 0)} °C. SANS 10280-1 needs at least 50 °C: raise the attachment or shorten the span.` : `The clearance holds up to a ${n(Math.floor(r.limit_temp_c), 0)} °C conductor. Rate the line at no more than that.`}</div>`;
     }
     return `<table class="lg-table"><tbody>
       <tr><td>Stringing, ${n(r.t_ref_c, 0)} °C</td><td>${n(r.sag_ref_m)} m, ${n(r.tension_ref_kn)} kN${pct(r.tension_ref_pct)}</td></tr>
@@ -178,14 +178,14 @@ const LineGeometry = {
     const el = document.createElement('div');
     el.className = 'modal';
     el.id = 'line-sag-modal';
-    const places = [['rural', 'Ground outside townships'], ['township', 'Ground in townships'], ['road', 'Roads and railways']];
+    const places = [['rural', 'Ground'], ['road', 'Roads and railways']];
     el.innerHTML = `<div class="modal-content lg-modal" role="dialog" aria-modal="true" aria-labelledby="ls-title">
       <div class="modal-header"><h3 id="ls-title">Sag and clearance</h3><button class="modal-close" type="button" id="ls-x" aria-label="Close">&times;</button></div>
       <div class="modal-body"><div class="lg-cols"><div class="lg-form">
         ${this.SAG.map(([k, l, mn, st, d]) => `<label>${l}<input type="number" data-k="${k}" min="${mn}" step="${st}" value="${escHtml(String(comp.props[k] ?? d))}"></label>`).join('')}
         <label>Crossing<select data-k="sag_place">${places.map(([v, l]) => `<option value="${v}"${(comp.props.sag_place || 'rural') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       </div><div id="ls-res"></div></div>
-      <p class="lg-help">One level span in still air. It does not cover uneven spans, sloping ground, wind, ice, creep or pole strength. Clearances are from the 1988 Electrical Machinery Regulations table. Confirm them against the current SANS 10280-1.</p>
+      <p class="lg-help">One level span in still air. It does not cover uneven spans, sloping ground, wind, ice, creep or pole strength. Clearances are from SANS 10280-1:2017, at 50 °C or more.</p>
       <div class="lg-foot"><button type="button" class="btn-small" id="ls-cancel">Cancel</button><button type="button" class="btn-primary" id="ls-ok">Save</button></div></div></div>`;
     document.body.appendChild(el);
     const vals = () => { const o = {}; el.querySelectorAll('[data-k]').forEach(i => { o[i.dataset.k] = i.tagName === 'SELECT' ? i.value : i.value === '' ? '' : Number(i.value); }); return o; };

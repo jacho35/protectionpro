@@ -101,7 +101,7 @@ const LineProfile = {
   },
 
   // ── Dialog ──────────────────────────────────────────────────────────
-  PLACES: [['rural', 'Outside townships'], ['township', 'In a township'], ['road', 'Road or railway']],
+  PLACES: [['rural', 'Ground'], ['road', 'Road or railway']],
   INPUTS: [['voltage_kv', 'Voltage (kV)', 22], ['sag_c_m', 'Stringing C value (m)', 1425], ['sag_ref_c', 'Stringing temperature (°C)', 15], ['rating_conductor_c', 'Maximum conductor temperature (°C)', 75]],
 
   _state() { return JSON.stringify(this._w); },
@@ -113,7 +113,7 @@ const LineProfile = {
     if (old) old.remove();
     this._comp = comp;
     const p = comp.props.line_profile && typeof comp.props.line_profile === 'object' ? JSON.parse(JSON.stringify(comp.props.line_profile)) : {};
-    this._w = { text: this.groundText(p.ground), poles: p.poles || [], zones: p.zones || [], objects: p.objects || [], place: p.place || 'rural', inputs: {} };
+    this._w = { text: this.groundText(p.ground), poles: p.poles || [], zones: (p.zones || []).filter(z => z.place === 'road'), objects: p.objects || [], place: p.place === 'road' ? 'road' : 'rural', inputs: {} };
     for (const [k, , d] of this.INPUTS) this._w.inputs[k] = comp.props[k] ?? d;
     this._base = this._state(); this._res = null; this._err = ''; this.zoom = 1;
     const el = document.createElement('div');
@@ -134,7 +134,7 @@ const LineProfile = {
           <div class="lp-even"><label>Span up to (m)<input type="number" id="lp-span" min="5" step="5" value="100"></label><label>Attachment (m)<input type="number" id="lp-h" min="1" step="0.1" value="9"></label><button type="button" class="btn-small" id="lp-space">Space evenly</button></div>
           <table class="lg-edit-table"><thead><tr><th>Name</th><th>Distance (m)</th><th>Attachment (m)</th><th>Strain</th><th></th></tr></thead><tbody id="lp-poles"></tbody></table>
           <div class="lg-btns"><button type="button" class="btn-small" id="lp-addp">Add pole</button></div></details>
-        <details><summary>Roads and townships</summary><table class="lg-edit-table"><thead><tr><th>From (m)</th><th>To (m)</th><th>Type</th><th></th></tr></thead><tbody id="lp-zones"></tbody></table>
+        <details><summary>Roads and railways</summary><table class="lg-edit-table"><thead><tr><th>From (m)</th><th>To (m)</th><th>Type</th><th></th></tr></thead><tbody id="lp-zones"></tbody></table>
           <div class="lg-btns"><button type="button" class="btn-small" id="lp-addz">Add stretch</button></div></details>
         <details><summary>Objects crossed</summary><table class="lg-edit-table"><thead><tr><th>Name</th><th>Distance (m)</th><th>Top (m)</th><th>Clear (m)</th><th></th></tr></thead><tbody id="lp-objects"></tbody></table>
           <p class="lg-help">Top is the height above ground. Clear is the clearance the owner or standard requires.</p>
@@ -142,7 +142,7 @@ const LineProfile = {
       </div><div class="lp-main">
         <div class="lp-zoom"><label>Zoom <input type="range" id="lp-zoom" min="1" max="10" step="0.5" value="1"></label><span class="lp-key"><i class="k-hot"></i>Hottest <i class="k-ref"></i>Stringing <i class="k-need"></i>Required clearance</span></div>
         <div id="lp-plot" tabindex="0" aria-label="Profile drawing"></div><div id="lp-res" aria-live="polite"></div></div></div>
-      <div class="lp-foot"><p class="lg-help">Still air. It does not cover wind, ice, creep, swing, side slope, uplift or pole strength. For preliminary design: do the final line design in PLS-CADD. Clearances are from the 1988 regulations table; confirm them against SANS 10280-1.</p>
+      <div class="lp-foot"><p class="lg-help">Still air. It does not cover wind, ice, creep, swing, side slope, uplift or pole strength. For preliminary design: do the final line design in PLS-CADD. Clearances are from SANS 10280-1:2017, at 50 °C or more.</p>
         <button type="button" class="btn-small" id="lp-cancel">Cancel</button><button type="button" class="btn-primary" id="lp-save">Save</button></div></div>`;
     document.body.appendChild(el);
     this._bind(el);
@@ -256,7 +256,7 @@ const LineProfile = {
     const n = (v, d = 2) => Number(v).toFixed(d);
     const cls = r.ok === null ? 'lg-note' : r.ok ? 'lg-pass' : 'lg-error';
     const word = r.ok === null ? 'Clearance not judged' : r.ok ? 'Clearance met on every span' : `Clearance NOT met on ${r.failing_spans} of ${r.spans.length} spans`;
-    const lim = r.limit_temp_c == null ? '' : r.limit_temp_c >= 99.9 ? ' The clearances hold up to 100 °C.' : ` The clearances hold up to a ${Math.floor(r.limit_temp_c)} °C conductor: rate the line at no more than that.`;
+    const lim = r.limit_temp_c == null ? '' : r.limit_temp_c >= 99.9 ? ' The clearances hold up to 100 °C.' : r.limit_temp_c < 50 ? ` The clearances hold only up to ${Math.floor(r.limit_temp_c)} °C. SANS 10280-1 needs at least 50 °C: raise or add poles.` : ` The clearances hold up to a ${Math.floor(r.limit_temp_c)} °C conductor: rate the line at no more than that.`;
     return `<div class="${escHtml(cls)}"><strong>${escHtml(word)}</strong> at ${n(r.t_max_c, 0)} °C.${escHtml(lim)}</div>
       ${r.notes.map(t => `<div class="lg-note">${escHtml(t.charAt(0).toUpperCase() + t.slice(1))}.</div>`).join('')}
       <div class="lp-tables"><table class="lp-table"><thead><tr><th>Span</th><th>Length (m)</th><th>Rise (m)</th><th>Sag, stringing (m)</th><th>Sag, hottest (m)</th><th>Least clearance (m)</th><th>At (m)</th><th>Required (m)</th></tr></thead><tbody>
