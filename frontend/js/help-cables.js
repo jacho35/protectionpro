@@ -24,7 +24,16 @@ $$I=\sqrt{\frac{q_c+q_r-q_s}{R(T_c)}}$$
 <p>All spans between two strain poles share one horizontal tension $H$. At another temperature, $H$ is the tension that keeps the unstressed conductor length of the section, summed over the true inclined catenaries:</p>
 $$\sum_i\frac{S_i(H)-\frac{1}{AE}\int T\,ds}{1+\beta\,\Delta T}=\text{constant}$$
 <p>The clearance is the least vertical distance from the conductor to the ground, or to an object crossed, at the maximum conductor temperature, or at 50 °C if that is higher (SANS 10280-1). The check also finds the highest temperature at which every clearance holds. On lines with pin or post insulators the tension can differ from span to span, so uneven spans are less exact.</p>
-<p>It is for preliminary design, in still air. Wind, ice, creep, swing, side slope, uplift and pole strength are not included.</p>
+<p>The other checks:</p>
+<ul>
+<li><strong>Tension:</strong> no more than 70 % of the conductor strength in the ultimate wind (1050 Pa at 15 °C, SANS 10280-1). Up to 33 kV also 40 % at −5 °C with 700 Pa on 0.6 of the diameter (Eskom 240-75883906).</li>
+<li><strong>Vibration:</strong> the catenary constant at 15 °C is at most 1425 m, or 1800 m with dampers.</li>
+<li><strong>Uplift:</strong> the weight span of each intermediate pole at −5 °C must not be negative. Use a strain pole, a taller pole or another position. Uplift on a strain pole is noted, for the strain assembly and stays.</li>
+<li><strong>Wind and weight spans:</strong> against the limits you enter for the structure.</li>
+<li><strong>Blowout:</strong> how far a 575 Pa wind moves the conductor sideways at 50 °C.</li>
+</ul>
+<p>In wind the conductor hangs in a plane swung through $\varphi=\tan^{-1}(P\,d/w)$, with the resultant weight $\sqrt{w^2+(P\,d)^2}$. The stringing C value is the final value, after creep. Enter a creep allowance as a temperature to get the tighter stringing table for new conductor.</p>
+<p>It is for preliminary design. Ice, side slope, broken conductors, and pole, stay and foundation strength are not included.</p>
 
 <h4>2 · Overload protection (LV)</h4>
 <p>IEC 60364-4-43 §433.1: the protective device must suit the cable,</p>
