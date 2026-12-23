@@ -124,7 +124,7 @@ def section_tension(h_ref, spans, w, ae, beta, dt, w2=None, spans2=None) -> floa
     return math.exp((lo + hi) / 2)
 
 
-def _poles(rows, ground):
+def _poles(rows, ground, longest=1500.0):
     rows = _rows(rows, "Poles", MAX_POLES)
     if len(rows) < 2:
         raise SagError("Place at least two poles.")
@@ -147,7 +147,7 @@ def _poles(rows, ground):
     for a, b in zip(out, out[1:]):
         if b["d"] - a["d"] < 1:
             raise SagError(f"Poles {a['name']} and {b['name']} are less than 1 m apart.")
-        if b["d"] - a["d"] > 1500:
+        if b["d"] - a["d"] > longest:
             raise SagError(f"The span from {a['name']} to {b['name']} is over 1500 m.")
     out[0]["strain"] = out[-1]["strain"] = True          # the line ends there
     return out

@@ -911,10 +911,14 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 - **IEC option.** Results modal ▸ Limits: IEEE 519-2014, or IEC (IEC 61000-3-6 planning levels at MV/HV, IEC 61000-2-4 Class 2 at LV, per order), saved as `harmonicsLimits`. Filter sizing stays on IEEE 519.
 - No saved project has a VFD. +15 tests in `test_harmonics_review_fixes.py`. Cache-bust `3.5.152 → 3.5.153`.
 
+### Line profile, stage 3 part 2: automatic pole placing (2026-12-23)
+- `line_spotting.py`: fewest poles or lowest price between the fixed poles; stretches without poles (`no_poles`); settings in `line_profile.auto`. Compared with brute force in the tests.
+- Not done: choosing where strain poles go, prices from the rate library, terrain or access costs.
+
 ### Line profile, stage 3 part 1: structure and angle per pole, dragging (2026-12-23)
 - `poles[].pick` and `poles[].angle`; the table's `angle_deg` is checked. Drag a pole or its top on the drawing, with live results.
 - Fixed: end poles without a structure were checked against the strain structure. They are now reported as not checked.
-- Open: automatic pole placement, ground from DXF contours, 3D view, angles read from an X, Y survey.
+- Open: ground from DXF contours, 3D view, angles read from an X, Y survey.
 
 ### Line profile: structure pick list (2026-12-23)
 - Structure and pole for intermediate, strain and end poles, from a table on the server (`templates/line_structures.json`, not in git). Checks wind and weight span, span for conductor spacing and attachment height. A pole listed with 0 may not be used.

@@ -4277,6 +4277,8 @@ body.tcc-col-resizing, body.tcc-col-resizing * { cursor: col-resize !important; 
 .lp-svg .lp-top:hover, .lp-svg .lp-top:focus { fill: var(--accent); outline: none; }
 .lp-dragging, .lp-dragging * { user-select: none; }
 .lp-svg .lp-obj { stroke: var(--danger, #c0392b); stroke-width: 2; fill: none; }
+#lp-auto-msg { font-size: 12px; margin: 6px 0; }
+#lp-auto .lg-edit-table input[type=number] { width: 90px; }
 #lp-res { margin-top: 10px; }
 #lp-res .lg-error, #lp-res .lg-pass, #lp-res .lg-note { font-size: 13px; margin: 4px 0; }
 .lp-tables { overflow-x: auto; }

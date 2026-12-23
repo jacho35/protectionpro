@@ -525,6 +525,17 @@ def line_sag_route(data: LineConstantsRequest):
         return {"ok": False, "error": str(e)}
 
 
+@router.post("/line-spotting")
+def line_spotting_route(data: LineConstantsRequest):
+    """Places the intermediate poles of an overhead line (fewest poles or lowest price)."""
+    from ..analysis.line_sag import SagError
+    from ..analysis.line_spotting import place_poles
+    try:
+        return {"ok_input": True, **place_poles(data.props)}
+    except SagError as e:
+        return {"ok_input": False, "error": str(e)}
+
+
 @router.get("/line-structures")
 def line_structures_route(conductor: str = Query("", max_length=60)):
     """Structures and poles with their span limits, for one overhead conductor."""

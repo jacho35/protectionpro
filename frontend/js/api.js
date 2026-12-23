@@ -240,6 +240,11 @@ const API = {
     return this.request('/analysis/line-sag', 'POST', data);
   },
 
+  // Automatic placing of the intermediate poles of an overhead line
+  async lineSpotting(data) {
+    return this.request('/analysis/line-spotting', 'POST', data);
+  },
+
   // Structures and poles with their span limits, for one overhead conductor
   async lineStructures(conductor) {
     return this.request('/analysis/line-structures?conductor=' + encodeURIComponent(conductor || ''));

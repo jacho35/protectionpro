@@ -135,6 +135,7 @@ const LineProfile = {
 
   // ── Dialog ──────────────────────────────────────────────────────────
   PLACES: [['rural', 'Ground'], ['road', 'Road or railway']],
+  STRETCHES: [['road', 'Road or railway'], ['nopole', 'No pole here']],
   KINDS: [['line', 'Power or telecom line'], ['building', 'Building or trees'], ['', 'Other']],
   INPUTS: [['voltage_kv', 'Voltage (kV)', 22], ['sag_c_m', 'Stringing C value (m)', 1425], ['sag_ref_c', 'Stringing temperature (°C)', 15], ['rating_conductor_c', 'Maximum conductor temperature (°C)', 75]],
 
@@ -145,9 +146,9 @@ const LineProfile = {
     if (!comp) return;
     const old = document.getElementById('line-profile-modal');
     if (old) old.remove();
-    this._comp = comp; this._structs = null; this._one = ''; this._drag = null;
+    this._comp = comp; this._structs = null; this._one = ''; this._drag = null; this._before = '';
     const p = comp.props.line_profile && typeof comp.props.line_profile === 'object' ? JSON.parse(JSON.stringify(comp.props.line_profile)) : {};
-    this._w = { text: this.groundText(p.ground), poles: p.poles || [], zones: (p.zones || []).filter(z => z.place === 'road'), objects: p.objects || [], place: p.place === 'road' ? 'road' : 'rural', damped: !!p.damped, creep_c: p.creep_c ?? '', limits: Object.assign({}, p.limits), inputs: {} };
+    this._w = { text: this.groundText(p.ground), poles: p.poles || [], zones: [...(p.zones || []).filter(z => z.place === 'road'), ...(p.no_poles || []).map(z => ({ from: z.from, to: z.to, place: 'nopole' }))], auto: Object.assign({ min: 50, max: '', drop: '', h: 9 }, p.auto), objects: p.objects || [], place: p.place === 'road' ? 'road' : 'rural', damped: !!p.damped, creep_c: p.creep_c ?? '', limits: Object.assign({}, p.limits), inputs: {} };
     for (const [k, , d] of this.INPUTS) this._w.inputs[k] = comp.props[k] ?? d;
     this._base = this._state(); this._res = null; this._err = ''; this.zoom = 1;
     const el = document.createElement('div');
@@ -171,9 +172,10 @@ const LineProfile = {
           <table class="lg-edit-table"><thead><tr><th>Name</th><th>At (m)</th><th>Attach (m)</th><th>Angle (°)</th><th>Strain</th><th></th></tr></thead><tbody id="lp-poles"></tbody></table>
           <p class="lg-help">Or drag a pole on the drawing: the pole itself moves along the line, the circle on top changes the attachment height. Angle is the change of direction of the line at the pole.</p>
           <div class="lg-btns"><button type="button" class="btn-small" id="lp-addp">Add pole</button></div></details>
+        <details><summary>Place poles automatically</summary><div id="lp-auto"></div></details>
         <details open><summary>Structures</summary>
           <div id="lp-structs"></div></details>
-        <details><summary>Roads and railways</summary><table class="lg-edit-table"><thead><tr><th>From (m)</th><th>To (m)</th><th>Type</th><th></th></tr></thead><tbody id="lp-zones"></tbody></table>
+        <details><summary>Roads and stretches without poles</summary><table class="lg-edit-table"><thead><tr><th>From (m)</th><th>To (m)</th><th>Type</th><th></th></tr></thead><tbody id="lp-zones"></tbody></table>
           <div class="lg-btns"><button type="button" class="btn-small" id="lp-addz">Add stretch</button></div></details>
         <details><summary>Objects crossed</summary><table class="lg-edit-table"><thead><tr><th>Name</th><th>Type</th><th>At (m)</th><th>Top (m)</th><th>Clear (m)</th><th></th></tr></thead><tbody id="lp-objects"></tbody></table>
           <p class="lg-help">Top is the height above ground. Leave Clear blank to use SANS 10280-1 for the type. Owners such as Telkom or Transnet can ask for more.</p>
@@ -207,7 +209,7 @@ const LineProfile = {
     $('lp-poles').innerHTML = w.poles.map((p, i) => `<tr><td>${inp('poles', i, 'name', `Pole ${i + 1} name`, 'text')}</td><td>${inp('poles', i, 'd', `Pole ${i + 1} distance`)}</td><td>${inp('poles', i, 'h', `Pole ${i + 1} attachment height`)}</td><td>${inp('poles', i, 'angle', `Pole ${i + 1} line angle`)}</td>
       <td><input type="checkbox" data-l="poles" data-i="${i}" data-k="strain" aria-label="Pole ${i + 1} is a strain pole"${p.strain ? ' checked' : ''}></td>${del('poles', i)}</tr>`).join('') || none(6, 'No poles yet. Use “Space evenly” to start.');
     $('lp-zones').innerHTML = w.zones.map((z, i) => `<tr><td>${inp('zones', i, 'from', `Stretch ${i + 1} from`)}</td><td>${inp('zones', i, 'to', `Stretch ${i + 1} to`)}</td>
-      <td><select data-l="zones" data-i="${i}" data-k="place" aria-label="Stretch ${i + 1} type">${this.PLACES.slice(1).map(([v, l]) => `<option value="${v}"${z.place === v ? ' selected' : ''}>${l}</option>`).join('')}</select></td>${del('zones', i)}</tr>`).join('') || none(4, 'None.');
+      <td><select data-l="zones" data-i="${i}" data-k="place" aria-label="Stretch ${i + 1} type">${this.STRETCHES.map(([v, l]) => `<option value="${v}"${z.place === v ? ' selected' : ''}>${l}</option>`).join('')}</select></td>${del('zones', i)}</tr>`).join('') || none(4, 'None.');
     $('lp-objects').innerHTML = w.objects.map((o, i) => `<tr><td>${inp('objects', i, 'name', `Object ${i + 1} name`, 'text')}</td><td><select data-l="objects" data-i="${i}" data-k="kind" aria-label="Object ${i + 1} type">${this.KINDS.map(([v, l]) => `<option value="${v}"${(o.kind || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></td><td>${inp('objects', i, 'd', `Object ${i + 1} distance`)}</td><td>${inp('objects', i, 'height', `Object ${i + 1} top`)}</td><td>${inp('objects', i, 'need', `Object ${i + 1} clearance`)}</td>${del('objects', i)}</tr>`).join('') || none(6, 'None.');
   },
 
@@ -242,12 +244,73 @@ const LineProfile = {
       <select id="lp-one" aria-label="Pole with its own structure">${opt('', own.length ? `Choose a pole (${own.length} set: ${own.slice(0, 6).map(x => x.name).join(', ')}${own.length > 6 ? ', …' : ''})` : 'Choose a pole', !sel)}${list.map(x => opt(String(x.i), `Pole ${x.name}, ${x.p.d} m${x.p.pick ? `: ${String(x.p.pick).split('|')[0]}` : ''}`, x === sel)).join('')}</select>
       ${sel ? this._pickHtml('p' + sel.i, `Pole ${sel.name}`, cls[2], sel.p.pick, `Same as the other ${cls[1].toLowerCase()}`) : ''}</div>`;
     box.innerHTML = classes + one + `<p class="lg-help">${escHtml(all.length ? `Limits from ${this._structs.source}. Poles that may not carry this conductor are left out. The line angle of a pole is checked against its structure.` : 'Largest wind and weight span the structure may carry, for this conductor, pole and line angle.')} End poles use the typed limits of the strain poles when they have none, but never a strain structure.</p>`;
+    this._autoRows();
+  },
+
+  // ── Automatic placing (POST /analysis/line-spotting) ────────────────
+  // Pole sizes of the chosen intermediate structure; 11 to 14 m poles of the chosen tip are ticked at first.
+  _sizes() {
+    const [sid, , tip] = String(this._w.limits.int_pick || '').split('|'), s = ((this._structs && this._structs.structures) || []).find(x => x.id === sid);
+    if (!s) return null;
+    const a = this._w.auto;
+    if (a.sid !== sid) { a.sid = sid; a.sizes = s.poles.filter(p => String(p[1]) === tip && p[0] >= 11 && p[0] <= 14).map(p => ({ len: p[0], tip: p[1] })); }
+    return s.poles.map(p => ({ p, on: a.sizes.find(q => q.len === p[0] && q.tip === p[1]) }));
+  },
+
+  _autoRows() {
+    const box = document.getElementById('lp-auto');
+    if (!box || !this._w) return;
+    const a = this._w.auto, sizes = this._sizes(), msg = box.querySelector('#lp-auto-msg'), said = msg ? msg.outerHTML : '<div id="lp-auto-msg" aria-live="polite"></div>';
+    const num = (k, l, more) => `<label>${escHtml(l)}<input type="number" step="any" min="0" data-auto="${escHtml(k)}" value="${escHtml(String(a[k] ?? ''))}" ${more ? 'placeholder="' + escHtml(more) + '"' : ''}></label>`;
+    box.innerHTML = `<p class="lg-help">Places the intermediate poles again. The end poles, the strain poles, and poles with a line angle or their own structure stay where they are.</p>
+      <div class="lg-form">${num('min', 'Shortest span (m)')}${num('max', 'Longest span (m)', 'no limit')}${sizes ? num('drop', 'Lowest conductor below pole top (m)', 'from the drawing') : num('h', 'Attachment height (m)')}</div>
+      ${sizes ? `<table class="lg-edit-table"><thead><tr><th>Use</th><th>Pole</th><th>Price each</th></tr></thead><tbody>${sizes.map(({ p, on }) => `<tr><td><input type="checkbox" data-size="${escHtml(`${p[0]}|${p[1]}`)}" aria-label="${escHtml(`Use ${p[0]} m, ${p[1]} mm poles`)}"${on ? ' checked' : ''}></td><td>${escHtml(`${p[0]} m, ${p[1]} mm tip`)}</td><td><input type="number" min="0" step="any" data-rate="${escHtml(`${p[0]}|${p[1]}`)}" aria-label="${escHtml(`Price of a ${p[0]} m, ${p[1]} mm pole`)}" value="${escHtml(String(on && on.rate ? on.rate : ''))}"${on ? '' : ' disabled'}></td></tr>`).join('')}</tbody></table>
+      <p class="lg-help">With no prices, it finds the fewest poles. With a price for every ticked pole (pole, assembly and planting together), it finds the lowest total.</p>` : '<p class="lg-help">Choose a structure for the intermediate poles to let it choose between pole sizes. Without one it uses the limits you typed.</p>'}
+      ${said}<div class="lg-btns"><button type="button" class="btn-small btn-primary" id="lp-auto-go">Place poles</button><button type="button" class="btn-small" id="lp-auto-undo"${this._before ? '' : ' disabled'}>Undo placing</button></div>`;
+  },
+
+  _autoInput(t) {
+    const a = this._w.auto, num = (v) => (v === '' ? '' : Number(v));
+    if (t.dataset.auto) { a[t.dataset.auto] = num(t.value); return; }
+    const [len, tip] = String(t.dataset.size || t.dataset.rate).split('|').map(Number), i = a.sizes.findIndex(q => q.len === len && q.tip === tip);
+    if (t.dataset.rate) { if (i >= 0) { if (t.value === '') delete a.sizes[i].rate; else a.sizes[i].rate = Number(t.value); } return; }
+    if (t.checked && i < 0) a.sizes.push({ len, tip }); else if (!t.checked && i >= 0) a.sizes.splice(i, 1);
+    this._autoRows();
+    const again = document.querySelector(`[data-size="${t.dataset.size}"]`); if (again) again.focus();
+  },
+
+  async _place() {
+    const w = this._w, btn = document.getElementById('lp-auto-go'), say = (cls, txt) => { const m = document.getElementById('lp-auto-msg'); if (m) { m.className = cls; m.textContent = txt; } };
+    const { ground, props } = this.build();
+    if (ground.error) { say('lg-error', 'Enter the ground first. ' + ground.error); return; }
+    const state = this._state(), was = props.line_profile.poles.length;
+    btn.disabled = true; say('lg-note', 'Placing poles…');
+    let r;
+    try { r = await API.lineSpotting({ props: { overhead_type: this._comp.props.overhead_type, ...props, line_profile: { ...props.line_profile, auto: w.auto } } }); }
+    catch (e) { r = { ok_input: false, error: 'The calculation could not be reached: ' + (e.message || e) }; }
+    if (this._w !== w) return;
+    btn.disabled = false;
+    if (!r.ok_input) { say('lg-error', r.error); return; }
+    if (this._state() !== state) { say('lg-note', 'The line was changed while the poles were being placed. Place them again.'); return; }
+    this._before = JSON.stringify(w.poles); w.autoUsed = true;
+    w.poles = r.poles; this._one = '';
+    this._rows(); this._structRows(); this._changed(true);
+    say(r.other_failures.length ? 'lg-error' : 'lg-pass', `${r.placed} poles placed, ${r.kept} kept: ${r.total} in total${was > 2 ? ` (before: ${was})` : ''}.${r.priced ? ` Price of the placed poles: ${Math.round(r.cost).toLocaleString('en-ZA')}.` : ''}${r.other_failures.length ? ` Pole positions cannot cure these checks: ${r.other_failures.join(', ').toLowerCase()}.` : ''}`);
+  },
+
+  _undoPlace() {
+    if (!this._before) return;
+    this._w.poles = JSON.parse(this._before); this._before = ''; this._one = '';
+    const m = document.getElementById('lp-auto-msg'); m.className = ''; m.textContent = 'The poles are back where they were.';
+    this._rows(); this._structRows(); this._changed(true);
   },
 
   _pick(t) {
     const k = t.dataset.st || t.dataset.pole, all = (this._structs && this._structs.structures) || [], own = k[0] === 'p' && this._w.poles[+k.slice(1)];
     const get = () => (own ? own.pick : this._w.limits[k + '_pick']) || '';
-    const set = (v) => { const o = own || this._w.limits, f = own ? 'pick' : k + '_pick'; if (v) o[f] = v; else delete o[f]; };
+    const set = (v) => { const o = own || this._w.limits, f = own ? 'pick' : k + '_pick'; if (own) delete own.auto; if (v) o[f] = v; else delete o[f]; };
+    // Automatic poles follow a new intermediate structure; a structure chosen by hand stays.
+    if (k === 'int' && t.dataset.st) for (const p of this._w.poles) if (p.auto) delete p.pick;
     if (t.dataset.st) {
       const s = all.find(x => x.id === t.value), before = get() || (own && this._w.limits[(this.ordered(this._w.poles).find(x => x.p === own) || {}).kind + '_pick']) || '', [, len, tip] = String(before).split('|');
       if (!t.value) set('');
@@ -356,6 +419,7 @@ const LineProfile = {
     const $ = (id) => el.querySelector('#' + id), w = () => this._w;
     el.addEventListener('input', (e) => {
       const t = e.target;
+      if (t.dataset.auto || t.dataset.size || t.dataset.rate) { this._autoInput(t); return; }
       if (t.id === 'lp-one') { this._one = t.value; this._structRows(); return; }
       if (t.id === 'lp-ground') w().text = t.value;
       else if (t.id === 'lp-place') w().place = t.value;
@@ -373,6 +437,8 @@ const LineProfile = {
       this._changed();
     });
     el.addEventListener('click', (e) => {
+      if (e.target.id === 'lp-auto-go') { this._place(); return; }
+      if (e.target.id === 'lp-auto-undo') { this._undoPlace(); return; }
       const b = e.target.closest('[data-dl]');
       if (!b) return;
       w()[b.dataset.dl].splice(+b.dataset.i, 1);
@@ -416,7 +482,10 @@ const LineProfile = {
   build() {
     const w = this._w, g = this.parseGround(w.text), full = (o, ks) => ks.every(k => o[k] !== '' && o[k] != null);
     const p = { line_profile: { ground: g.points || [], poles: w.poles.filter(x => full(x, ['d'])).slice().sort((a, b) => a.d - b.d),
-      zones: w.zones.filter(z => full(z, ['from', 'to'])), objects: w.objects.filter(o => full(o, ['d', 'height'])), place: w.place } };
+      zones: w.zones.filter(z => z.place !== 'nopole' && full(z, ['from', 'to'])), objects: w.objects.filter(o => full(o, ['d', 'height'])), place: w.place } };
+    const bars = w.zones.filter(z => z.place === 'nopole' && full(z, ['from', 'to'])).map(z => ({ from: z.from, to: z.to }));
+    if (bars.length) p.line_profile.no_poles = bars;
+    if (w.autoUsed || (this._comp.props.line_profile || {}).auto) p.line_profile.auto = w.auto;
     if (w.damped) p.line_profile.damped = true;
     if (w.creep_c !== '' && w.creep_c > 0) p.line_profile.creep_c = w.creep_c;
     if (Object.keys(w.limits).length) p.line_profile.limits = w.limits;
