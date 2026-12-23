@@ -235,6 +235,11 @@ const API = {
     return this.request('/analysis/line-rating', 'POST', data);
   },
 
+  // Sag, tension and ground clearance of one level span
+  async lineSag(data) {
+    return this.request('/analysis/line-sag', 'POST', data);
+  },
+
   // Run cable sizing analysis
   async runCableSizing(options = {}) {
     const data = { ...AppState.toJSON(), ...options };

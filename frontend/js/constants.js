@@ -15,7 +15,7 @@
 // App version = 1.<PR number>b — set to the number of the PR that ships the change
 // (CLAUDE.md › Development Workflow). It also stamps saved study results, so
 // every bump marks results from older builds as stale.
-const APP_VERSION = '2.835';
+const APP_VERSION = '2.836';
 
 // Way poles (DB schedule, GA, drawings): '1P' live + neutral; '2P' live + neutral, or two
 // phases (L–L) when `phase` is a pair RW / WB / BR; '3P' R W B; '4P' R W B + neutral.
@@ -3172,6 +3172,7 @@ const COMPONENT_DEFS = {
       { key: 'rating_wind_ms', label: 'Wind Speed', type: 'number', unit: 'm/s', min: 0, step: 0.1, placeholder: '0.6', clearable: true, section: 'cable_sizing', showWhen: { field: 'rating_basis', values: ['calc'], also: { field: 'construction', values: ['overhead'] } } },
       { key: 'rating_sun_w_m2', label: 'Sun', type: 'number', unit: 'W/m²', min: 0, step: 50, placeholder: '0', clearable: true, section: 'cable_sizing', showWhen: { field: 'rating_basis', values: ['calc'], also: { field: 'construction', values: ['overhead'] } } },
       { key: 'rating_altitude_m', label: 'Altitude', type: 'number', unit: 'm', min: 0, step: 100, placeholder: '0', clearable: true, section: 'cable_sizing', showWhen: { field: 'rating_basis', values: ['calc'], also: { field: 'construction', values: ['overhead'] } } },
+      { key: '_line_sag', label: 'Sag and clearance', type: 'line_sag', section: 'cable_sizing', showWhen: { field: 'construction', values: ['overhead'] } },
       { key: 'c1_nf_per_km', label: 'C₁ (pos. seq.)', type: 'number', unit: 'nF/km', min: 0, step: 1, section: 'loadflow', placeholder: 'from geometry', clearable: true },
       { key: 'c0_nf_per_km', label: 'C₀ (zero seq.)', type: 'number', unit: 'nF/km', min: 0, step: 1, section: 'loadflow', placeholder: 'from geometry', clearable: true },
       { key: 'rated_amps', label: 'Rated Current (per circuit)', type: 'number', unit: 'A', section: 'cable_sizing' },
