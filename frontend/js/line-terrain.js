@@ -60,7 +60,8 @@ const LineTerrain = {
     }
     const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
     const thin = this.thin(pts, 0.02).map(([d, z]) => [r2(d), r3(z)]).filter((p, i, a) => !i || p[0] > a[i - 1][0]);
-    return { points: thin, length: D, crossings: raw.length, estimated: est, flats, gaps, clash, bends: this.bends(legs) };
+    return { points: thin, length: D, crossings: raw.length, estimated: est, flats, gaps, clash, bends: this.bends(legs),
+      route: [[0, 0, 0], ...legs.map((g, i) => [i === legs.length - 1 ? thin[thin.length - 1][0] : r2(g.d + g.L), r3(g.b[0] - legs[0].a[0]), r3(g.b[1] - legs[0].a[1])])] };
   },
 
   _near(raw, g, x, y, z, reach) {
