@@ -30,7 +30,7 @@ const LineProfile = {
     const uneven = rows.find(r => r.v.length !== rows[0].v.length);
     if (uneven) return { error: `Line ${uneven.line} has ${uneven.v.length} numbers; the first point has ${rows[0].v.length}.` };
     const counts = rows.every((r, i) => r.v[0] === rows[0].v[0] + i) && Number.isInteger(rows[0].v[0]);
-    let pts, kind;
+    let pts, kind, route;
     if (n === 2 || (n === 3 && counts)) {
       kind = 'distance, level';
       pts = rows.map(r => r.v.slice(-2));
@@ -44,15 +44,15 @@ const LineProfile = {
         return { error: 'These look like degrees. Give X and Y in metres (for example the Lo system).' };
       }
       let d = 0;
-      pts = [];
+      pts = []; route = [];
       q.forEach((p, i) => {
         const step = i ? Math.hypot(p[0] - q[i - 1][0], p[1] - q[i - 1][1]) : 0;
         d += step;
-        if (!i || step > 0.001) pts.push([Math.round(d * 1000) / 1000, p[2]]);
+        if (!i || step > 0.001) { const at = Math.round(d * 1000) / 1000; pts.push([at, p[2]]); route.push([at, Math.round((p[0] - q[0][0]) * 1000) / 1000, Math.round((p[1] - q[0][1]) * 1000) / 1000]); }
       });
       if (pts.length < 2) return { error: 'All the points are at the same place.' };
     }
-    return { points: pts, kind };
+    return route ? { points: pts, kind, route } : { points: pts, kind };
   },
 
   groundText(pts) { return (pts || []).map(p => `${p[0]}\t${p[1]}`).join('\n'); },
@@ -145,10 +145,10 @@ const LineProfile = {
   open(comp) {
     if (!comp) return;
     const old = document.getElementById('line-profile-modal');
-    if (old) old.remove();
+    if (old) { Line3D.close(); old.remove(); }
     this._comp = comp; this._structs = null; this._one = ''; this._drag = null; this._before = '';
     const p = comp.props.line_profile && typeof comp.props.line_profile === 'object' ? JSON.parse(JSON.stringify(comp.props.line_profile)) : {};
-    this._w = { text: this.groundText(p.ground), poles: p.poles || [], zones: [...(p.zones || []).filter(z => z.place === 'road'), ...(p.no_poles || []).map(z => ({ from: z.from, to: z.to, place: 'nopole' }))], auto: Object.assign({ min: 50, max: '', drop: '', h: 9 }, p.auto), objects: p.objects || [], place: p.place === 'road' ? 'road' : 'rural', damped: !!p.damped, creep_c: p.creep_c ?? '', limits: Object.assign({}, p.limits), inputs: {} };
+    this._w = { route: p.route || null, text: this.groundText(p.ground), poles: p.poles || [], zones: [...(p.zones || []).filter(z => z.place === 'road'), ...(p.no_poles || []).map(z => ({ from: z.from, to: z.to, place: 'nopole' }))], auto: Object.assign({ min: 50, max: '', drop: '', h: 9 }, p.auto), objects: p.objects || [], place: p.place === 'road' ? 'road' : 'rural', damped: !!p.damped, creep_c: p.creep_c ?? '', limits: Object.assign({}, p.limits), inputs: {} };
     for (const [k, , d] of this.INPUTS) this._w.inputs[k] = comp.props[k] ?? d;
     this._base = this._state(); this._res = null; this._err = ''; this.zoom = 1;
     const el = document.createElement('div');
@@ -181,15 +181,15 @@ const LineProfile = {
           <p class="lg-help">Top is the height above ground. Leave Clear blank to use SANS 10280-1 for the type. Owners such as Telkom or Transnet can ask for more.</p>
           <div class="lg-btns"><button type="button" class="btn-small" id="lp-addo">Add object</button></div></details>
       </div><div class="lp-main">
-        <div class="lp-zoom"><label>Zoom <input type="range" id="lp-zoom" min="1" max="10" step="0.5" value="1"></label><span class="lp-key"><i class="k-hot"></i>Hottest <i class="k-ref"></i>Stringing <i class="k-need"></i>Required clearance</span></div>
-        <div id="lp-plot" tabindex="0" aria-label="Profile drawing"></div><div id="lp-res" aria-live="polite"></div></div></div>
+        <div class="lp-zoom"><button type="button" class="btn-small" id="lp-3dbtn" aria-pressed="false">3D view</button><label id="lp-zoomlab">Zoom <input type="range" id="lp-zoom" min="1" max="10" step="0.5" value="1"></label><span class="lp-key"><i class="k-hot"></i>Hottest <i class="k-ref"></i>Stringing <i class="k-need"></i>Required clearance</span></div>
+        <div id="lp-3d" hidden></div><div id="lp-plot" tabindex="0" aria-label="Profile drawing"></div><div id="lp-res" aria-live="polite"></div></div></div>
       <div class="lp-foot"><p class="lg-help">For preliminary design: do the final line design in PLS-CADD. It does not cover ice, side slope, broken conductors, or stay and foundation strength. Clearances are from SANS 10280-1:2017, at 50 °C or more.</p>
         <button type="button" class="btn-small" id="lp-pdf" disabled>PDF report</button><button type="button" class="btn-small" id="lp-cancel">Cancel</button><button type="button" class="btn-primary" id="lp-save">Save</button></div></div>`;
     document.body.appendChild(el);
     this._bind(el);
     this._rows(); this._structRows(); this._changed(true);
     el.querySelector('.lp-modal').focus();
-    API.lineStructures(comp.props.overhead_type).then((r) => { if (this._comp === comp) { this._structs = r; this._structRows(); } }).catch(() => {});
+    API.lineStructures(comp.props.overhead_type).then((r) => { if (this._comp === comp) { const same = this._state() === this._base; this._structs = r; this._structRows(); if (same) this._base = this._state(); } }).catch(() => {});
   },
 
   async close(force) {
@@ -198,7 +198,7 @@ const LineProfile = {
     if (!force && this._state() !== this._base
         && !(await UI.confirm('The line profile has unsaved changes. Close and discard them?', { danger: true, okText: 'Discard' }))) return;
     clearTimeout(this._timer); this._seq++;
-    this._drag = null; el.remove(); this._comp = this._w = this._res = null;
+    Line3D.close(); this._drag = null; el.remove(); this._comp = this._w = this._res = null;
   },
 
   _rows() {
@@ -404,7 +404,7 @@ const LineProfile = {
     const w = this._w;
     if ((w.poles.length || w.zones.length || w.objects.length) && !(await UI.confirm(`This replaces the ground${atBends && w.poles.length ? ' and the poles' : ''}. Roads, objects and ${atBends ? 'other distances' : 'poles'} stay at the distances you gave. Check them after this. Continue?`, { okText: 'Replace' }))) return;
     if (this._w !== w) return;
-    w.text = this.groundText(r.points); document.getElementById('lp-ground').value = w.text;
+    w.route = r.route; w.text = this.groundText(r.points); document.getElementById('lp-ground').value = w.text;
     if (atBends) { w.poles = LineTerrain.polesFor(r, this._num(document.getElementById('lp-h').value) || 9); this._one = ''; this._before = ''; }
     this._rows(); this._structRows(); this._changed(true);
   },
@@ -420,7 +420,7 @@ const LineProfile = {
         clearTimeout(this._timer);
         const r = await API.lineProfile({ props: { overhead_type: this._comp.props.overhead_type, length_km: this._comp.props.length_km, ...props } });
         if (!this._w || this._w !== w || seq !== this._seq) continue;
-        this._res = r.ok_input ? r : null; this._err = r.ok_input ? '' : r.error; this._draw();
+        this._res = r.ok_input ? this._withBends(r, props.line_profile) : null; this._err = r.ok_input ? '' : r.error; this._draw();
       } while (this._again && this._drag && this._w);
     } catch (_) { /* the calculation after the drag reports it */ } finally { this._busy = false; }
   },
@@ -464,6 +464,7 @@ const LineProfile = {
       if (f.size > 2e6) { UI.toast('That file is too large for a line profile (2 MB at most).', 'error'); return; }
       w().text = await f.text(); $('lp-ground').value = w().text; this._changed();
     });
+    $('lp-3dbtn').addEventListener('click', () => this._show3d(!Line3D.on()));
     $('lp-dxf').addEventListener('click', () => $('lp-dxffile').click());
     $('lp-dxffile').addEventListener('change', (e) => {
       const f = e.target.files[0], comp = this._comp; e.target.value = '';
@@ -500,6 +501,8 @@ const LineProfile = {
       zones: w.zones.filter(z => z.place !== 'nopole' && full(z, ['from', 'to'])), objects: w.objects.filter(o => full(o, ['d', 'height'])), place: w.place } };
     const bars = w.zones.filter(z => z.place === 'nopole' && full(z, ['from', 'to'])).map(z => ({ from: z.from, to: z.to }));
     if (bars.length) p.line_profile.no_poles = bars;
+    const route = g.route || w.route;          // the true path in plan, for the 3D view
+    if (Line3D.routeFits(route, g.points)) p.line_profile.route = route;
     if (w.autoUsed || (this._comp.props.line_profile || {}).auto) p.line_profile.auto = w.auto;
     if (w.damped) p.line_profile.damped = true;
     if (w.creep_c !== '' && w.creep_c > 0) p.line_profile.creep_c = w.creep_c;
@@ -524,7 +527,7 @@ const LineProfile = {
       try { r = await API.lineProfile({ props: { overhead_type: this._comp.props.overhead_type, length_km: this._comp.props.length_km, ...props } }); }
       catch (e) { r = { ok_input: false, error: 'The calculation could not be reached: ' + (e.message || e) }; }
       if (seq !== this._seq || !this._w) return;
-      this._res = r.ok_input ? r : null; this._err = r.ok_input ? '' : r.error;
+      this._res = r.ok_input ? this._withBends(r, props.line_profile) : null; this._err = r.ok_input ? '' : r.error;
       this._draw();
     }, now ? 0 : 300);
   },
@@ -572,6 +575,17 @@ const LineProfile = {
     doc.save(`${String(AppState.projectName || 'Project').replace(/[^\w-]+/g, '_')}_${String(this._comp.props.name || 'line').replace(/[^\w-]+/g, '_')}_profile.pdf`);
   },
 
+  _withBends(r, p) { r.notes = [...Line3D.bendNotes(p.route, p.ground, p.poles), ...r.notes]; return r; },
+
+  _show3d(on) {
+    const $ = (id) => document.getElementById(id);
+    if (on && !this.parseGround(this._w.text).points) { UI.toast('Enter the ground profile first.', 'info'); return; }
+    if (on) Line3D.open(this); else Line3D.close();
+    $('lp-plot').hidden = $('lp-zoomlab').hidden = on; el3(on);
+    if (!on) this._drawPlot();
+    function el3(v) { const b = $('lp-3dbtn'); b.textContent = v ? 'Profile drawing' : '3D view'; b.setAttribute('aria-pressed', String(v)); document.querySelector('.lp-key').hidden = v; }
+  },
+
   _drawPlot() {
     const plot = document.getElementById('lp-plot');
     if (!plot || !this._w) return;
@@ -586,7 +600,7 @@ const LineProfile = {
     const res = document.getElementById('lp-res'), r = this._res;
     if (!res || !this._w) return;
     const on = document.activeElement, had = on && on.classList && on.classList.contains('lp-top') ? on.dataset.n : null;
-    this._drawPlot();
+    if (Line3D.on()) Line3D.refresh(); else this._drawPlot();
     if (had !== null) { const e = document.querySelector(`.lp-top[data-n="${had}"]`); if (e) e.focus(); }
     document.getElementById('lp-pdf').disabled = !r;
     const shut = [...res.querySelectorAll('details')].map(d => d.open);
