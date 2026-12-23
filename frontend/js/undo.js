@@ -17,6 +17,30 @@ const UndoManager = {
     this.snapshot();
   },
 
+  _capture() {
+    return {
+      components: JSON.parse(JSON.stringify([...AppState.components.values()])),
+      wires: JSON.parse(JSON.stringify([...AppState.wires.values()])),
+      nextId: AppState.nextId,
+      pages: JSON.parse(JSON.stringify(AppState.pages)),
+      activePageId: AppState.activePageId,
+      pageNextId: AppState._pageNextId,
+      groups: [...AppState.groups.values()].map(g => ({ ...g, memberIds: [...g.memberIds] })),
+      groupNextId: AppState._groupNextId,
+      // Project-level earth grids (a bus's earth_grid_id points into them)
+      earthGrids: JSON.parse(JSON.stringify(AppState.earthGrids || [])),
+      sldShapes: JSON.parse(JSON.stringify(AppState.sldShapes || [])),
+    };
+  },
+
+  // Bring the newest snapshot up to date without adding an undo step: for values a
+  // calculation writes back shortly after the edit that caused them.
+  amend() {
+    if (this._paused || this._index < 0 || this._index !== this._stack.length - 1) return;
+    this._last = this._capture();
+    this._stack[this._index] = JSON.stringify(this._last);
+  },
+
   // Record the current state as a snapshot
   // `label` names the action; left out, it is worked out from what changed.
   snapshot(label) {
@@ -32,19 +56,7 @@ const UndoManager = {
     // on the component objects, so this deep clone preserves them across SLD
     // undo/redo (UX-4/SD-1) — do NOT switch to a field allow-list that would
     // drop them, or a sync after undo would re-orphan the plan boards.
-    const state = {
-      components: JSON.parse(JSON.stringify([...AppState.components.values()])),
-      wires: JSON.parse(JSON.stringify([...AppState.wires.values()])),
-      nextId: AppState.nextId,
-      pages: JSON.parse(JSON.stringify(AppState.pages)),
-      activePageId: AppState.activePageId,
-      pageNextId: AppState._pageNextId,
-      groups: [...AppState.groups.values()].map(g => ({ ...g, memberIds: [...g.memberIds] })),
-      groupNextId: AppState._groupNextId,
-      // Project-level earth grids (a bus's earth_grid_id points into them)
-      earthGrids: JSON.parse(JSON.stringify(AppState.earthGrids || [])),
-      sldShapes: JSON.parse(JSON.stringify(AppState.sldShapes || [])),
-    };
+    const state = this._capture();
     this._labels.splice(this._index + 1);
     this._stack.push(JSON.stringify(state));
     const name = label || (this._last ? this.describe(this._last, state) : '');

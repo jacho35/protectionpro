@@ -240,6 +240,11 @@ const API = {
     return this.request('/analysis/line-sag', 'POST', data);
   },
 
+  // Sag, tension and clearance of an overhead line on its ground profile
+  async lineProfile(data) {
+    return this.request('/analysis/line-profile', 'POST', data);
+  },
+
   // Run cable sizing analysis
   async runCableSizing(options = {}) {
     const data = { ...AppState.toJSON(), ...options };

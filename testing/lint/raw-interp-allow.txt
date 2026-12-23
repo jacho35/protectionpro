@@ -266,3 +266,20 @@ tcc.js::sec.cols.length + 2
 tcc.js::this.renderSheetDataURL()
 wifi.js::col.join(',')
 ws-steps.js::x.current ? ' aria-current="step"' : ''
+# line-profile.js: SVG coordinates (toFixed numbers) and the fixed input type
+line-profile.js::N(X(d))
+line-profile.js::N(X(p.d))
+line-profile.js::N(X(sp.clearance_at_m))
+line-profile.js::N(X(sp.clearance_at_m) + 5)
+line-profile.js::N(X(x0))
+line-profile.js::N(X(x1))
+line-profile.js::N(Y(p.ground))
+line-profile.js::N(Y(p.level))
+line-profile.js::N(Y(y))
+line-profile.js::N(Y(z))
+line-profile.js::N(Y(z) + 4)
+line-profile.js::path(ground)
+line-profile.js::path(pts)
+line-profile.js::path(r.clearance_line)
+line-profile.js::path(r.curve_ref)
+line-profile.js::type
