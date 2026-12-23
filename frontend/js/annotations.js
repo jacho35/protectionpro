@@ -589,6 +589,7 @@ const Annotations = {
     if (this.fieldVisible('fault', 'ik1') && result.ik1 != null) {
       let s = `SLG: ${result.ik1.toFixed(2)} kA`;
       if (showAngles && result.ik1_angle != null) s += ` ∠${result.ik1_angle.toFixed(1)}°`;
+      if (result.ice_a > 0) s = `SLG: ${result.ice_a.toFixed(1)} A capacitive`;
       lines.push(s);
     }
     if (this.fieldVisible('fault', 'ikLL') && result.ikLL != null) {

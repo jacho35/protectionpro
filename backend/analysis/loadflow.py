@@ -2082,10 +2082,8 @@ def _get_impedance(comp, base_mva, v_kv=None, v_lv_kv=None):
     rather than ~10 % too little. None, or a zone equal to the nameplate,
     leaves the legacy value unchanged.
 
-    [EE-14] Series R + jX only — cable/line SHUNT CAPACITANCE is ignored.
-    Negligible at LV; tens of km of MV XLPE contribute a few Mvar of
-    charging that this model omits (documented scope decision — add a π-model
-    b_per_km if long-line charging ever matters).
+    [EE-14] Series R + jX only. Line shunt capacitance is added at the end
+    buses, where the line has a value for it (line_charging, [O5]).
     """
     if comp.type in ("transformer", "autotransformer"):
         rated_mva = comp.props.get("rated_mva", 10)
@@ -3494,6 +3492,20 @@ def run_load_flow(project: ProjectData, method: str = "newton_raphson",
     # island demand re-splits it across all paralleled sets in rating
     # proportion (a distributed slack) instead of leaving it on one machine.
     P_base, Q_base = P_spec.copy(), Q_spec.copy()
+    # [O5] Line capacitance: half of each line's susceptance at each end bus,
+    # solved and booked exactly like a capacitor bank (Q = B·V²).
+    from .line_charging import charging_note, line_shunts
+    for _bid, (_b1, _b0) in line_shunts(components, adjacency, base_mva,
+                                        float(project.frequency or 50)).items():
+        _i = bus_idx.get(_bid)
+        if _i is None or _b1 <= 0:
+            continue
+        cap_b[_i] += _b1
+        bus_load_q_mvar[_i] -= _b1 * base_mva
+        cap_units.append({"i": _i, "q_rated": _b1 * base_mva, "inj_q": _b1 * base_mva})
+    _chg = charging_note(components, adjacency, float(project.frequency or 50))
+    if _chg:
+        input_warnings.append(LoadFlowWarning(elementId="", element_name="Line charging", message=_chg))
     # The solver's matrix: branches plus the capacitor susceptances.
     Y_solve = Y + np.diag(1j * cap_b) if cap_units else Y
     loss_adders = {}

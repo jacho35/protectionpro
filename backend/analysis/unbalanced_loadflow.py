@@ -550,6 +550,15 @@ def run_unbalanced_load_flow(
                     if neighbor not in visited:
                         queue.append(neighbor)
 
+    # [O5] Line capacitance, half at each end, in all three sequences.
+    from .line_charging import line_shunts
+    for _bid, (_b1, _b0) in line_shunts(components, adjacency, base_mva, freq_hz).items():
+        _i = bus_idx.get(_bid)
+        if _i is not None:
+            Y1[_i, _i] += complex(0, _b1)
+            Y2[_i, _i] += complex(0, _b1)
+            Y0[_i, _i] += complex(0, _b0)
+
     for pair in linked_pairs:
         i = bus_idx[pair[0]]
         j = bus_idx[pair[1]]

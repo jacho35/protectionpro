@@ -675,12 +675,17 @@ def run_harmonics(project, method: str = "newton_raphson", limits: str | None = 
                 total_load_mva += (p.get("rated_kva", 0) or 0) / 1000 * _num(p, "demand_factor", 1.0)
 
     # 3. Shunt-admittance provider (per harmonic order).
+    from .line_charging import line_shunts   # [O5]
+    line_b = {b: v[0] for b, v in line_shunts(components, adjacency, base_mva,
+                                              float(getattr(project, "frequency", 50) or 50)).items()
+              if b in bus_idx}
+
     def shunts(h):
-        out = {}
+        out = {b: complex(0, h * v) for b, v in line_b.items() if v > 0}
         for b in buses:
             acc = bus_shunt_admittance(b, comps_at[b.id], base_mva, h, svc_q)
             if acc != 0:
-                out[b.id] = acc
+                out[b.id] = out.get(b.id, 0) + acc
         return out
 
     # PCC: the utility connection bus. [L2] With several utilities the first

@@ -1001,6 +1001,9 @@ class FaultResultBus(BaseModel):
     ik3_angle: Optional[float] = None  # 3-phase fault angle (degrees)
     ik1: Optional[float] = None  # SLG fault kA
     ik1_angle: Optional[float] = None  # SLG fault angle (degrees)
+    # [O5] Capacitive earth-fault current (A) of an unearthed network, where
+    # the series model gives ik1 = 0. None on earthed networks.
+    ice_a: Optional[float] = None
     ikLL: Optional[float] = None  # Line-to-line fault kA
     ikLL_angle: Optional[float] = None  # LL fault angle (degrees)
     ikLLG: Optional[float] = None  # Double line-to-ground fault kA
