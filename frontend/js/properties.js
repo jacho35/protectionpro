@@ -565,6 +565,9 @@ const Properties = {
     });
 
     // Bind the per-cable IEC ampacity calculator launch button
+    root.querySelectorAll('.lg-sag').forEach(btn => {
+      btn.addEventListener('click', () => LineGeometry.openSag(AppState.components.get(this.currentId)));
+    });
     root.querySelectorAll('.lg-edit').forEach(btn => {
       btn.addEventListener('click', () => LineGeometry.open(AppState.components.get(this.currentId)));
     });
@@ -898,6 +901,9 @@ const Properties = {
           ${summary}
           <div class="prop-ampacity-btns">${buttons}</div>
         </div>`;
+    } else if (field.type === 'line_sag') {
+      return typeof LineGeometry !== 'undefined' && !LineGeometry.isAbc(_comp)
+        ? '<div class="prop-row prop-row--ampacity"><button class="lg-sag" type="button">Check sag and clearance…</button></div>' : '';
     } else if (field.type === 'line_geometry') {
       return typeof LineGeometry !== 'undefined' ? LineGeometry.rowHtml(_comp) : '';
     } else if (field.type === 'cable_direction') {

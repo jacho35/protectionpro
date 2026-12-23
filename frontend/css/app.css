@@ -4225,3 +4225,9 @@ body.tcc-col-resizing, body.tcc-col-resizing * { cursor: col-resize !important; 
 .lg-svg .lg-ew { fill: var(--text-muted); }
 .lg-svg .lg-ground { stroke: var(--text-muted); stroke-width: 2; }
 .lg-svg .lg-pole { stroke: var(--border-color); stroke-width: 3; }
+.lg-sag { width: 100%; padding: 6px 10px; cursor: pointer; }
+.lg-pass { font-size: 12px; margin-top: 6px; color: var(--success, #15803d); }
+.lg-form { display: flex; flex-direction: column; gap: 8px; }
+.lg-form label { font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.lg-form input, .lg-form select { width: 130px; }
+#line-sag-modal .lg-error, #line-sag-modal .lg-note { font-size: 12px; margin-top: 6px; }

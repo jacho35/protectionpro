@@ -3172,6 +3172,7 @@ const COMPONENT_DEFS = {
       { key: 'rating_wind_ms', label: 'Wind Speed', type: 'number', unit: 'm/s', min: 0, step: 0.1, placeholder: '0.6', clearable: true, section: 'cable_sizing', showWhen: { field: 'rating_basis', values: ['calc'], also: { field: 'construction', values: ['overhead'] } } },
       { key: 'rating_sun_w_m2', label: 'Sun', type: 'number', unit: 'W/m²', min: 0, step: 50, placeholder: '0', clearable: true, section: 'cable_sizing', showWhen: { field: 'rating_basis', values: ['calc'], also: { field: 'construction', values: ['overhead'] } } },
       { key: 'rating_altitude_m', label: 'Altitude', type: 'number', unit: 'm', min: 0, step: 100, placeholder: '0', clearable: true, section: 'cable_sizing', showWhen: { field: 'rating_basis', values: ['calc'], also: { field: 'construction', values: ['overhead'] } } },
+      { key: '_line_sag', label: 'Sag and clearance', type: 'line_sag', section: 'cable_sizing', showWhen: { field: 'construction', values: ['overhead'] } },
       { key: 'c1_nf_per_km', label: 'C₁ (pos. seq.)', type: 'number', unit: 'nF/km', min: 0, step: 1, section: 'loadflow', placeholder: 'from geometry', clearable: true },
       { key: 'c0_nf_per_km', label: 'C₀ (zero seq.)', type: 'number', unit: 'nF/km', min: 0, step: 1, section: 'loadflow', placeholder: 'from geometry', clearable: true },
       { key: 'rated_amps', label: 'Rated Current (per circuit)', type: 'number', unit: 'A', section: 'cable_sizing' },

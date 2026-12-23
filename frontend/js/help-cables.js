@@ -18,7 +18,7 @@ $$\frac{I_b}{n_{par}}\le I_z=I_{tab}\cdot k_{inst}\cdot k_{amb}\ \ (\cdot\,k_{gr
 </ol>
 <p>Overhead conductors are rated at a 75 °C conductor and 30 °C ambient (Eskom 240-152844641 Rate A where the conductor is listed there). The rating holds only on a line whose clearances allow 75 °C. Other ambients scale it with an IEEE 738 heat balance at 0.6 m/s wind and no sun. Set <strong>Current Rating</strong> to “Calculate for this line” to rate it for its own conductor temperature, ambient, wind, sun and altitude:</p>
 $$I=\sqrt{\frac{q_c+q_r-q_s}{R(T_c)}}$$
-<p>Use the temperature the ground clearances allow. The extra AC resistance of single-layer ACSR at high current is not included.</p>
+<p>Use the temperature the ground clearances allow. The extra AC resistance of single-layer ACSR at high current is not included. <strong>Check sag and clearance</strong> finds that temperature for one level span: the sag from the stringing tension and the change of temperature, against the statutory ground clearance. It does not replace a line design.</p>
 
 <h4>2 · Overload protection (LV)</h4>
 <p>IEC 60364-4-43 §433.1: the protective device must suit the cable,</p>

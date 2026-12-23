@@ -139,6 +139,75 @@ const LineGeometry = {
     </svg>`;
   },
 
+  SAG: [['sag_span_m', 'Span (m)', 5, 5, 100], ['sag_attach_m', 'Lowest attachment height (m)', 0, 0.1, ''],
+    ['sag_c_m', 'Stringing C value (m)', 100, 25, 1425], ['sag_ref_c', 'At conductor temperature (°C)', -10, 1, 15],
+    ['rating_conductor_c', 'Maximum conductor temperature (°C)', 0, 5, 75]],
+
+  sagHtml(r) {
+    if (!r.ok) return `<div class="prop-ampacity-summary lg-error">${escHtml(r.error)}</div>`;
+    const n = (v, d = 2) => Number(v).toFixed(d);
+    const pct = v => v == null ? '' : ` (${n(v, 0)} % of strength)`;
+    let verdict = '<div class="lg-note">Enter the attachment height to check the clearance.</div>';
+    if (r.clearance_m != null) {
+      const need = r.required_m == null ? '' : `, ${n(r.required_m, 1)} m required ${escHtml(r.place)}`;
+      const cls = r.clearance_ok == null ? 'lg-note' : r.clearance_ok ? 'lg-pass' : 'lg-error';
+      verdict = `<div class="${escHtml(cls)}"><strong>${r.clearance_ok == null ? 'Clearance' : r.clearance_ok ? 'Clearance met' : 'Clearance NOT met'}:</strong> ${n(r.clearance_m)} m${need}.</div>`;
+      if (r.limit_temp_c != null) verdict += `<div class="prop-ampacity-summary">${r.limit_temp_c >= 99.9 ? 'The clearance holds up to 100 °C.' : `The clearance holds up to a ${n(r.limit_temp_c, 0)} °C conductor. Rate the line at no more than that.`}</div>`;
+    }
+    return `<table class="lg-table"><tbody>
+      <tr><td>Stringing, ${n(r.t_ref_c, 0)} °C</td><td>${n(r.sag_ref_m)} m, ${n(r.tension_ref_kn)} kN${pct(r.tension_ref_pct)}</td></tr>
+      <tr><td>Hottest, ${n(r.t_max_c, 0)} °C</td><td>${n(r.sag_max_temp_m)} m, ${n(r.tension_max_temp_kn)} kN</td></tr>
+      <tr><td>Cold, −5 °C, no wind</td><td>${n(r.sag_cold_m)} m, ${n(r.tension_cold_kn)} kN${pct(r.tension_cold_pct)}</td></tr>
+    </tbody></table>${verdict}${(r.notes || []).map(t => `<div class="lg-note">${escHtml(t.charAt(0).toUpperCase() + t.slice(1))}.</div>`).join('')}`;
+  },
+
+  openSag(comp) {
+    if (!comp) return;
+    const old = document.getElementById('line-sag-modal');
+    if (old) old.remove();
+    const el = document.createElement('div');
+    el.className = 'modal';
+    el.id = 'line-sag-modal';
+    const places = [['rural', 'Ground outside townships'], ['township', 'Ground in townships'], ['road', 'Roads and railways']];
+    el.innerHTML = `<div class="modal-content lg-modal" role="dialog" aria-modal="true" aria-labelledby="ls-title">
+      <div class="modal-header"><h3 id="ls-title">Sag and clearance</h3><button class="modal-close" type="button" id="ls-x" aria-label="Close">&times;</button></div>
+      <div class="modal-body"><div class="lg-cols"><div class="lg-form">
+        ${this.SAG.map(([k, l, mn, st, d]) => `<label>${l}<input type="number" data-k="${k}" min="${mn}" step="${st}" value="${escHtml(String(comp.props[k] ?? d))}"></label>`).join('')}
+        <label>Crossing<select data-k="sag_place">${places.map(([v, l]) => `<option value="${v}"${(comp.props.sag_place || 'rural') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      </div><div id="ls-res"></div></div>
+      <p class="lg-help">One level span in still air. It does not cover uneven spans, sloping ground, wind, ice, creep or pole strength. Clearances are from the 1988 Electrical Machinery Regulations table. Confirm them against the current SANS 10280-1.</p>
+      <div class="lg-foot"><button type="button" class="btn-small" id="ls-cancel">Cancel</button><button type="button" class="btn-primary" id="ls-ok">Save</button></div></div></div>`;
+    document.body.appendChild(el);
+    const vals = () => { const o = {}; el.querySelectorAll('[data-k]').forEach(i => { o[i.dataset.k] = i.tagName === 'SELECT' ? i.value : i.value === '' ? '' : Number(i.value); }); return o; };
+    let timer = null;
+    const recalc = () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const v = vals(), s = JSON.stringify(v), p = { overhead_type: comp.props.overhead_type, voltage_kv: comp.props.voltage_kv };
+        for (const k in v) if (v[k] !== '') p[k] = v[k];
+        let html;
+        try { html = this.sagHtml(await API.lineSag({ props: p })); }
+        catch (e) { html = `<div class="prop-ampacity-summary lg-error">${escHtml('The calculation could not be reached: ' + (e.message || e))}</div>`; }
+        if (document.body.contains(el) && JSON.stringify(vals()) === s) el.querySelector('#ls-res').innerHTML = html;
+      }, 200);
+    };
+    const close = () => el.remove();
+    el.addEventListener('input', recalc);
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+    el.querySelector('#ls-x').addEventListener('click', close);
+    el.querySelector('#ls-cancel').addEventListener('click', close);
+    el.querySelector('#ls-ok').addEventListener('click', () => {
+      if (typeof UndoManager !== 'undefined') UndoManager.snapshot();
+      const v = vals();
+      for (const k in v) { if (v[k] === '') delete comp.props[k]; else comp.props[k] = v[k]; }
+      AppState.dirty = true;
+      close();
+      if (this.ratingActive(comp)) this.refreshRating(comp); else Properties.show(comp.id);
+    });
+    recalc();
+    el.querySelector('input').focus();
+  },
+
   open(comp) {
     if (!comp) return;
     const old = document.getElementById('line-geometry-modal');

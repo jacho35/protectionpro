@@ -28,6 +28,7 @@ Endpoint table and engine internals, moved out of CLAUDE.md. Read the relevant s
 | `/api/analysis/arcflash` | Arc flash | IEEE 1584-2002 and IEEE 1584-2018 (per-bus `arc_flash_method`) |
 | `/api/analysis/line-constants` | Overhead line constants (`line_geometry.py`), one feeder's props | Carson / IEC 60909-3 |
 | `/api/analysis/line-rating` | Heat-balance rating of a bare conductor (`line_rating.py`) | IEEE 738 |
+| `/api/analysis/line-sag` | Single level span: sag, tension, ground clearance (`line_sag.py`) | Catenary + change of state; EMR / SANS 10280-1 clearances |
 | `/api/analysis/cable-sizing` | Cable sizing | IEC 60364 |
 | `/api/analysis/street-lighting` | Street lighting circuits (form, not ProjectData) | Phasor VD per pole (R-W-B rotation / 1Φ), cumulative VD, Zs = Ze + 2·\|Z\|·L vs Ia, max-poles solver |
 | `/api/analysis/street-lighting/split` | Street lighting layout (form: `base` circuit defaults, `cables`, `breakers` [{id, inA, iaA}], `maxPoles`, `strings` [{poles [{id, spanM, parent}], feederToM, zeOhm, supplyVdPct, singlePhase}] — a tree, or a row without `parent`) | Each tree from its source split into circuits: from a root the most poles that pass every street-light check on the largest cable, then the smallest cable and breaker that pass; each pole left below starts the next |

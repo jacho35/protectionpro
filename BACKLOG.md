@@ -911,6 +911,10 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 - **IEC option.** Results modal ▸ Limits: IEEE 519-2014, or IEC (IEC 61000-3-6 planning levels at MV/HV, IEC 61000-2-4 Class 2 at LV, per order), saved as `harmonicsLimits`. Filter sizing stays on IEEE 519.
 - No saved project has a VFD. +15 tests in `test_harmonics_review_fixes.py`. Cache-bust `3.5.152 → 3.5.153`.
 
+### Sag and clearance check, one level span (2026-12-23)
+- `line_sag.py` + dialog: catenary sag, change-of-state tension on Eskom moduli, clearance at the hottest conductor temperature, and the highest temperature at which the clearance holds (the figure the rating needs).
+- Not done: ruling span, sloping ground, wind / ice, creep, structure loading. Confirm the clearance table against the current SANS 10280-1.
+
 ### LV aerial bundled conductor (2026-12-23)
 - Seven SANS 1418 supporting-core bundles, 25 to 150 mm², in the overhead library: datasheet R, X and rating at 90 °C. Z0 is the four-core loop with the whole return in the neutral core. XLPE end-of-fault temperature, k = 86, overload check as for cable; never recommended in place of a bare line or the reverse.
 - Not done: MV ABC, self-supporting (equal-core) bundles, the street-light core, single-phase bundles.
