@@ -525,6 +525,17 @@ def line_sag_route(data: LineConstantsRequest):
         return {"ok": False, "error": str(e)}
 
 
+@router.post("/line-profile")
+def line_profile_route(data: LineConstantsRequest):
+    """Sag, tension and clearance of an overhead line on its ground profile."""
+    from ..analysis.line_profile import line_profile
+    from ..analysis.line_sag import SagError
+    try:
+        return {"ok_input": True, **line_profile(data.props)}
+    except SagError as e:
+        return {"ok_input": False, "error": str(e)}
+
+
 class CableSizingRequest(ProjectData):
     """Extends ProjectData with cable sizing options (all optional —
     engine defaults are used when a field is omitted)."""

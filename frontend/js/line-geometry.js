@@ -34,6 +34,14 @@ const LineGeometry = {
     return r;
   },
 
+  // After a dialog has changed the feeder: old results go, and undo records the
+  // new state (UndoManager keeps the state AFTER each change).
+  _edited() {
+    AppState.dirty = true;
+    if (typeof AppState.invalidateResults === 'function') AppState.invalidateResults();
+    if (typeof UndoManager !== 'undefined') UndoManager.snapshot();
+  },
+
   // Recalculate a feeder. `write` puts the result on the feeder (after an edit);
   // without it only the panel summary is refreshed.
   async refresh(comp, write) {
@@ -48,6 +56,7 @@ const LineGeometry = {
       if (write && r && r.ok) {
         for (const k of this.OUTPUTS) comp.props[k] = Number(r[k].toFixed(5));
         AppState.dirty = true;
+        if (typeof UndoManager !== 'undefined') UndoManager.amend();
         if (typeof Canvas !== 'undefined' && Canvas.render) Canvas.render();
       }
       if (typeof Properties !== 'undefined' && Properties.currentId === comp.id) Properties.show(comp.id);
@@ -70,6 +79,7 @@ const LineGeometry = {
     if (!this.ratingActive(comp)) {
       const lib = STANDARD_OVERHEAD_LINES.find(c => c.id === comp.props.overhead_type);
       if (lib) comp.props.rated_amps = lib.rated_amps;
+      if (typeof UndoManager !== 'undefined') UndoManager.amend();
       if (Properties.currentId === comp.id) Properties.show(comp.id);
       return;
     }
@@ -78,7 +88,7 @@ const LineGeometry = {
     try {
       const r = await API.lineRating({ props: p });
       if (JSON.stringify(pick()) !== s) return;
-      if (r.ok) { comp.props.rated_amps = Math.round(r.amps); AppState.dirty = true; }
+      if (r.ok) { comp.props.rated_amps = Math.round(r.amps); AppState.dirty = true; if (typeof UndoManager !== 'undefined') UndoManager.amend(); }
       else if (typeof UI !== 'undefined' && UI.toast) UI.toast(r.error, 'error');
       if (Properties.currentId === comp.id) Properties.show(comp.id);
     } catch (e) { /* offline: the backend rates the line again in every study */ }
@@ -197,10 +207,9 @@ const LineGeometry = {
     el.querySelector('#ls-x').addEventListener('click', close);
     el.querySelector('#ls-cancel').addEventListener('click', close);
     el.querySelector('#ls-ok').addEventListener('click', () => {
-      if (typeof UndoManager !== 'undefined') UndoManager.snapshot();
       const v = vals();
       for (const k in v) { if (v[k] === '') delete comp.props[k]; else comp.props[k] = v[k]; }
-      AppState.dirty = true;
+      this._edited();
       close();
       if (this.ratingActive(comp)) this.refreshRating(comp); else Properties.show(comp.id);
     });
@@ -278,10 +287,9 @@ const LineGeometry = {
     $('lg-cancel').addEventListener('click', close);
     el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
     $('lg-ok').addEventListener('click', () => {
-      if (typeof UndoManager !== 'undefined') UndoManager.snapshot();
       const d = draft();
       for (const k of ['line_method', 'line_conductors', 'line_ew_type', 'line_ew_r_per_km', 'line_ew_od_mm']) comp.props[k] = d[k];
-      AppState.dirty = true;
+      this._edited();
       close();
       this.refresh(comp, true);
     });

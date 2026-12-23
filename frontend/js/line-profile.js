@@ -1,0 +1,298 @@
+/* Line profile: an overhead feeder on its ground profile, with the sag and the
+ * clearance of every span. Opened from the feeder's properties; the data live on
+ * the feeder (`props.line_profile`: ground, poles, zones, objects, place).
+ *
+ * No physics here: POST /analysis/line-profile (analysis/line_profile.py) does
+ * the catenaries, tensions and clearances. This file reads the survey text,
+ * edits the poles and crossings and draws the result. The editor works on a
+ * copy; nothing reaches the project until Save. */
+const LineProfile = {
+  _comp: null, _w: null, _base: '', _res: null, _err: '', _seq: 0, _timer: null, zoom: 1,
+
+  // ── Survey text → [[distance, level], …] ────────────────────────────
+  // Two columns: distance, level. Three: X, Y, level of points in order along
+  // the line (a first column counting 1, 2, 3… is a point number). More: the
+  // first number is the point number. Comma, semicolon, tab or space; decimal
+  // commas are read unless the comma is the separator.
+  parseGround(text) {
+    const lines = String(text || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const cells = (s) => {
+      const parts = s.includes('\t') ? s.split('\t') : s.includes(';') ? s.split(';')
+        : (/,\s/.test(s) || !/\s/.test(s)) ? s.split(',') : s.split(/\s+/);
+      const commaSep = !s.includes('\t') && !s.includes(';') && (/,\s/.test(s) || !/\s/.test(s));
+      return parts.map(t => { t = t.trim().replace(/^"|"$/g, ''); if (!commaSep) t = t.replace(',', '.'); return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t) ? Number(t) : null; });
+    };
+    let rows = lines.map((s, i) => ({ line: i + 1, v: cells(s).filter(x => x !== null) }));
+    if (rows.length && rows[0].v.length < 2) rows = rows.slice(1);          // heading
+    if (rows.length < 2) return { error: 'Give at least two points, one on each line: distance, level.' };
+    const n = Math.min(...rows.map(r => r.v.length)), bad = rows.find(r => r.v.length < 2);
+    if (bad) return { error: `Line ${bad.line}: a distance and a level are needed.` };
+    const uneven = rows.find(r => r.v.length !== rows[0].v.length);
+    if (uneven) return { error: `Line ${uneven.line} has ${uneven.v.length} numbers; the first point has ${rows[0].v.length}.` };
+    const counts = rows.every((r, i) => r.v[0] === rows[0].v[0] + i) && Number.isInteger(rows[0].v[0]);
+    let pts, kind;
+    if (n === 2 || (n === 3 && counts)) {
+      kind = 'distance, level';
+      pts = rows.map(r => r.v.slice(-2));
+      if (n === 2) pts = rows.map(r => [r.v[0], r.v[1]]);
+      const back = pts.findIndex((p, i) => i && p[0] <= pts[i - 1][0]);
+      if (back > 0) return { error: `Line ${rows[back].line}: the distance must be more than that of the point before it.` };
+    } else {
+      kind = 'X, Y, level';
+      const q = rows.map(r => (n === 3 ? r.v : r.v.slice(1, 4)));
+      if (q.every(p => Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 180) && Math.hypot(q[q.length - 1][0] - q[0][0], q[q.length - 1][1] - q[0][1]) < 2) {
+        return { error: 'These look like degrees. Give X and Y in metres (for example the Lo system).' };
+      }
+      let d = 0;
+      pts = [];
+      q.forEach((p, i) => {
+        const step = i ? Math.hypot(p[0] - q[i - 1][0], p[1] - q[i - 1][1]) : 0;
+        d += step;
+        if (!i || step > 0.001) pts.push([Math.round(d * 1000) / 1000, p[2]]);
+      });
+      if (pts.length < 2) return { error: 'All the points are at the same place.' };
+    }
+    return { points: pts, kind };
+  },
+
+  groundText(pts) { return (pts || []).map(p => `${p[0]}\t${p[1]}`).join('\n'); },
+
+  // Poles at an even spacing no longer than `span`, dead ends at both ends.
+  spacePoles(pts, span, h) {
+    const a = pts[0][0], b = pts[pts.length - 1][0], n = Math.max(1, Math.ceil((b - a) / span - 1e-9));
+    return Array.from({ length: n + 1 }, (_, i) => ({ d: Math.round((a + (b - a) * i / n) * 100) / 100, h, strain: i === 0 || i === n }));
+  },
+
+  // ── Drawing ─────────────────────────────────────────────────────────
+  niceStep(range, n) {
+    const raw = range / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
+    return [1, 2, 5, 10].map(k => k * p).find(s => s >= raw) || 10 * p;
+  },
+
+  svg(ground, r, objects, width, height) {
+    if (!ground || ground.length < 2) return '';
+    const L = 48, R = 14, T = 22, B = 30, N = (v) => v.toFixed(1);
+    const x0 = ground[0][0], x1 = ground[ground.length - 1][0];
+    const zs = ground.map(p => p[1]).concat(r ? r.poles.map(p => p.level) : [], (objects || []).map(o => o.top));
+    let z0 = Math.min(...zs), z1 = Math.max(...zs);
+    const pad = Math.max(1, (z1 - z0) * 0.08); z0 -= pad; z1 += pad;
+    const X = (d) => L + (d - x0) / (x1 - x0) * (width - L - R), Y = (z) => height - B - (z - z0) / (z1 - z0) * (height - T - B);
+    const path = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${N(X(p[0]))} ${N(Y(p[1]))}`).join('');
+    let s = '';
+    const dz = this.niceStep(z1 - z0, 6), dx = this.niceStep(x1 - x0, Math.max(4, width / 110));
+    for (let z = Math.ceil(z0 / dz) * dz; z <= z1; z += dz) s += `<line class="lp-grid" x1="${L}" x2="${width - R}" y1="${N(Y(z))}" y2="${N(Y(z))}"/><text class="lp-ax" x="${L - 6}" y="${N(Y(z) + 4)}" text-anchor="end">${+z.toFixed(2)}</text>`;
+    for (let d = Math.ceil(x0 / dx) * dx; d <= x1 + 1e-6; d += dx) s += `<text class="lp-ax" x="${N(X(d))}" y="${height - 10}" text-anchor="middle">${+d.toFixed(1)}</text>`;
+    s += `<path class="lp-ground" d="${path(ground)}L${N(X(x1))} ${height - B}L${N(X(x0))} ${height - B}Z"/>`;
+    if (r) {
+      if (r.clearance_line.length) s += `<path class="lp-need" d="${path(r.clearance_line)}"/>`;
+      s += `<path class="lp-ref" d="${path(r.curve_ref)}"/>`;
+      for (const sp of r.spans) {
+        const pts = r.curve_hot.filter(p => p[0] >= sp.d0 - 1e-6 && p[0] <= sp.d0 + sp.span_m + 1e-6);
+        s += `<path class="${sp.ok === false ? 'lp-hot lp-bad' : 'lp-hot'}" d="${path(pts)}"><title>${escHtml(`${sp.from} to ${sp.to}: ${sp.clearance_m.toFixed(2)} m clearance`)}</title></path>`;
+        if (sp.ok === false && sp.clearance_m < (sp.required_m || 0)) {
+          const y = r.curve_hot.reduce((b, p) => (Math.abs(p[0] - sp.clearance_at_m) < Math.abs(b[0] - sp.clearance_at_m) ? p : b))[1];
+          s += `<line class="lp-mark" x1="${N(X(sp.clearance_at_m))}" x2="${N(X(sp.clearance_at_m))}" y1="${N(Y(y))}" y2="${N(Y(y - sp.clearance_m))}"/><text class="lp-badtxt" x="${N(X(sp.clearance_at_m) + 5)}" y="${N(Y(y - sp.clearance_m / 2))}">${sp.clearance_m.toFixed(1)} m</text>`;
+        }
+      }
+      for (const p of r.poles) s += `<line class="${p.strain ? 'lp-pole lp-strain' : 'lp-pole'}" x1="${N(X(p.d))}" x2="${N(X(p.d))}" y1="${N(Y(p.ground))}" y2="${N(Y(p.level))}"/><text class="lp-name" x="${N(X(p.d))}" y="${N(Y(p.level) - 6)}" text-anchor="middle">${escHtml(p.name)}</text>`;
+    }
+    for (const o of objects || []) s += `<path class="lp-obj" d="M${N(X(o.d) - 5)} ${N(Y(o.top) - 5)}l10 10m0 -10l-10 10"><title>${escHtml(o.name)}</title></path>`;
+    return `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" class="lp-svg" role="img" aria-label="Line profile: ground, poles and conductor">${s}</svg>`;
+  },
+
+  // ── Dialog ──────────────────────────────────────────────────────────
+  PLACES: [['rural', 'Outside townships'], ['township', 'In a township'], ['road', 'Road or railway']],
+  INPUTS: [['voltage_kv', 'Voltage (kV)', 22], ['sag_c_m', 'Stringing C value (m)', 1425], ['sag_ref_c', 'Stringing temperature (°C)', 15], ['rating_conductor_c', 'Maximum conductor temperature (°C)', 75]],
+
+  _state() { return JSON.stringify(this._w); },
+  _num(v) { const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) ? n : null; },
+
+  open(comp) {
+    if (!comp) return;
+    const old = document.getElementById('line-profile-modal');
+    if (old) old.remove();
+    this._comp = comp;
+    const p = comp.props.line_profile && typeof comp.props.line_profile === 'object' ? JSON.parse(JSON.stringify(comp.props.line_profile)) : {};
+    this._w = { text: this.groundText(p.ground), poles: p.poles || [], zones: p.zones || [], objects: p.objects || [], place: p.place || 'rural', inputs: {} };
+    for (const [k, , d] of this.INPUTS) this._w.inputs[k] = comp.props[k] ?? d;
+    this._base = this._state(); this._res = null; this._err = ''; this.zoom = 1;
+    const el = document.createElement('div');
+    el.className = 'modal'; el.id = 'line-profile-modal';
+    const opts = (sel) => this.PLACES.map(([v, l]) => `<option value="${v}"${sel === v ? ' selected' : ''}>${l}</option>`).join('');
+    el.innerHTML = `<div class="modal-content lp-modal" role="dialog" aria-modal="true" aria-labelledby="lp-title" tabindex="-1">
+      <div class="modal-header"><h3 id="lp-title">Line profile</h3><button class="modal-close" type="button" id="lp-x" aria-label="Close">&times;</button></div>
+      <div class="modal-body lp-body"><div class="lp-side">
+        <details open><summary>Conductor and rule</summary><div class="lg-form">
+          ${this.INPUTS.map(([k, l]) => `<label>${l}<input type="number" step="any" data-in="${k}" value="${escHtml(String(this._w.inputs[k]))}"></label>`).join('')}
+          <label>Ground along the line<select id="lp-place">${opts(this._w.place)}</select></label></div></details>
+        <details open><summary>Ground</summary>
+          <p class="lg-help">One point on each line, in order along the line: distance and level, or X, Y and level, in metres. Paste from Excel or import a CSV file.</p>
+          <textarea id="lp-ground" rows="6" spellcheck="false" aria-label="Ground points" placeholder="0&#9;102.5&#10;25&#9;103.1">${escHtml(this._w.text)}</textarea>
+          <div class="lg-btns"><button type="button" class="btn-small" id="lp-import">Import CSV…</button><input type="file" id="lp-file" accept=".csv,.txt" hidden></div>
+          <div id="lp-ginfo" class="prop-ampacity-summary"></div></details>
+        <details open><summary>Poles</summary>
+          <div class="lp-even"><label>Span up to (m)<input type="number" id="lp-span" min="5" step="5" value="100"></label><label>Attachment (m)<input type="number" id="lp-h" min="1" step="0.1" value="9"></label><button type="button" class="btn-small" id="lp-space">Space evenly</button></div>
+          <table class="lg-edit-table"><thead><tr><th>Name</th><th>Distance (m)</th><th>Attachment (m)</th><th>Strain</th><th></th></tr></thead><tbody id="lp-poles"></tbody></table>
+          <div class="lg-btns"><button type="button" class="btn-small" id="lp-addp">Add pole</button></div></details>
+        <details><summary>Roads and townships</summary><table class="lg-edit-table"><thead><tr><th>From (m)</th><th>To (m)</th><th>Type</th><th></th></tr></thead><tbody id="lp-zones"></tbody></table>
+          <div class="lg-btns"><button type="button" class="btn-small" id="lp-addz">Add stretch</button></div></details>
+        <details><summary>Objects crossed</summary><table class="lg-edit-table"><thead><tr><th>Name</th><th>Distance (m)</th><th>Top (m)</th><th>Clear (m)</th><th></th></tr></thead><tbody id="lp-objects"></tbody></table>
+          <p class="lg-help">Top is the height above ground. Clear is the clearance the owner or standard requires.</p>
+          <div class="lg-btns"><button type="button" class="btn-small" id="lp-addo">Add object</button></div></details>
+      </div><div class="lp-main">
+        <div class="lp-zoom"><label>Zoom <input type="range" id="lp-zoom" min="1" max="10" step="0.5" value="1"></label><span class="lp-key"><i class="k-hot"></i>Hottest <i class="k-ref"></i>Stringing <i class="k-need"></i>Required clearance</span></div>
+        <div id="lp-plot" tabindex="0" aria-label="Profile drawing"></div><div id="lp-res" aria-live="polite"></div></div></div>
+      <div class="lp-foot"><p class="lg-help">Still air. It does not cover wind, ice, creep, swing, side slope, uplift or pole strength. For preliminary design: do the final line design in PLS-CADD. Clearances are from the 1988 regulations table; confirm them against SANS 10280-1.</p>
+        <button type="button" class="btn-small" id="lp-cancel">Cancel</button><button type="button" class="btn-primary" id="lp-save">Save</button></div></div>`;
+    document.body.appendChild(el);
+    this._bind(el);
+    this._rows(); this._changed(true);
+    el.querySelector('.lp-modal').focus();
+  },
+
+  async close(force) {
+    const el = document.getElementById('line-profile-modal');
+    if (!el) return;
+    if (!force && this._state() !== this._base
+        && !(await UI.confirm('The line profile has unsaved changes. Close and discard them?', { danger: true, okText: 'Discard' }))) return;
+    clearTimeout(this._timer); this._seq++;
+    el.remove(); this._comp = this._w = this._res = null;
+  },
+
+  _rows() {
+    const $ = (id) => document.getElementById(id), w = this._w;
+    const inp = (list, i, k, label, type = 'number') => `<input type="${type}" step="any" data-l="${list}" data-i="${i}" data-k="${k}" aria-label="${escHtml(label)}" value="${escHtml(String(w[list][i][k] ?? ''))}"${k === 'name' && list === 'poles' ? ` placeholder="${i + 1}"` : ''}>`;
+    const del = (list, i) => `<td><button type="button" class="lg-del" data-dl="${list}" data-i="${i}" aria-label="Remove row ${i + 1}">&times;</button></td>`;
+    const none = (n, t) => `<tr><td colspan="${n}" class="lp-none">${t}</td></tr>`;
+    $('lp-poles').innerHTML = w.poles.map((p, i) => `<tr><td>${inp('poles', i, 'name', `Pole ${i + 1} name`, 'text')}</td><td>${inp('poles', i, 'd', `Pole ${i + 1} distance`)}</td><td>${inp('poles', i, 'h', `Pole ${i + 1} attachment height`)}</td>
+      <td><input type="checkbox" data-l="poles" data-i="${i}" data-k="strain" aria-label="Pole ${i + 1} is a strain pole"${p.strain ? ' checked' : ''}></td>${del('poles', i)}</tr>`).join('') || none(5, 'No poles yet. Use “Space evenly” to start.');
+    $('lp-zones').innerHTML = w.zones.map((z, i) => `<tr><td>${inp('zones', i, 'from', `Stretch ${i + 1} from`)}</td><td>${inp('zones', i, 'to', `Stretch ${i + 1} to`)}</td>
+      <td><select data-l="zones" data-i="${i}" data-k="place" aria-label="Stretch ${i + 1} type">${this.PLACES.slice(1).map(([v, l]) => `<option value="${v}"${z.place === v ? ' selected' : ''}>${l}</option>`).join('')}</select></td>${del('zones', i)}</tr>`).join('') || none(4, 'None.');
+    $('lp-objects').innerHTML = w.objects.map((o, i) => `<tr><td>${inp('objects', i, 'name', `Object ${i + 1} name`, 'text')}</td><td>${inp('objects', i, 'd', `Object ${i + 1} distance`)}</td><td>${inp('objects', i, 'height', `Object ${i + 1} top`)}</td><td>${inp('objects', i, 'need', `Object ${i + 1} clearance`)}</td>${del('objects', i)}</tr>`).join('') || none(5, 'None.');
+  },
+
+  _bind(el) {
+    const $ = (id) => el.querySelector('#' + id), w = () => this._w;
+    el.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.id === 'lp-ground') w().text = t.value;
+      else if (t.id === 'lp-place') w().place = t.value;
+      else if (t.id === 'lp-zoom') { this.zoom = Number(t.value); this._draw(); return; }
+      else if (t.dataset.in) w().inputs[t.dataset.in] = t.value === '' ? '' : Number(t.value);
+      else if (t.dataset.l) {
+        const k = t.dataset.k;
+        w()[t.dataset.l][+t.dataset.i][k] = t.type === 'checkbox' ? t.checked : t.type === 'number' ? (t.value === '' ? '' : Number(t.value)) : t.value;
+      } else return;
+      this._changed();
+    });
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-dl]');
+      if (!b) return;
+      w()[b.dataset.dl].splice(+b.dataset.i, 1);
+      this._rows(); this._changed();
+    });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.close(); } });
+    $('lp-import').addEventListener('click', () => $('lp-file').click());
+    $('lp-file').addEventListener('change', async (e) => {
+      const f = e.target.files[0]; e.target.value = '';
+      if (!f) return;
+      if (f.size > 2e6) { UI.toast('That file is too large for a line profile (2 MB at most).', 'error'); return; }
+      w().text = await f.text(); $('lp-ground').value = w().text; this._changed();
+    });
+    $('lp-space').addEventListener('click', async () => {
+      const g = this.parseGround(w().text), span = this._num($('lp-span').value), h = this._num($('lp-h').value);
+      if (g.error) { UI.toast('Enter the ground first. ' + g.error, 'error'); return; }
+      if (!(span >= 5) || !(h > 0)) { UI.toast('Give a span of 5 m or more and an attachment height.', 'error'); return; }
+      const poles = this.spacePoles(g.points, span, h);
+      if (poles.length > 400) { UI.toast('That gives more than 400 poles. Use a longer span or split the line.', 'error'); return; }
+      if (w().poles.length && !(await UI.confirm(`Replace the ${w().poles.length} poles on this line?`, { okText: 'Replace' }))) return;
+      if (!this._w) return;
+      w().poles = poles; this._rows(); this._changed();
+    });
+    $('lp-addp').addEventListener('click', () => {
+      const p = w().poles, last = p[p.length - 1], prev = p[p.length - 2];
+      const step = last && prev ? (Number(last.d) || 0) - (Number(prev.d) || 0) : 100;
+      p.push({ d: last ? Math.round(((Number(last.d) || 0) + step) * 100) / 100 : 0, h: last ? last.h : this._num($('lp-h').value) || 9, strain: false });
+      this._rows(); this._changed();
+    });
+    $('lp-addz').addEventListener('click', () => { w().zones.push({ from: '', to: '', place: 'road' }); this._rows(); this._changed(); });
+    $('lp-addo').addEventListener('click', () => { w().objects.push({ name: '', d: '', height: '', need: '' }); this._rows(); this._changed(); });
+    $('lp-x').addEventListener('click', () => this.close());
+    $('lp-cancel').addEventListener('click', () => this.close());
+    $('lp-save').addEventListener('click', () => this.save());
+  },
+
+  // The feeder props the working copy stands for (blank rows dropped).
+  build() {
+    const w = this._w, g = this.parseGround(w.text), full = (o, ks) => ks.every(k => o[k] !== '' && o[k] != null);
+    const p = { line_profile: { ground: g.points || [], poles: w.poles.filter(x => full(x, ['d'])).slice().sort((a, b) => a.d - b.d),
+      zones: w.zones.filter(z => full(z, ['from', 'to'])), objects: w.objects.filter(o => full(o, ['d', 'height'])), place: w.place } };
+    for (const [k] of this.INPUTS) if (w.inputs[k] !== '') p[k] = w.inputs[k];
+    return { ground: g, props: p };
+  },
+
+  _changed(now) {
+    const { ground, props } = this.build(), info = document.getElementById('lp-ginfo');
+    const g = ground.points;
+    info.className = ground.error && this._w.text.trim() ? 'prop-ampacity-summary lg-error' : 'prop-ampacity-summary';
+    info.textContent = g ? `Read as ${ground.kind}: ${g.length} points, ${(g[g.length - 1][0] - g[0][0]).toFixed(0)} m.` : this._w.text.trim() ? ground.error : '';
+    clearTimeout(this._timer);
+    const seq = ++this._seq;
+    if (!g || props.line_profile.poles.length < 2) {
+      this._res = null; this._err = g ? 'Place at least two poles.' : 'Enter the ground profile to start.';
+      this._draw(); return;
+    }
+    this._timer = setTimeout(async () => {
+      let r;
+      try { r = await API.lineProfile({ props: { overhead_type: this._comp.props.overhead_type, length_km: this._comp.props.length_km, ...props } }); }
+      catch (e) { r = { ok_input: false, error: 'The calculation could not be reached: ' + (e.message || e) }; }
+      if (seq !== this._seq || !this._w) return;
+      this._res = r.ok_input ? r : null; this._err = r.ok_input ? '' : r.error;
+      this._draw();
+    }, now ? 0 : 300);
+  },
+
+  resultHtml(r) {
+    const n = (v, d = 2) => Number(v).toFixed(d);
+    const cls = r.ok === null ? 'lg-note' : r.ok ? 'lg-pass' : 'lg-error';
+    const word = r.ok === null ? 'Clearance not judged' : r.ok ? 'Clearance met on every span' : `Clearance NOT met on ${r.failing_spans} of ${r.spans.length} spans`;
+    const lim = r.limit_temp_c == null ? '' : r.limit_temp_c >= 99.9 ? ' The clearances hold up to 100 °C.' : ` The clearances hold up to a ${Math.floor(r.limit_temp_c)} °C conductor: rate the line at no more than that.`;
+    return `<div class="${escHtml(cls)}"><strong>${escHtml(word)}</strong> at ${n(r.t_max_c, 0)} °C.${escHtml(lim)}</div>
+      ${r.notes.map(t => `<div class="lg-note">${escHtml(t.charAt(0).toUpperCase() + t.slice(1))}.</div>`).join('')}
+      <div class="lp-tables"><table class="lp-table"><thead><tr><th>Span</th><th>Length (m)</th><th>Rise (m)</th><th>Sag, stringing (m)</th><th>Sag, hottest (m)</th><th>Least clearance (m)</th><th>At (m)</th><th>Required (m)</th></tr></thead><tbody>
+      ${r.spans.map(s => `<tr class="${s.ok === false ? 'lp-fail' : ''}"><td>${escHtml(`${s.from} to ${s.to}`)}</td><td>${n(s.span_m, 1)}</td><td>${n(s.rise_m, 1)}</td><td>${n(s.sag_ref_m)}</td><td>${n(s.sag_hot_m)}</td><td>${n(s.clearance_m)}</td><td>${n(s.clearance_at_m, 1)}</td><td>${s.required_m == null ? 'not held' : n(s.required_m, 1)}</td></tr>
+        ${s.objects.map(o => `<tr class="${o.ok === false ? 'lp-fail' : ''}"><td colspan="5">${escHtml(`Over ${o.name}`)}</td><td>${n(o.clearance_m)}</td><td>${n(o.d, 1)}</td><td>${o.required_m == null ? 'not given' : n(o.required_m, 1)}</td></tr>`).join('')}`).join('')}
+      </tbody></table>
+      <table class="lp-table"><thead><tr><th>Strain section</th><th>Spans</th><th>Ruling span (m)</th><th>C (m)</th><th>Tension, stringing (kN)</th><th>Hottest (kN)</th><th>Cold, −5 °C (kN)</th></tr></thead><tbody>
+      ${r.sections.map(s => `<tr><td>${escHtml(`${s.from} to ${s.to}`)}</td><td>${n(s.spans, 0)}</td><td>${n(s.ruling_span_m, 1)}</td><td>${n(s.c_ref_m, 0)}</td><td>${n(s.tension_ref_kn)}</td><td>${n(s.tension_hot_kn)}</td><td>${n(s.tension_cold_kn)}${s.tension_cold_pct == null ? '' : ` (${n(s.tension_cold_pct, 0)} %)`}</td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="lg-help">${escHtml(r.conductor)}, ${n(r.voltage_kv, 1)} kV. Route ${n(r.route_m, 0)} m, conductor ${n(r.conductor_m, 1)} m for each phase. The percentage is of the conductor strength.</p>`;
+  },
+
+  _draw() {
+    const plot = document.getElementById('lp-plot'), res = document.getElementById('lp-res');
+    if (!plot || !this._w) return;
+    const g = this.parseGround(this._w.text).points, r = this._res;
+    const at = (d) => { const i = Math.min(Math.max(g.findIndex(p => p[0] >= d), 1), g.length - 1), a = g[i - 1], b = g[i]; return a[1] + (b[1] - a[1]) * (d - a[0]) / (b[0] - a[0]); };
+    const objs = g ? this.build().props.line_profile.objects.filter(o => o.d >= g[0][0] && o.d <= g[g.length - 1][0]).map((o, i) => ({ d: o.d, top: at(o.d) + o.height, name: o.name || `Object ${i + 1}` })) : [];
+    const keep = plot.scrollWidth > plot.clientWidth ? plot.scrollLeft / plot.scrollWidth : 0;
+    plot.innerHTML = g ? this.svg(g, r, objs, Math.max(420, plot.clientWidth - 4) * this.zoom, 330) : '';
+    plot.scrollLeft = keep * plot.scrollWidth;
+    res.innerHTML = r ? this.resultHtml(r) : `<div class="prop-ampacity-summary">${escHtml(this._err)}</div>`;
+  },
+
+  save() {
+    const { ground, props } = this.build(), c = this._comp;
+    if (ground.error && this._w.text.trim()) { UI.toast('Correct the ground points first. ' + ground.error, 'error'); return; }
+    for (const [k] of this.INPUTS) { if (props[k] === undefined) delete c.props[k]; else c.props[k] = props[k]; }
+    if (props.line_profile.ground.length || props.line_profile.poles.length) c.props.line_profile = props.line_profile;
+    else delete c.props.line_profile;
+    LineGeometry._edited();
+    this.close(true);
+    LineGeometry.refresh(c, true);
+    if (LineGeometry.ratingActive(c)) LineGeometry.refreshRating(c);
+    if (typeof Canvas !== 'undefined') Canvas.render();
+    if (typeof Properties !== 'undefined') Properties.show(c.id);
+  },
+};
+if (typeof module !== 'undefined' && module.exports) module.exports = LineProfile;

@@ -282,3 +282,4 @@ backend/
 ```
 
 - `line-geometry.js`: overhead line impedance block and conductor-position dialog; calls `/analysis/line-constants`.
+- `line-profile.js`: Line profile dialog of an overhead feeder (`props.line_profile`); `parseGround`, `spacePoles` and `svg` are node-tested (`testing/unit/lineprofile.test.js`). No physics: calls `/analysis/line-profile`.

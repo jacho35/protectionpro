@@ -4231,3 +4231,50 @@ body.tcc-col-resizing, body.tcc-col-resizing * { cursor: col-resize !important; 
 .lg-form label { font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .lg-form input, .lg-form select { width: 130px; }
 #line-sag-modal .lg-error, #line-sag-modal .lg-note { font-size: 12px; margin-top: 6px; }
+
+/* Line profile (line-profile.js) */
+.lg-profile { width: 100%; padding: 6px 10px; margin-top: 6px; cursor: pointer; }
+.lp-modal { width: min(1500px, 96vw); max-width: none; max-height: 94vh; min-width: 0; outline: none; }
+.lp-body { display: grid; grid-template-columns: 390px minmax(0, 1fr); gap: 20px; overflow: hidden; flex: 1; min-height: 0; }
+.lp-side, .lp-main { overflow-y: auto; min-height: 0; }
+.lp-side { padding-right: 8px; }
+.lp-side details { border-bottom: 1px solid var(--border-color); padding: 8px 0; }
+.lp-side summary { font-weight: 600; font-size: 13px; cursor: pointer; margin-bottom: 8px; }
+.lp-side textarea { width: 100%; box-sizing: border-box; font: 12px/1.4 monospace; tab-size: 12; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 4px; }
+.lp-side .lg-edit-table input[type=number], .lp-side .lg-edit-table input[type=text] { width: 72px; }
+.lp-side .lg-edit-table select { width: 120px; }
+.lp-even { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
+.lp-even label { font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+.lp-even input { width: 92px; }
+.lp-none { color: var(--text-muted); font-size: 12px; }
+.lp-zoom { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 6px; flex-wrap: wrap; gap: 8px; }
+.lp-zoom label { display: flex; align-items: center; gap: 6px; }
+.lp-key i { display: inline-block; width: 18px; border-top: 2px solid; margin: 0 4px 3px 12px; }
+.lp-key .k-hot { border-color: var(--accent); }
+.lp-key .k-ref { border-color: var(--text-muted); border-top-style: dashed; }
+.lp-key .k-need { border-color: var(--warning, #b45309); border-top-style: dotted; }
+#lp-plot { overflow-x: auto; border: 1px solid var(--border-color); border-radius: 6px; min-height: 40px; }
+.lp-svg { display: block; }
+.lp-svg text { font-size: 11px; fill: var(--text-primary); }
+.lp-svg .lp-ax { fill: var(--text-muted); }
+.lp-svg .lp-grid { stroke: var(--border-color); stroke-width: 1; }
+.lp-svg .lp-ground { fill: var(--text-muted); fill-opacity: 0.22; stroke: var(--text-muted); stroke-width: 1.5; }
+.lp-svg .lp-need { fill: none; stroke: var(--warning, #b45309); stroke-width: 1.5; stroke-dasharray: 2 3; }
+.lp-svg .lp-ref { fill: none; stroke: var(--text-muted); stroke-width: 1.2; stroke-dasharray: 6 4; }
+.lp-svg .lp-hot { fill: none; stroke: var(--accent); stroke-width: 2; }
+.lp-svg .lp-bad { stroke: var(--danger, #c0392b); stroke-width: 2.5; }
+.lp-svg .lp-mark { stroke: var(--danger, #c0392b); stroke-width: 1; }
+.lp-svg .lp-badtxt { fill: var(--danger, #c0392b); font-weight: 600; }
+.lp-svg .lp-pole { stroke: var(--text-primary); stroke-width: 2; }
+.lp-svg .lp-strain { stroke-width: 4; }
+.lp-svg .lp-obj { stroke: var(--danger, #c0392b); stroke-width: 2; fill: none; }
+#lp-res { margin-top: 10px; }
+#lp-res .lg-error, #lp-res .lg-pass, #lp-res .lg-note { font-size: 13px; margin: 4px 0; }
+.lp-tables { overflow-x: auto; }
+.lp-table { border-collapse: collapse; font-size: 12px; margin-top: 10px; width: 100%; font-variant-numeric: tabular-nums; }
+.lp-table th, .lp-table td { padding: 4px 8px; border-bottom: 1px solid var(--border-color); text-align: right; }
+.lp-table th:first-child, .lp-table td:first-child { text-align: left; }
+.lp-table .lp-fail td { color: var(--danger, #c0392b); font-weight: 600; }
+.lp-foot { display: flex; align-items: center; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--border-color); }
+.lp-foot .lg-help { flex: 1; margin: 0; }
+@media (max-width: 900px) { .lp-body { grid-template-columns: 1fr; overflow-y: auto; } .lp-side, .lp-main { overflow: visible; } .lp-foot { flex-wrap: wrap; } .lp-foot .lg-help { flex-basis: 100%; } }

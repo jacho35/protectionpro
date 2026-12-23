@@ -533,6 +533,8 @@ document.addEventListener('DOMContentLoaded', () => {
             TCC.close();
           } else if (openModal.id === 'ds-modal' && typeof DrawingSet !== 'undefined') {
             DrawingSet.close();
+          } else if (openModal.id === 'line-profile-modal' && typeof LineProfile !== 'undefined') {
+            LineProfile.close(); // asks before discarding unsaved edits
           } else if (openModal.id === 'earth-grid-modal' && typeof EarthGridEditor !== 'undefined') {
             EarthGridEditor.close(); // asks before discarding unsaved grid edits
           } else {

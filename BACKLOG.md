@@ -911,6 +911,12 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 - **IEC option.** Results modal ▸ Limits: IEEE 519-2014, or IEC (IEC 61000-3-6 planning levels at MV/HV, IEC 61000-2-4 Class 2 at LV, per order), saved as `harmonicsLimits`. Filter sizing stays on IEEE 519.
 - No saved project has a VFD. +15 tests in `test_harmonics_review_fixes.py`. Cache-bust `3.5.152 → 3.5.153`.
 
+### Overhead line profile, stage 1 (2026-12-23)
+- `line_profile.py` + `line-profile.js`: ground profile from a survey (distance / level or X, Y, level), poles, strain sections, roads and townships, objects crossed. Sag and clearance per span at the hottest conductor, and the highest temperature at which every clearance holds.
+- Fixed with it: undo / redo after the conductor-position and sag dialogs lost the edit (the snapshot was taken before the change), and both left old results on screen. `UndoManager.amend()` keeps values written back by a calculation in the same undo step.
+- Stage 2 (open): wind and cold cases, creep, swing, uplift, wind and weight spans, stringing tables, PDF profile. Needs the wind pressures and tension limits of SANS 10280-1 or Eskom 240-75884040.
+- Stage 3 (open): drag poles, automatic pole spotting, 3D view, ground from DXF contours.
+
 ### Sag and clearance check, one level span (2026-12-23)
 - `line_sag.py` + dialog: catenary sag, change-of-state tension on Eskom moduli, clearance at the hottest conductor temperature, and the highest temperature at which the clearance holds (the figure the rating needs).
 - Not done: ruling span, sloping ground, wind / ice, creep, structure loading. Confirm the clearance table against the current SANS 10280-1.
