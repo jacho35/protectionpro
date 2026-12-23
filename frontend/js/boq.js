@@ -401,7 +401,7 @@ const BOQ = {
           let item = null;
           if (p.construction === 'overhead' || p.overhead_type) {
             const oh = (typeof STANDARD_OVERHEAD_LINES !== 'undefined') && STANDARD_OVERHEAD_LINES.find(o => o.id === p.overhead_type);
-            item = oh ? { key: 'OHL-' + Rates.slug(oh.name), desc: oh.name + ' overhead conductor', unit: 'm' } : null;
+            item = oh ? { key: 'OHL-' + Rates.slug(oh.rate_name || oh.name), desc: oh.name + ' overhead conductor', unit: 'm' } : null;
           } else {
             const std = CableLib.byId(p.standard_type);
             const linked = routeById[c.planLink] || routeById[c.riserLink];

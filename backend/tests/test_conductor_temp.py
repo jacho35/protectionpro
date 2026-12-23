@@ -128,12 +128,13 @@ class TestAppliesOnlyToOverhead:
         assert p["r_per_km"] == pytest.approx(0.122165, abs=1e-6)
 
     def test_zero_sequence_resistance_corrected_too(self):
-        """R0 is a conductor resistance like any other — leaving it at 20 °C
-        while R1 goes hot would make the sequence networks inconsistent."""
+        """[O6] R0 = conductor + earth return. Only the conductor part heats up,
+        so R0 rises by exactly what R1 does. (This test used to pin the whole
+        of R0 being scaled, 0.35·1.22165 — the earth does not get hot.)"""
         p = {"construction": "overhead", "r_per_km": 0.1, "r0_per_km": 0.35,
              "material": "ACSR"}
         CT.apply_to_props(p)
-        assert p["r0_per_km"] == pytest.approx(0.35 * 1.22165, abs=1e-6)
+        assert p["r0_per_km"] == pytest.approx(0.35 + 0.1 * 0.22165, abs=1e-6)
 
     def test_only_cable_components_walked(self):
         """apply_to_components keys off type == 'cable'; a transformer with a

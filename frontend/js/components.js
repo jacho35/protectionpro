@@ -599,6 +599,18 @@ const Components = {
       }
     }
 
+    // 1c. [O4] An overhead line with no conductor still has the default cable
+    // impedance: fault current about three times too high. Same rule as
+    // backend conductor_temp.conductor_missing.
+    for (const c of AppState.components.values()) {
+      const p = c.props || {};
+      if (c.type !== 'cable' || p.construction !== 'overhead' || p.overhead_type) continue;
+      if (Math.abs(Number(p.r_per_km) - 0.1) < 1e-9 && Math.abs(Number(p.x_per_km) - 0.08) < 1e-9) {
+        errors.push({ type: 'error', compId: c.id,
+          msg: `${p.name || 'Overhead line'} has no conductor chosen. Choose a conductor, or enter its impedance.` });
+      }
+    }
+
     // 2. Check for isolated components (no connections at all)
     for (const comp of AppState.components.values()) {
       if (comp.type === 'relay') continue;

@@ -175,7 +175,7 @@ const Rates = {
       const t = this.termItem({ key: this.cableKeyOf(c), desc: CableLib.label(c) });
       add(t.key, t.desc, 'ea', 'term');
     }
-    for (const c of (typeof STANDARD_OVERHEAD_LINES !== 'undefined' ? STANDARD_OVERHEAD_LINES : [])) add('OHL-' + this.slug(c.name), c.name + ' overhead conductor', 'm', 'cable');
+    for (const c of (typeof STANDARD_OVERHEAD_LINES !== 'undefined' ? STANDARD_OVERHEAD_LINES : [])) add('OHL-' + this.slug(c.rate_name || c.name), c.name + ' overhead conductor', 'm', 'cable');
     if (typeof PLAN_DEFS !== 'undefined') {
       for (const [t, d] of Object.entries(PLAN_DEFS.routes || {})) {
         const k = this.routeKey(t);

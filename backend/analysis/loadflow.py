@@ -2933,6 +2933,9 @@ def run_load_flow(project: ProjectData, method: str = "newton_raphson",
     processed_chains = set()  # frozenset of element IDs to avoid duplicates
     multi_xfmr_chain_warnings = []  # [EE-2] cascaded transformers in one chain
     input_warnings = []  # [EE-8] bad user props clamped instead of crashing
+    from .conductor_temp import missing_conductor_notes   # [O4]
+    for _cid, _cname, _msg in missing_conductor_notes(project.components):
+        input_warnings.append(LoadFlowWarning(elementId=_cid, element_name=_cname, message=_msg))
     branch_chains = []  # list of (elements_dict, bus_a, bus_b, admittance)
     chain_order_of = {}  # frozenset(element ids) -> electrically ordered chain
     tee_warned = set()  # elements already named in an unresolved-tee warning

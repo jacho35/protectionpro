@@ -915,6 +915,14 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 - **IEC option.** Results modal ▸ Limits: IEEE 519-2014, or IEC (IEC 61000-3-6 planning levels at MV/HV, IEC 61000-2-4 Class 2 at LV, per order), saved as `harmonicsLimits`. Filter sizing stays on IEEE 519.
 - No saved project has a VFD. +15 tests in `test_harmonics_review_fixes.py`. Cache-bust `3.5.152 → 3.5.153`.
 
+### Overhead line audit O3, O4, O6, O7: ratings, missing conductor, R0 (2026-12-23)
+- First-principles audit (independent Carson / Kron / IEEE 738 model). Solver arithmetic exact; the line data were not.
+- **O3.** `rated_amps` mixed two bases (Fox 222 A beside Ferret 176 A). Now Eskom 240-152844641 Rate A at a 75 °C conductor, 30 °C ambient; unlisted conductors from a heat balance fitted to that table, less 4 %. `OVERHEAD_RATED_AMBIENT_C` 40 → 30, so the default 30 °C run no longer adds 13 %.
+- **O4.** Overhead line with no conductor kept the default cable R/X (Ik3 4.12 kA instead of 1.43 kA, 10 km 11 kV Dog). Validation error in the app, disclosed by the fault and load-flow engines for API callers.
+- **O6.** The temperature correction scaled the earth-return part of R0. Only the conductor part rises now.
+- **O7.** Aluminium areas and R20 corrected (Lynx was the total area, R20 8 % low). `rate_name` keeps saved unit rates attached.
+- Saved lines keep their stored impedances and rating until a conductor is picked again; the R0 and ambient changes act in the studies, so re-run them. Tests: `test_overhead_line_audit.py`.
+
 ### Line coupling review: drawn parallel overhead feeders coupled, LC1 (2026-09-29)
 - **Review.** `reviews/LINE_COUPLING_REVIEW.md` checks `line_coupling.py` against IEC 60909-3 eq. (34)–(36) / Table 2 and an independent 6-conductor phase-domain Carson model. The Carson depth, earth-return resistance and Z0_eff = [Z0s + (n−1)·Z0m]/n were exact (≤0.08 % vs phase domain on a 132 kV tower and 11/22 kV poles).
 - **LC1.** A double circuit drawn as two overhead feeders between the same buses got no zero-sequence coupling, so Ik1 was 36 % higher than the same line as `num_parallel = 2` (10 km Dog, 11 kV). Overhead feeders reaching the same two buses through closed switchgear are now coupled automatically (opt out with `z0_coupling: none`). The exact uncoupled equivalents are Z_i′ = 1/(Z⁻¹·1)_i, matching the phase domain for a non-identical pair to 0.03 %. Applied in fault analysis, the sequence Thevenin and unbalanced load flow, and disclosed.

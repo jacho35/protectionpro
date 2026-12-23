@@ -129,28 +129,28 @@ STANDARD_CABLES = [
 # corrects to DEFAULT_OVERHEAD_TEMP_C before use, same as the main sizing
 # loop's r_per_km. Keep in sync with the frontend table if it changes.
 STANDARD_OVERHEAD_LINES = [
-    {"id": "acsr_squirrel", "name": "ACSR Squirrel (20 mm²)", "material": "ACSR", "size_mm2": 20, "r_per_km": 1.3740, "x_per_km": 0.412, "rated_amps": 107},
-    {"id": "acsr_gopher", "name": "ACSR Gopher (26 mm²)", "material": "ACSR", "size_mm2": 26, "r_per_km": 1.0980, "x_per_km": 0.400, "rated_amps": 128},
-    {"id": "acsr_weasel", "name": "ACSR Weasel (34 mm²)", "material": "ACSR", "size_mm2": 34, "r_per_km": 0.9116, "x_per_km": 0.391, "rated_amps": 150},
-    {"id": "acsr_fox", "name": "ACSR Fox (37 mm²)", "material": "ACSR", "size_mm2": 37, "r_per_km": 0.7822, "x_per_km": 0.388, "rated_amps": 222},
-    {"id": "acsr_ferret", "name": "ACSR Ferret (42 mm²)", "material": "ACSR", "size_mm2": 42, "r_per_km": 0.6795, "x_per_km": 0.383, "rated_amps": 176},
-    {"id": "acsr_rabbit", "name": "ACSR Rabbit (55 mm²)", "material": "ACSR", "size_mm2": 55, "r_per_km": 0.5449, "x_per_km": 0.371, "rated_amps": 208},
-    {"id": "acsr_mink", "name": "ACSR Mink (65 mm²)", "material": "ACSR", "size_mm2": 65, "r_per_km": 0.4565, "x_per_km": 0.366, "rated_amps": 236},
-    {"id": "acsr_dog", "name": "ACSR Dog (100 mm²)", "material": "ACSR", "size_mm2": 100, "r_per_km": 0.2733, "x_per_km": 0.350, "rated_amps": 305},
-    {"id": "acsr_hare", "name": "ACSR Hare (105 mm²)", "material": "ACSR", "size_mm2": 105, "r_per_km": 0.2680, "x_per_km": 0.348, "rated_amps": 311},
-    {"id": "acsr_wolf", "name": "ACSR Wolf (158 mm²)", "material": "ACSR", "size_mm2": 158, "r_per_km": 0.1871, "x_per_km": 0.331, "rated_amps": 405},
-    {"id": "acsr_chickadee", "name": "ACSR Chickadee (201 mm²)", "material": "ACSR", "size_mm2": 201, "r_per_km": 0.1427, "x_per_km": 0.321, "rated_amps": 662},
-    {"id": "acsr_panther", "name": "ACSR Panther (212 mm²)", "material": "ACSR", "size_mm2": 212, "r_per_km": 0.1390, "x_per_km": 0.319, "rated_amps": 480},
-    {"id": "acsr_lynx", "name": "ACSR Lynx (226 mm²)", "material": "ACSR", "size_mm2": 226, "r_per_km": 0.1441, "x_per_km": 0.320, "rated_amps": 490},
-    {"id": "acsr_zebra", "name": "ACSR Zebra (428 mm²)", "material": "ACSR", "size_mm2": 428, "r_per_km": 0.0674, "x_per_km": 0.297, "rated_amps": 730},
-    {"id": "acsr_bear", "name": "ACSR Bear (264 mm²)", "material": "ACSR", "size_mm2": 264, "r_per_km": 0.1093, "x_per_km": 0.314, "rated_amps": 815},
-    {"id": "acsr_kingbird", "name": "ACSR Kingbird (323 mm²)", "material": "ACSR", "size_mm2": 323, "r_per_km": 0.0895, "x_per_km": 0.308, "rated_amps": 906},
-    {"id": "acsr_goat", "name": "ACSR Goat (324 mm²)", "material": "ACSR", "size_mm2": 324, "r_per_km": 0.0891, "x_per_km": 0.308, "rated_amps": 917},
-    {"id": "acsr_tern", "name": "ACSR Tern (404 mm²)", "material": "ACSR", "size_mm2": 404, "r_per_km": 0.0718, "x_per_km": 0.299, "rated_amps": 967},
-    {"id": "aaac_50", "name": "AAAC 50 mm²", "material": "AAAC", "size_mm2": 50, "r_per_km": 0.6752, "x_per_km": 0.372, "rated_amps": 196},
-    {"id": "aaac_100", "name": "AAAC 100 mm²", "material": "AAAC", "size_mm2": 100, "r_per_km": 0.3388, "x_per_km": 0.351, "rated_amps": 300},
-    {"id": "aaac_150", "name": "AAAC 150 mm²", "material": "AAAC", "size_mm2": 150, "r_per_km": 0.2222, "x_per_km": 0.336, "rated_amps": 385},
-    {"id": "aaac_200", "name": "AAAC 200 mm²", "material": "AAAC", "size_mm2": 200, "r_per_km": 0.1657, "x_per_km": 0.325, "rated_amps": 460},
+    {"id": "acsr_squirrel", "name": "ACSR Squirrel (21 mm²)", "material": "ACSR", "size_mm2": 21, "strands": "6/1", "wire_mm": 2.11, "od_mm": 6.33, "r_per_km": 1.3677, "x_per_km": 0.412, "rated_amps": 144},
+    {"id": "acsr_gopher", "name": "ACSR Gopher (26 mm²)", "material": "ACSR", "size_mm2": 26, "strands": "6/1", "wire_mm": 2.36, "od_mm": 7.08, "r_per_km": 1.093, "x_per_km": 0.4, "rated_amps": 159},
+    {"id": "acsr_weasel", "name": "ACSR Weasel (32 mm²)", "material": "ACSR", "size_mm2": 32, "strands": "6/1", "wire_mm": 2.59, "od_mm": 7.77, "r_per_km": 0.9077, "x_per_km": 0.391, "rated_amps": 179},
+    {"id": "acsr_fox", "name": "ACSR Fox (37 mm²)", "material": "ACSR", "size_mm2": 37, "strands": "6/1", "wire_mm": 2.79, "od_mm": 8.37, "r_per_km": 0.7822, "x_per_km": 0.388, "rated_amps": 204},
+    {"id": "acsr_ferret", "name": "ACSR Ferret (42 mm²)", "material": "ACSR", "size_mm2": 42, "strands": "6/1", "wire_mm": 3.0, "od_mm": 9.0, "r_per_km": 0.6766, "x_per_km": 0.383, "rated_amps": 217},
+    {"id": "acsr_rabbit", "name": "ACSR Rabbit (53 mm²)", "material": "ACSR", "size_mm2": 53, "strands": "6/1", "wire_mm": 3.35, "od_mm": 10.05, "r_per_km": 0.5426, "x_per_km": 0.371, "rated_amps": 250},
+    {"id": "acsr_mink", "name": "ACSR Mink (63 mm²)", "material": "ACSR", "size_mm2": 63, "strands": "6/1", "wire_mm": 3.66, "od_mm": 10.98, "r_per_km": 0.4546, "x_per_km": 0.366, "rated_amps": 282},
+    {"id": "acsr_dog", "name": "ACSR Dog (105 mm²)", "material": "ACSR", "size_mm2": 105, "strands": "6/7", "wire_mm": 4.72, "od_mm": 14.15, "r_per_km": 0.2733, "x_per_km": 0.35, "rated_amps": 393},
+    {"id": "acsr_hare", "name": "ACSR Hare (105 mm²)", "material": "ACSR", "size_mm2": 105, "strands": "6/1", "wire_mm": 4.72, "od_mm": 14.16, "r_per_km": 0.2733, "x_per_km": 0.348, "rated_amps": 393},
+    {"id": "acsr_wolf", "name": "ACSR Wolf (158 mm²)", "material": "ACSR", "size_mm2": 158, "strands": "30/7", "wire_mm": 2.59, "od_mm": 18.13, "r_per_km": 0.1828, "x_per_km": 0.331, "rated_amps": 522},
+    {"id": "acsr_lynx", "name": "ACSR Lynx (183 mm²)", "material": "ACSR", "size_mm2": 183, "strands": "30/7", "wire_mm": 2.79, "od_mm": 19.53, "r_per_km": 0.1576, "x_per_km": 0.32, "rated_amps": 571},
+    {"id": "acsr_chickadee", "name": "ACSR Chickadee (201 mm²)", "material": "ACSR", "size_mm2": 201, "strands": "18/1", "wire_mm": 3.77, "od_mm": 18.87, "r_per_km": 0.1427, "x_per_km": 0.321, "rated_amps": 583},
+    {"id": "acsr_panther", "name": "ACSR Panther (212 mm²)", "material": "ACSR", "size_mm2": 212, "strands": "30/7", "wire_mm": 3.0, "od_mm": 21.0, "r_per_km": 0.1363, "x_per_km": 0.319, "rated_amps": 634},
+    {"id": "acsr_bear", "name": "ACSR Bear (264 mm²)", "material": "ACSR", "size_mm2": 264, "strands": "30/7", "wire_mm": 3.35, "od_mm": 23.45, "r_per_km": 0.1093, "x_per_km": 0.314, "rated_amps": 739},
+    {"id": "acsr_kingbird", "name": "ACSR Kingbird (323 mm²)", "material": "ACSR", "size_mm2": 323, "strands": "18/1", "wire_mm": 4.78, "od_mm": 23.9, "r_per_km": 0.0891, "x_per_km": 0.308, "rated_amps": 804},
+    {"id": "acsr_goat", "name": "ACSR Goat (324 mm²)", "material": "ACSR", "size_mm2": 324, "strands": "30/7", "wire_mm": 3.71, "od_mm": 25.97, "r_per_km": 0.0891, "x_per_km": 0.308, "rated_amps": 851},
+    {"id": "acsr_tern", "name": "ACSR Tern (404 mm²)", "material": "ACSR", "size_mm2": 404, "strands": "45/7", "wire_mm": 3.38, "od_mm": 27.0, "r_per_km": 0.0718, "x_per_km": 0.299, "rated_amps": 932},
+    {"id": "acsr_zebra", "name": "ACSR Zebra (429 mm²)", "material": "ACSR", "size_mm2": 429, "strands": "54/7", "wire_mm": 3.18, "od_mm": 28.62, "r_per_km": 0.0674, "x_per_km": 0.297, "rated_amps": 981},
+    {"id": "aaac_50", "name": "AAAC 50 mm²", "material": "AAAC", "size_mm2": 50, "strands": "7", "wire_mm": 3.02, "od_mm": 9.06, "r_per_km": 0.6752, "x_per_km": 0.372, "rated_amps": 220},
+    {"id": "aaac_100", "name": "AAAC 100 mm²", "material": "AAAC", "size_mm2": 100, "strands": "19", "wire_mm": 2.59, "od_mm": 12.95, "r_per_km": 0.3388, "x_per_km": 0.351, "rated_amps": 346},
+    {"id": "aaac_150", "name": "AAAC 150 mm²", "material": "AAAC", "size_mm2": 150, "strands": "19", "wire_mm": 3.17, "od_mm": 15.85, "r_per_km": 0.2222, "x_per_km": 0.336, "rated_amps": 454},
+    {"id": "aaac_200", "name": "AAAC 200 mm²", "material": "AAAC", "size_mm2": 200, "strands": "19", "wire_mm": 3.66, "od_mm": 18.3, "r_per_km": 0.1657, "x_per_km": 0.325, "rated_amps": 550},
 ]
 
 # Adiabatic withstand constant k (A√s / mm²)
@@ -174,16 +174,12 @@ K_FACTORS = {
 # figure, not the continuous ampacity rating (see OVERHEAD_* below).
 MAX_TEMP = {"XLPE": 90, "PVC": 70, "BARE": 200}
 
-# [P4] Overhead ampacity ambient scaler. STANDARD_OVERHEAD_LINES.rated_amps is
-# quoted at ~40°C still-air ambient / 75°C conductor (matching
-# conductor_temp.DEFAULT_OVERHEAD_TEMP_C — the temperature the library's own
-# rated_amps already assumes), so it was previously used as-is at ANY run
-# ambient — a 45-50°C run (a realistic summer ambient) silently carried the
-# same "derated" figure as a 10°C one. Apply the same sqrt derating law IEC
-# 60364-5-52 uses for insulated cables, referenced to the overhead library's
-# own base ambient/conductor-temperature pair instead of the insulated-cable
-# 30°C/insulation-max-temp pair.
-OVERHEAD_RATED_AMBIENT_C = 40.0
+# [P4] Overhead ampacity ambient scaler. [O3] STANDARD_OVERHEAD_LINES.rated_amps
+# is Eskom 240-152844641 Rate A at a 75 °C conductor, which an IEEE 738 heat
+# balance reproduces at 30 °C ambient, 0.6 m/s wind, no sun. The library used to
+# mix that basis with a 40 °C / full-sun one and scale both from 40 °C, so the
+# default 30 °C run lifted already-30 °C ratings by another 13 %.
+OVERHEAD_RATED_AMBIENT_C = 30.0
 OVERHEAD_MAX_TEMP_C = 75.0
 
 # [N4] The run-level installation method no longer carries a derating of its
@@ -565,8 +561,14 @@ def _get_cable_props(cable):
             size_prop = float(p.get("size_mm2", 0) or 0)   # [N1]
         except (TypeError, ValueError):
             size_prop = 0.0
+        # [O7] The chosen conductor's own aluminium area; back-calculating it
+        # from pure-aluminium resistivity under-reads AAAC by about 15 %.
+        lib = next((ov for ov in STANDARD_OVERHEAD_LINES
+                    if ov["id"] == p.get("overhead_type")), None)
         if size_prop > 0:
             size_mm2 = size_prop
+        elif lib is not None:
+            size_mm2 = lib["size_mm2"]
         elif r20_per_km > 0:
             size_mm2 = RESISTIVITY["Al"] * 1000 / r20_per_km  # S = ρ₂₀×1000/R
     else:
@@ -1054,7 +1056,7 @@ def run_cable_sizing(project: ProjectData, ambient_temp_c: float = 30,
         conductor_df = 1.0
         if cp["overhead"]:
             # Library in-air rating scaled for ambient by the √ law about its
-            # own 40 °C / 75 °C basis. [N6] IEC 60364-5-52 does not cover bare
+            # own 30 °C / 75 °C basis. [N6] IEC 60364-5-52 does not cover bare
             # conductors; this is an approximation of a heat-balance rating
             # (IEEE 738 / IEC TR 61597) and is disclosed as such.
             install_df = 1.0
@@ -1066,7 +1068,7 @@ def run_cable_sizing(project: ProjectData, ambient_temp_c: float = 30,
             else:
                 temp_df = 1.0
             derated_amps = rated_amps * temp_df
-            amp_conditions = (f"bare conductor: library in-air rating × √-law ambient "
+            amp_conditions = (f"bare conductor: rating at 75 °C conductor / 30 °C ambient × √-law ambient "
                               f"factor {temp_df:.2f} (approximate — no heat-balance model)")
         elif amp_derated_a and amp_derated_a > 0:
             install_df = float(amp_block.get("derating", 1.0) or 1.0)

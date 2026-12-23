@@ -174,21 +174,21 @@ def _overhead_project(extra_cable_props=None):
 class TestOverheadLineSizing:
     def test_overhead_uses_in_air_rating_without_install_derating(self):
         # No IEC 60364-5-52 installation-method derating (that table is for
-        # buried/enclosed cables) — at the library's own 40°C rated ambient,
+        # buried/enclosed cables) — at the library's own 30°C rated ambient ([O3]),
         # the in-air rating is reproduced exactly.
         c = run_cable_sizing(_overhead_project(), install_method="buried",
-                             ambient_temp_c=40)["cables"][0]
+                             ambient_temp_c=30)["cables"][0]
         assert c["derated_ampacity_a"] == 405.0
         assert c["thermal_ok"]
 
     def test_overhead_ambient_scaler(self):
-        # [P4] A run ambient above the library's 40°C rated ambient DOES
+        # [P4] A run ambient above the library's 30°C rated ambient DOES
         # derate an overhead conductor (it previously didn't at all) — same
-        # sqrt law as insulated cables, referenced to 40°C/75°C instead of
+        # sqrt law as insulated cables, referenced to 30°C/75°C instead of
         # 30°C/insulation-max. A cooler-than-rated ambient credits headroom
         # the same way the insulated-cable branch already does.
         hot = run_cable_sizing(_overhead_project(), ambient_temp_c=45)["cables"][0]
-        assert hot["derated_ampacity_a"] == pytest.approx(405.0 * math.sqrt(30 / 35), abs=0.1)
+        assert hot["derated_ampacity_a"] == pytest.approx(405.0 * math.sqrt(30 / 45), abs=0.1)
         assert hot["derated_ampacity_a"] < 405.0
         cool = run_cable_sizing(_overhead_project(), ambient_temp_c=20)["cables"][0]
         assert cool["derated_ampacity_a"] > 405.0
@@ -225,10 +225,10 @@ class TestOverheadLineSizing:
 
     def test_find_recommended_cable_overhead_names_codeword(self):
         from backend.analysis.cable_sizing import _find_recommended_cable
-        rec = _find_recommended_cable("Al", "BARE", 11, 90, overhead=True)
+        rec = _find_recommended_cable("Al", "BARE", 11, 101, overhead=True)
         assert rec is not None
-        assert rec["size_mm2"] == 100  # ACSR Dog is the next size >= 90 mm²
-        assert rec["name"] == "ACSR Dog (100 mm²)"
+        assert rec["size_mm2"] == 105  # Dog's aluminium area, 6/4.72 mm ([O7])
+        assert rec["name"] == "ACSR Dog (105 mm²)"
 
 
 # ── #6 PV-bus generator solved reactive ──────────────────────────────────

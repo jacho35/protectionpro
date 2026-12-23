@@ -15,7 +15,7 @@
 // App version = 1.<PR number>b — set to the number of the PR that ships the change
 // (CLAUDE.md › Development Workflow). It also stamps saved study results, so
 // every bump marks results from older builds as stale.
-const APP_VERSION = '2.830';
+const APP_VERSION = '2.831';
 
 // Way poles (DB schedule, GA, drawings): '1P' live + neutral; '2P' live + neutral, or two
 // phases (L–L) when `phase` is a pair RW / WB / BR; '3P' R W B; '4P' R W B + neutral.
@@ -263,42 +263,44 @@ const STANDARD_CABLES = [
 ];
 
 // ─── Standard Overhead Line Conductor Library ───
-// Bare overhead conductors selected by traditional codeword (ACSR / AAAC),
-// used when a feeder's Feeder Type is set to "Overhead Line". Values are
-// representative 50 Hz per-conductor figures at ~20 °C:
-//   • r_per_km  — DC/AC positive-sequence resistance (Ω/km)
-//   • x_per_km  — positive-sequence reactance at a typical MV flat/triangular
-//                 spacing (Ω/km); higher than cables because of wide conductor
-//                 spacing in air
-//   • r0/x0     — zero-sequence with a lumped earth return (Carson): R0 ≈ R1+~0.15,
-//                 X0 ≈ 3–3.5·X1 (no earth wire). Adjust for your tower geometry.
-//   • rated_amps — steady-state thermal current in still air (~40 °C ambient,
-//                 75 °C conductor). Not voltage-specific — selection does NOT
-//                 overwrite the feeder voltage.
-// Sources: BS 215 / IEC 61089 codeword conductors, typical utility datasheets.
+// Bare overhead conductors by codeword (ACSR) or area (AAAC), used when a
+// feeder's Feeder Type is "Overhead Line". Mirrored in
+// backend/analysis/cable_sizing.py — a test fails when the two differ.
+//   • size_mm2   — ALUMINIUM area (the area the fault-withstand check needs)
+//   • strands / wire_mm / od_mm — aluminium strands (/ steel), strand and overall diameter
+//   • r_per_km   — DC resistance at 20 °C (Eskom 240-152844641 Annex C where listed)
+//   • x_per_km   — positive-sequence reactance at a nominal 1.2–1.7 m spacing
+//   • r0/x0      — R0 = R1 + 0.148 (Carson earth return); X0 nominal, no earth wire
+//   • rated_amps — 75 °C conductor, 30 °C ambient: Eskom 240-152844641 Rate A
+//                 (mean of its 70 and 80 °C values). Conductors Eskom does not list
+//                 are from an IEEE 738 heat balance at the conditions that
+//                 reproduce its table (30 °C, 0.6 m/s, no sun), less 4 %. Only valid on a
+//                 line whose clearances allow a 75 °C conductor.
+//   • rate_name  — the name an item had before its area was corrected; keeps the
+//                 user's saved unit rates attached.
 const STANDARD_OVERHEAD_LINES = [
-  { id: 'acsr_squirrel', name: 'ACSR Squirrel (20 mm²)', material: 'ACSR', size_mm2: 20,  r_per_km: 1.3740, x_per_km: 0.412, r0_per_km: 1.524, x0_per_km: 1.442, rated_amps: 107 },
-  { id: 'acsr_gopher',   name: 'ACSR Gopher (26 mm²)',   material: 'ACSR', size_mm2: 26,  r_per_km: 1.0980, x_per_km: 0.400, r0_per_km: 1.248, x0_per_km: 1.400, rated_amps: 128 },
-  { id: 'acsr_weasel',   name: 'ACSR Weasel (34 mm²)',   material: 'ACSR', size_mm2: 34,  r_per_km: 0.9116, x_per_km: 0.391, r0_per_km: 1.062, x0_per_km: 1.369, rated_amps: 150 },
-  { id: 'acsr_fox', name: 'ACSR Fox (37 mm²)', material: 'ACSR', size_mm2: 37, r_per_km: 0.7822, x_per_km: 0.388, r0_per_km: 0.932, x0_per_km: 1.36, rated_amps: 222 },
-  { id: 'acsr_ferret',   name: 'ACSR Ferret (42 mm²)',   material: 'ACSR', size_mm2: 42,  r_per_km: 0.6795, x_per_km: 0.383, r0_per_km: 0.830, x0_per_km: 1.341, rated_amps: 176 },
-  { id: 'acsr_rabbit',   name: 'ACSR Rabbit (55 mm²)',   material: 'ACSR', size_mm2: 55,  r_per_km: 0.5449, x_per_km: 0.371, r0_per_km: 0.695, x0_per_km: 1.299, rated_amps: 208 },
-  { id: 'acsr_mink',     name: 'ACSR Mink (65 mm²)',     material: 'ACSR', size_mm2: 65,  r_per_km: 0.4565, x_per_km: 0.366, r0_per_km: 0.607, x0_per_km: 1.281, rated_amps: 236 },
-  { id: 'acsr_dog',      name: 'ACSR Dog (100 mm²)',     material: 'ACSR', size_mm2: 100, r_per_km: 0.2733, x_per_km: 0.350, r0_per_km: 0.424, x0_per_km: 1.225, rated_amps: 305 },
-  { id: 'acsr_hare',     name: 'ACSR Hare (105 mm²)',    material: 'ACSR', size_mm2: 105, r_per_km: 0.2680, x_per_km: 0.348, r0_per_km: 0.419, x0_per_km: 1.218, rated_amps: 311 },
-  { id: 'acsr_wolf',     name: 'ACSR Wolf (158 mm²)',    material: 'ACSR', size_mm2: 158, r_per_km: 0.1871, x_per_km: 0.331, r0_per_km: 0.334, x0_per_km: 1.159, rated_amps: 405 },
-  { id: 'acsr_chickadee', name: 'ACSR Chickadee (201 mm²)', material: 'ACSR', size_mm2: 201, r_per_km: 0.1427, x_per_km: 0.321, r0_per_km: 0.293, x0_per_km: 1.126, rated_amps: 662 },
-  { id: 'acsr_panther',  name: 'ACSR Panther (212 mm²)', material: 'ACSR', size_mm2: 212, r_per_km: 0.1390, x_per_km: 0.319, r0_per_km: 0.289, x0_per_km: 1.117, rated_amps: 480 },
-  { id: 'acsr_lynx',     name: 'ACSR Lynx (226 mm²)',    material: 'ACSR', size_mm2: 226, r_per_km: 0.1441, x_per_km: 0.320, r0_per_km: 0.294, x0_per_km: 1.120, rated_amps: 490 },
-  { id: 'acsr_zebra',    name: 'ACSR Zebra (428 mm²)',   material: 'ACSR', size_mm2: 428, r_per_km: 0.0674, x_per_km: 0.297, r0_per_km: 0.212, x0_per_km: 1.040, rated_amps: 730 },
-  { id: 'acsr_bear', name: 'ACSR Bear (264 mm²)', material: 'ACSR', size_mm2: 264, r_per_km: 0.1093, x_per_km: 0.314, r0_per_km: 0.259, x0_per_km: 1.098, rated_amps: 815 },
-  { id: 'acsr_kingbird', name: 'ACSR Kingbird (323 mm²)', material: 'ACSR', size_mm2: 323, r_per_km: 0.0895, x_per_km: 0.308, r0_per_km: 0.239, x0_per_km: 1.077, rated_amps: 906 },
-  { id: 'acsr_goat', name: 'ACSR Goat (324 mm²)', material: 'ACSR', size_mm2: 324, r_per_km: 0.0891, x_per_km: 0.308, r0_per_km: 0.239, x0_per_km: 1.077, rated_amps: 917 },
-  { id: 'acsr_tern', name: 'ACSR Tern (404 mm²)', material: 'ACSR', size_mm2: 404, r_per_km: 0.0718, x_per_km: 0.299, r0_per_km: 0.222, x0_per_km: 1.049, rated_amps: 967 },
-  { id: 'aaac_50',       name: 'AAAC 50 mm²',            material: 'AAAC', size_mm2: 50,  r_per_km: 0.6752, x_per_km: 0.372, r0_per_km: 0.825, x0_per_km: 1.302, rated_amps: 196 },
-  { id: 'aaac_100',      name: 'AAAC 100 mm²',           material: 'AAAC', size_mm2: 100, r_per_km: 0.3388, x_per_km: 0.351, r0_per_km: 0.489, x0_per_km: 1.229, rated_amps: 300 },
-  { id: 'aaac_150',      name: 'AAAC 150 mm²',           material: 'AAAC', size_mm2: 150, r_per_km: 0.2222, x_per_km: 0.336, r0_per_km: 0.372, x0_per_km: 1.176, rated_amps: 385 },
-  { id: 'aaac_200',      name: 'AAAC 200 mm²',           material: 'AAAC', size_mm2: 200, r_per_km: 0.1657, x_per_km: 0.325, r0_per_km: 0.316, x0_per_km: 1.138, rated_amps: 460 },
+  { id: 'acsr_squirrel', name: 'ACSR Squirrel (21 mm²)', material: 'ACSR', size_mm2: 21, strands: '6/1', wire_mm: 2.11, od_mm: 6.33, r_per_km: 1.3677, x_per_km: 0.412, r0_per_km: 1.5157, x0_per_km: 1.442, rated_amps: 144, rate_name: 'ACSR Squirrel (20 mm²)' },
+  { id: 'acsr_gopher', name: 'ACSR Gopher (26 mm²)', material: 'ACSR', size_mm2: 26, strands: '6/1', wire_mm: 2.36, od_mm: 7.08, r_per_km: 1.093, x_per_km: 0.4, r0_per_km: 1.241, x0_per_km: 1.4, rated_amps: 159 },
+  { id: 'acsr_weasel', name: 'ACSR Weasel (32 mm²)', material: 'ACSR', size_mm2: 32, strands: '6/1', wire_mm: 2.59, od_mm: 7.77, r_per_km: 0.9077, x_per_km: 0.391, r0_per_km: 1.0557, x0_per_km: 1.369, rated_amps: 179, rate_name: 'ACSR Weasel (34 mm²)' },
+  { id: 'acsr_fox', name: 'ACSR Fox (37 mm²)', material: 'ACSR', size_mm2: 37, strands: '6/1', wire_mm: 2.79, od_mm: 8.37, r_per_km: 0.7822, x_per_km: 0.388, r0_per_km: 0.9302, x0_per_km: 1.36, rated_amps: 204 },
+  { id: 'acsr_ferret', name: 'ACSR Ferret (42 mm²)', material: 'ACSR', size_mm2: 42, strands: '6/1', wire_mm: 3.0, od_mm: 9.0, r_per_km: 0.6766, x_per_km: 0.383, r0_per_km: 0.8246, x0_per_km: 1.341, rated_amps: 217 },
+  { id: 'acsr_rabbit', name: 'ACSR Rabbit (53 mm²)', material: 'ACSR', size_mm2: 53, strands: '6/1', wire_mm: 3.35, od_mm: 10.05, r_per_km: 0.5426, x_per_km: 0.371, r0_per_km: 0.6906, x0_per_km: 1.299, rated_amps: 250, rate_name: 'ACSR Rabbit (55 mm²)' },
+  { id: 'acsr_mink', name: 'ACSR Mink (63 mm²)', material: 'ACSR', size_mm2: 63, strands: '6/1', wire_mm: 3.66, od_mm: 10.98, r_per_km: 0.4546, x_per_km: 0.366, r0_per_km: 0.6026, x0_per_km: 1.281, rated_amps: 282, rate_name: 'ACSR Mink (65 mm²)' },
+  { id: 'acsr_dog', name: 'ACSR Dog (105 mm²)', material: 'ACSR', size_mm2: 105, strands: '6/7', wire_mm: 4.72, od_mm: 14.15, r_per_km: 0.2733, x_per_km: 0.35, r0_per_km: 0.4213, x0_per_km: 1.225, rated_amps: 393, rate_name: 'ACSR Dog (100 mm²)' },
+  { id: 'acsr_hare', name: 'ACSR Hare (105 mm²)', material: 'ACSR', size_mm2: 105, strands: '6/1', wire_mm: 4.72, od_mm: 14.16, r_per_km: 0.2733, x_per_km: 0.348, r0_per_km: 0.4213, x0_per_km: 1.218, rated_amps: 393 },
+  { id: 'acsr_wolf', name: 'ACSR Wolf (158 mm²)', material: 'ACSR', size_mm2: 158, strands: '30/7', wire_mm: 2.59, od_mm: 18.13, r_per_km: 0.1828, x_per_km: 0.331, r0_per_km: 0.3308, x0_per_km: 1.159, rated_amps: 522 },
+  { id: 'acsr_lynx', name: 'ACSR Lynx (183 mm²)', material: 'ACSR', size_mm2: 183, strands: '30/7', wire_mm: 2.79, od_mm: 19.53, r_per_km: 0.1576, x_per_km: 0.32, r0_per_km: 0.3056, x0_per_km: 1.12, rated_amps: 571, rate_name: 'ACSR Lynx (226 mm²)' },
+  { id: 'acsr_chickadee', name: 'ACSR Chickadee (201 mm²)', material: 'ACSR', size_mm2: 201, strands: '18/1', wire_mm: 3.77, od_mm: 18.87, r_per_km: 0.1427, x_per_km: 0.321, r0_per_km: 0.2907, x0_per_km: 1.126, rated_amps: 583 },
+  { id: 'acsr_panther', name: 'ACSR Panther (212 mm²)', material: 'ACSR', size_mm2: 212, strands: '30/7', wire_mm: 3.0, od_mm: 21.0, r_per_km: 0.1363, x_per_km: 0.319, r0_per_km: 0.2843, x0_per_km: 1.117, rated_amps: 634 },
+  { id: 'acsr_bear', name: 'ACSR Bear (264 mm²)', material: 'ACSR', size_mm2: 264, strands: '30/7', wire_mm: 3.35, od_mm: 23.45, r_per_km: 0.1093, x_per_km: 0.314, r0_per_km: 0.2573, x0_per_km: 1.098, rated_amps: 739 },
+  { id: 'acsr_kingbird', name: 'ACSR Kingbird (323 mm²)', material: 'ACSR', size_mm2: 323, strands: '18/1', wire_mm: 4.78, od_mm: 23.9, r_per_km: 0.0891, x_per_km: 0.308, r0_per_km: 0.2371, x0_per_km: 1.077, rated_amps: 804 },
+  { id: 'acsr_goat', name: 'ACSR Goat (324 mm²)', material: 'ACSR', size_mm2: 324, strands: '30/7', wire_mm: 3.71, od_mm: 25.97, r_per_km: 0.0891, x_per_km: 0.308, r0_per_km: 0.2371, x0_per_km: 1.077, rated_amps: 851 },
+  { id: 'acsr_tern', name: 'ACSR Tern (404 mm²)', material: 'ACSR', size_mm2: 404, strands: '45/7', wire_mm: 3.38, od_mm: 27.0, r_per_km: 0.0718, x_per_km: 0.299, r0_per_km: 0.2198, x0_per_km: 1.049, rated_amps: 932 },
+  { id: 'acsr_zebra', name: 'ACSR Zebra (429 mm²)', material: 'ACSR', size_mm2: 429, strands: '54/7', wire_mm: 3.18, od_mm: 28.62, r_per_km: 0.0674, x_per_km: 0.297, r0_per_km: 0.2154, x0_per_km: 1.04, rated_amps: 981, rate_name: 'ACSR Zebra (428 mm²)' },
+  { id: 'aaac_50', name: 'AAAC 50 mm²', material: 'AAAC', size_mm2: 50, strands: '7', wire_mm: 3.02, od_mm: 9.06, r_per_km: 0.6752, x_per_km: 0.372, r0_per_km: 0.8232, x0_per_km: 1.302, rated_amps: 220 },
+  { id: 'aaac_100', name: 'AAAC 100 mm²', material: 'AAAC', size_mm2: 100, strands: '19', wire_mm: 2.59, od_mm: 12.95, r_per_km: 0.3388, x_per_km: 0.351, r0_per_km: 0.4868, x0_per_km: 1.229, rated_amps: 346 },
+  { id: 'aaac_150', name: 'AAAC 150 mm²', material: 'AAAC', size_mm2: 150, strands: '19', wire_mm: 3.17, od_mm: 15.85, r_per_km: 0.2222, x_per_km: 0.336, r0_per_km: 0.3702, x0_per_km: 1.176, rated_amps: 454 },
+  { id: 'aaac_200', name: 'AAAC 200 mm²', material: 'AAAC', size_mm2: 200, strands: '19', wire_mm: 3.66, od_mm: 18.3, r_per_km: 0.1657, x_per_km: 0.325, r0_per_km: 0.3137, x0_per_km: 1.138, rated_amps: 550 },
 ];
 
 // ─── Standard Transformer Library ───
@@ -1672,12 +1674,12 @@ const FIELD_INFO = {
   'transformer.voltage_lv_kv': 'Default 11 kV — standard primary distribution voltage.\nSource: IEC 60038 — standard voltages above 1 kV.',
 
   // Cable
-  'cable.temperature_c': 'Operating conductor temperature (°C) for an overhead line. The conductor library stores resistance at 20 °C (the BS 215 / IEC 61089 codeword convention), while the underground cable library stores HOT values (90 °C XLPE / 70 °C PVC) — so without this correction an overhead line would run cold in every engine and its losses and voltage drop would come out ~15–25 % optimistic.\nThe engines apply R(T) = R₂₀·[1 + α(T − 20)] with the conductor\'s own temperature coefficient (ACSR/AAC α ≈ 0.00403, AAAC ≈ 0.0036, copper ≈ 0.00393).\nDefault 75 °C — the conductor temperature the library\'s in-air `rated_amps` is quoted at, so resistance and ampacity describe the same conductor state. Lower it to model a lightly-loaded line, raise it for summer or emergency ratings.\nUsed by: Load Flow, Fault Analysis, Harmonics, Unbalanced Load Flow, Contingency.',
+  'cable.temperature_c': 'Operating conductor temperature (°C) for an overhead line. The conductor library stores resistance at 20 °C (the BS 215 / IEC 61089 codeword convention), while the underground cable library stores HOT values (90 °C XLPE / 70 °C PVC) — so without this correction an overhead line would run cold in every engine and its losses and voltage drop would come out ~15–25 % optimistic.\nThe engines apply R(T) = R₂₀·[1 + α(T − 20)] with the conductor\'s own temperature coefficient (ACSR/AAC α ≈ 0.00403, AAAC ≈ 0.0036, copper ≈ 0.00393).\nDefault 75 °C — the conductor temperature the library\'s current rating is quoted at (30 °C ambient), so resistance and ampacity describe the same conductor state. Lower it to model a lightly-loaded line, raise it for summer or emergency ratings.\nUsed by: Load Flow, Fault Analysis, Harmonics, Unbalanced Load Flow, Contingency.',
   'cable.z0_coupling': 'How the zero-sequence impedance of PARALLEL overhead circuits is modelled (num_parallel > 1).\nZero-sequence current is in phase in all three conductors and returns through earth, so two circuits on a shared tower are strongly coupled through that common earth return. The mutual term RAISES the effective Z₀ well above the naive Z₀/n — by ~1.7× on a typical MV double-circuit tower — which directly changes every earth-fault current on the line.\n• Auto — Carson mutual impedance from the circuit spacing and soil resistivity: Z₀_eff = [Z₀s + (n−1)·Z₀m]/n.\n• None — the old plain Z₀/n divide; correct only for genuinely independent circuits on separate routes.\n• Manual ratio — enter Z₀m/Z₀s directly from a line-parameter study.\nSingle circuits are unaffected. Two or more overhead feeders DRAWN between the same two buses (through closed switchgear) are treated the same way — coupled as circuits on one tower — unless one of them is set to None.\nUsed by: Fault Analysis (SLG / LLG), Unbalanced Load Flow (zero-sequence network).',
   'cable.circuit_spacing_m': 'Geometric mean distance between the two parallel circuits\' conductors (m) — the geometric mean of the nine inter-circuit conductor distances on a double-circuit tower. Smaller spacing means tighter zero-sequence coupling and a higher effective Z₀. Typical: 6–12 m on a transmission tower, about 2 m for two 11/22 kV circuits on one pole (the 8 m default is a tower figure — on an MV pole it understates the coupling and overstates earth-fault current by several %).\nUsed by: Fault Analysis, Unbalanced Load Flow (parallel Z₀ coupling, Auto mode — also for two overhead feeders drawn between the same buses).',
   'cable.soil_resistivity_ohm_m': 'Soil resistivity ρ (Ω·m) for Carson\'s earth-return depth D_e = 658.87·√(ρ/f). Higher resistivity pushes the return current deeper, increasing the mutual reactance between parallel circuits. Typical: 30 Ω·m wet clay, 100 Ω·m average soil, 1000 Ω·m dry sand/rock.\nIt sets the MUTUAL term only: the line’s own Z₀ (r0/x0) is used as entered. Enter the resistivity that Z₀ was calculated at — the library’s Z₀ is a nominal figure with no stated soil basis, so leave 100 Ω·m with library conductors, or enter both r0/x0 and ρ from one line-parameter study.\nUsed by: Fault Analysis, Unbalanced Load Flow (parallel Z₀ coupling, Auto mode).',
   'cable.z0_mutual_factor': 'Zero-sequence mutual/self impedance ratio Z₀m/Z₀s, entered directly (Manual mode). Typical shared-tower double circuits: 0.5–0.7. Capped at 0.95 — the mutual can never reach the self impedance.\nUsed by: Fault Analysis, Unbalanced Load Flow (parallel Z₀ coupling, Manual mode).',
-  'cable.construction': 'How this feeder is built.\n• Underground Cable — insulated Cu/Al cable; the Cable Type library and the IEC 60364-5-52 installed-ampacity calculator (installation method, ambient/grouping derating) apply.\n• Overhead Line — bare ACSR/AAAC conductor; the Conductor library provides the codeword conductor with its in-air current rating and (wider-spacing) reactance. The IEC install-method ampacity derating does not apply — the library rating is the in-air thermal limit.\nBoth types feed the same R/X/rating into the fault and load-flow engines, so switching type only changes which selector + defaults you see.',
+  'cable.construction': 'How this feeder is built.\n• Underground Cable — insulated Cu/Al cable; the Cable Type library and the IEC 60364-5-52 installed-ampacity calculator (installation method, ambient/grouping derating) apply.\n• Overhead Line — bare ACSR/AAAC conductor; the Conductor library provides the conductor with its reactance and current rating (75 °C conductor, 30 °C ambient; valid only if the line clearances allow 75 °C). The IEC install-method ampacity derating does not apply. Choose a conductor: without one the line keeps the default cable impedance and the studies stop.\nBoth types feed the same R/X/rating into the fault and load-flow engines, so switching type only changes which selector + defaults you see.',
   'cable.r_per_km':    'Default R = 0.1 Ω/km — typical for 240mm² Cu XLPE cable at 90°C.\nSource: IEC 60502-2 Table 2 — conductor resistance values.',
   'cable.x_per_km':    'Default X = 0.08 Ω/km — typical reactance for XLPE cables in trefoil.\nSource: IEC 60502-2 Annex C — cable reactance values.',
   'cable.rated_amps':  'Default 400A — typical rating for medium-voltage distribution cable.\nSource: IEC 60502 / IEC 60364-5-52 — current-carrying capacity tables.',
