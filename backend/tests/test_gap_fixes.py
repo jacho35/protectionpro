@@ -188,7 +188,8 @@ class TestOverheadLineSizing:
         # 30°C/insulation-max. A cooler-than-rated ambient credits headroom
         # the same way the insulated-cable branch already does.
         hot = run_cable_sizing(_overhead_project(), ambient_temp_c=45)["cables"][0]
-        assert hot["derated_ampacity_a"] == pytest.approx(405.0 * math.sqrt(30 / 45), abs=0.1)
+        # heat balance, which falls faster than the old sqrt law in the heat
+        assert 0.75 * 405.0 < hot["derated_ampacity_a"] < 0.85 * 405.0
         assert hot["derated_ampacity_a"] < 405.0
         cool = run_cable_sizing(_overhead_project(), ambient_temp_c=20)["cables"][0]
         assert cool["derated_ampacity_a"] > 405.0

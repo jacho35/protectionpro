@@ -690,6 +690,7 @@ const Properties = {
     if (!comp) return false;
     // Impedances calculated from the pole-top geometry
     if (typeof LineGeometry !== 'undefined' && LineGeometry.active(comp) && LineGeometry.OUTPUTS.includes(fieldKey)) return true;
+    if (typeof LineGeometry !== 'undefined' && fieldKey === 'rated_amps' && LineGeometry.ratingActive(comp)) return true;
     const leg = comp.type === 'changeover' && /^cb([12])_(.+)$/.exec(fieldKey);
     if (leg) {
       return this._libraryControlledFields.cb.includes(leg[2]) && !!comp.props[`cb${leg[1]}_standard_type`];
@@ -1401,6 +1402,10 @@ const Properties = {
     if (comp.type === 'cable' && typeof LineGeometry !== 'undefined' && LineGeometry.INPUTS.includes(field)) {
       LineGeometry.refresh(comp, true);
     }
+    if (comp.type === 'cable' && typeof LineGeometry !== 'undefined' && LineGeometry.RATING.includes(field)
+        && (field === 'rating_basis' || LineGeometry.ratingActive(comp))) {
+      LineGeometry.refreshRating(comp);
+    }
 
     // Soil-type preset fills the grounding soil resistivity with a
     // representative IEEE 80 §12.2 value; 'custom' leaves it untouched.
@@ -1967,7 +1972,10 @@ const Properties = {
         comp.props.rated_amps = line.rated_amps;
         // Overhead conductors are not voltage-rated — keep the feeder's voltage
         // (set by the connected bus / user), unlike the cable library.
-        if (typeof LineGeometry !== 'undefined') LineGeometry.refresh(comp, true);
+        if (typeof LineGeometry !== 'undefined') {
+          LineGeometry.refresh(comp, true);
+          if (LineGeometry.ratingActive(comp)) LineGeometry.refreshRating(comp);
+        }
       }
     } else if (libraryType === 'transformer') {
       const xfmr = STANDARD_TRANSFORMERS.find(t => t.id === typeId);

@@ -16,7 +16,9 @@ $$\frac{I_b}{n_{par}}\le I_z=I_{tab}\cdot k_{inst}\cdot k_{amb}\ \ (\cdot\,k_{gr
 <li><strong>NEC:</strong> $I_z=I_{310.16}\cdot k_{temp}\cdot k_{count}$ with the ambient correction (310.15(B)(1)) and the current-carrying-conductor adjustment (310.15(C)(1)) for $3n_{par}$ conductors.</li>
 <li><strong>IEC (library value):</strong> the library rating times the ambient correction $k_{amb}$ from IEC 60364-5-52 Table B.52.14 (air, 30 °C reference) — or B.52.15 (ground, 20 °C reference) for a buried run — interpolated. No installation-method or grouping factor is applied on this route, and the result says so: use the installed-ampacity calculator for those. If the ambient is at or above the insulation's maximum (90 °C XLPE, 70 °C PVC) the cable has no usable ampacity and fails.</li>
 </ol>
-<p>Overhead conductors are rated at a 75 °C conductor and 30 °C ambient (Eskom 240-152844641 Rate A where the conductor is listed there). The rating holds only on a line whose clearances allow 75 °C. Other ambients scale it with a square-root law. IEC 60364 does not cover bare conductors; this approximates a heat-balance rating (IEEE 738) and is labelled as such in the result.</p>
+<p>Overhead conductors are rated at a 75 °C conductor and 30 °C ambient (Eskom 240-152844641 Rate A where the conductor is listed there). The rating holds only on a line whose clearances allow 75 °C. Other ambients scale it with an IEEE 738 heat balance at 0.6 m/s wind and no sun. Set <strong>Current Rating</strong> to “Calculate for this line” to rate it for its own conductor temperature, ambient, wind, sun and altitude:</p>
+$$I=\sqrt{\frac{q_c+q_r-q_s}{R(T_c)}}$$
+<p>Use the temperature the ground clearances allow. The extra AC resistance of single-layer ACSR at high current is not included.</p>
 
 <h4>2 · Overload protection (LV)</h4>
 <p>IEC 60364-4-43 §433.1: the protective device must suit the cable,</p>

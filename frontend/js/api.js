@@ -230,6 +230,11 @@ const API = {
     return this.request('/analysis/line-constants', 'POST', data);
   },
 
+  // Heat-balance current rating of an overhead line
+  async lineRating(data) {
+    return this.request('/analysis/line-rating', 'POST', data);
+  },
+
   // Run cable sizing analysis
   async runCableSizing(options = {}) {
     const data = { ...AppState.toJSON(), ...options };

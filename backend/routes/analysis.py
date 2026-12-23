@@ -505,6 +505,16 @@ def line_constants_route(data: LineConstantsRequest):
     return {"ok": True, **r}
 
 
+@router.post("/line-rating")
+def line_rating_route(data: LineConstantsRequest):
+    """Heat-balance current rating of a bare overhead conductor (IEEE 738)."""
+    from ..analysis.line_rating import RatingError, line_rating
+    try:
+        return {"ok": True, **line_rating(data.props)}
+    except RatingError as e:
+        return {"ok": False, "error": str(e)}
+
+
 class CableSizingRequest(ProjectData):
     """Extends ProjectData with cable sizing options (all optional —
     engine defaults are used when a field is omitted)."""

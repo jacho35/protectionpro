@@ -126,6 +126,8 @@ class Component(BaseModel):
         # Same for impedances calculated from the pole-top geometry.
         from ..analysis.line_geometry import restore_saved
         restore_saved(props, out)
+        from ..analysis.line_rating import restore_saved as restore_rating
+        restore_rating(props, out)
         return out
 
 
@@ -241,6 +243,8 @@ class ProjectData(BaseModel):
         # Pole-top geometry first (it sets the 20 °C values), then temperature.
         from ..analysis.line_geometry import apply_to_components as apply_geometry
         apply_geometry(self.components, self.frequency or 50)
+        from ..analysis.line_rating import apply_to_components as apply_rating
+        apply_rating(self.components)
         from ..analysis.conductor_temp import apply_to_components
         apply_to_components(self.components)
         return self

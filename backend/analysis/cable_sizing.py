@@ -533,6 +533,11 @@ def _format_ampacity_conditions(amp):
     return " · ".join(parts)
 
 
+def _calc_basis(props):
+    from .line_rating import is_calc
+    return is_calc(props)
+
+
 def _get_cable_props(cable):
     """Extract cable properties with defaults."""
     p = cable.props
@@ -613,6 +618,7 @@ def _get_cable_props(cable):
         "insulation": insulation,
         "size_mm2": size_mm2,
         "overhead": is_overhead,
+        "props": p,
         # Operating-temperature resistance — the right value for volt drop.
         # (The conductor AREA above is derived from the 20 °C base instead;
         # see the overhead branch.)
@@ -1067,9 +1073,16 @@ def run_cable_sizing(project: ProjectData, ambient_temp_c: float = 30,
                                     / (OVERHEAD_MAX_TEMP_C - OVERHEAD_RATED_AMBIENT_C))
             else:
                 temp_df = 1.0
-            derated_amps = rated_amps * temp_df
-            amp_conditions = (f"bare conductor: rating at 75 °C conductor / 30 °C ambient × √-law ambient "
-                              f"factor {temp_df:.2f} (approximate — no heat-balance model)")
+            if temp_df <= 0 and not _calc_basis(cable.props):
+                derated_amps = 0.0
+                amp_conditions = "bare conductor: ambient at or above the 75 °C conductor limit"
+            else:
+                # [O3] heat balance; √ law only for a conductor not in the library
+                from .line_rating import overhead_rating_at
+                derated_amps, amp_conditions = overhead_rating_at(
+                    cable.props.get("overhead_type"), rated_amps, cable.props,
+                    ambient_temp_c, temp_df)
+                temp_df = max(temp_df, 1e-6)
         elif amp_derated_a and amp_derated_a > 0:
             install_df = float(amp_block.get("derating", 1.0) or 1.0)
             temp_df = 1.0
@@ -1405,15 +1418,13 @@ def _find_minimum_size(cp, load_current, num_parallel, length_km, system_kv, cla
 
     if cp["overhead"]:
         from .conductor_temp import resistance_at, DEFAULT_OVERHEAD_TEMP_C
+        from .line_rating import overhead_rating_at
         for ov in sorted(STANDARD_OVERHEAD_LINES, key=lambda x: x["size_mm2"]):
-            if ambient_temp_c >= OVERHEAD_MAX_TEMP_C:
+            if ambient_temp_c >= OVERHEAD_MAX_TEMP_C and not _calc_basis(cp["props"]):
                 derated = 0.0
-            elif ambient_temp_c != OVERHEAD_RATED_AMBIENT_C:
-                derated = ov["rated_amps"] * math.sqrt(
-                    (OVERHEAD_MAX_TEMP_C - ambient_temp_c)
-                    / (OVERHEAD_MAX_TEMP_C - OVERHEAD_RATED_AMBIENT_C))
             else:
-                derated = ov["rated_amps"]
+                derated, _ = overhead_rating_at(ov["id"], ov["rated_amps"], cp["props"],
+                                                ambient_temp_c, 1.0)
             if current_per_cable > derated:
                 continue
             if not _drop_ok(resistance_at(ov["r_per_km"], DEFAULT_OVERHEAD_TEMP_C, ov["material"]),
