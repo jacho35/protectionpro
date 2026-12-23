@@ -57,8 +57,8 @@ const LineProfileReport = {
     }
     tbl({ startY: y + 1, head: [['Span', 'Length (m)', 'Rise (m)', `Sag ${n(r.t_ref_c, 0)} deg C (m)`, `Sag ${n(r.t_max_c, 0)} deg C (m)`, 'Clearance (m)', 'Required (m)', 'Blowout (m)']], body: rows, didParseCell: red(i => fail[i]) });
     y = head('Poles', next());
-    tbl({ startY: y + 1, head: [['Pole', 'Distance (m)', 'Ground (m)', 'Attachment (m)', 'Type', 'Wind span (m)', 'Weight span, hot (m)', 'Weight span, cold (m)', 'Uplift']],
-      body: r.poles.map(p => [t(p.name), n(p.d, 1), n(p.ground), n(p.h, 1), p.strain ? 'Strain' : 'Intermediate', n(p.wind_span_m, 1), n(p.weight_hot_m, 1), n(p.weight_cold_m, 1), p.uplift ? 'YES' : 'No']), didParseCell: red(i => r.poles[i].uplift && !r.poles[i].strain) });
+    tbl({ startY: y + 1, head: [['Pole', 'Distance (m)', 'Ground (m)', 'Attachment (m)', 'Type', 'Structure', 'Angle (deg)', 'Wind span (m)', 'Weight span, hot (m)', 'Weight span, cold (m)', 'Uplift']],
+      body: r.poles.map(p => [t(p.name), n(p.d, 1), n(p.ground), n(p.h, 1), p.strain ? 'Strain' : 'Intermediate', t(p.structure || '-'), n(p.angle, 1), n(p.wind_span_m, 1), n(p.weight_hot_m, 1), n(p.weight_cold_m, 1), p.uplift ? 'YES' : 'No']), didParseCell: red(i => r.poles[i].uplift && !r.poles[i].strain) });
     y = head('Checks', next());
     const worst = new Map();
     for (const c of r.checks) { const k = c.name, o = worst.get(k), m = (x) => (x.name.startsWith('Uplift') ? -x.value : x.value / x.limit); if (!o || (o.ok && !c.ok) || (o.ok === c.ok && m(c) > m(o))) worst.set(k, c); }

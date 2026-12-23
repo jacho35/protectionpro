@@ -63,19 +63,47 @@ const LineProfile = {
     return Array.from({ length: n + 1 }, (_, i) => ({ d: Math.round((a + (b - a) * i / n) * 100) / 100, h, strain: i === 0 || i === n }));
   },
 
+  levelAt(g, d) {
+    const i = Math.min(Math.max(g.findIndex(p => p[0] >= d), 1), g.length - 1), a = g[i - 1], b = g[i];
+    return a[1] + (b[1] - a[1]) * (d - a[0]) / (b[0] - a[0]);
+  },
+
+  // Working poles in line order, with their index in the working list and their class.
+  ordered(poles) {
+    const o = poles.map((p, i) => ({ i, p })).filter(x => x.p.d !== '' && x.p.d != null && Number.isFinite(Number(x.p.d))).sort((a, b) => a.p.d - b.p.d);
+    return o.map((x, k) => ({ ...x, name: String(x.p.name || k + 1), kind: k === 0 || k === o.length - 1 ? 'end' : x.p.strain ? 'str' : 'int' }));
+  },
+
+  // Where a pole may go: inside the ground, at least 1 m from its neighbours.
+  limitMove(g, list, k, d) {
+    const lo = k > 0 ? Number(list[k - 1].p.d) + 1 : g[0][0], hi = k < list.length - 1 ? Number(list[k + 1].p.d) - 1 : g[g.length - 1][0];
+    return Math.min(Math.max(d, lo), Math.max(lo, hi));
+  },
+
+  // Poles drawn almost on top of each other: the way the pointer goes says which one is meant.
+  pickNear(list, k, reach, dir) {
+    const near = list.map((x, i) => i).filter(i => Math.abs(list[i].p.d - list[k].p.d) <= reach);
+    return dir < 0 ? near[0] : near[near.length - 1];
+  },
+
   // ── Drawing ─────────────────────────────────────────────────────────
   niceStep(range, n) {
     const raw = range / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
     return [1, 2, 5, 10].map(k => k * p).find(s => s >= raw) || 10 * p;
   },
 
-  svg(ground, r, objects, width, height) {
-    if (!ground || ground.length < 2) return '';
-    const L = 48, R = 14, T = 22, B = 30, N = (v) => v.toFixed(1);
-    const x0 = ground[0][0], x1 = ground[ground.length - 1][0];
-    const zs = ground.map(p => p[1]).concat(r ? r.poles.map(p => p.level) : [], (objects || []).map(o => o.top));
+  // `list` = ordered working poles (drawn with handles); `zr` = fixed level range, so the scale holds still in a drag.
+  frame(ground, list, objects, width, height, zr) {
+    const zs = ground.map(p => p[1]).concat(list.map(x => this.levelAt(ground, x.p.d) + (Number(x.p.h) || 0)), (objects || []).map(o => o.top));
     let z0 = Math.min(...zs), z1 = Math.max(...zs);
-    const pad = Math.max(1, (z1 - z0) * 0.08); z0 -= pad; z1 += pad;
+    const pad = Math.max(1, (z1 - z0) * 0.08);
+    return { L: 48, R: 14, T: 22, B: 30, width, height, x0: ground[0][0], x1: ground[ground.length - 1][0], z0: zr ? zr[0] : z0 - pad, z1: zr ? zr[1] : z1 + pad };
+  },
+
+  svg(ground, r, objects, width, height, list, zr) {
+    if (!ground || ground.length < 2) return '';
+    const own = list || (r ? r.poles.map((p, i) => ({ i, p, name: p.name, kind: p.strain ? 'str' : 'int' })) : []);
+    const { L, R, T, B, x0, x1, z0, z1 } = this.frame(ground, own, objects, width, height, zr), N = (v) => v.toFixed(1);
     const X = (d) => L + (d - x0) / (x1 - x0) * (width - L - R), Y = (z) => height - B - (z - z0) / (z1 - z0) * (height - T - B);
     const path = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${N(X(p[0]))} ${N(Y(p[1]))}`).join('');
     let s = '';
@@ -94,8 +122,13 @@ const LineProfile = {
           s += `<line class="lp-mark" x1="${N(X(sp.clearance_at_m))}" x2="${N(X(sp.clearance_at_m))}" y1="${N(Y(y))}" y2="${N(Y(y - sp.clearance_m))}"/><text class="lp-badtxt" x="${N(X(sp.clearance_at_m) + 5)}" y="${N(Y(y - sp.clearance_m / 2))}">${sp.clearance_m.toFixed(1)} m</text>`;
         }
       }
-      for (const p of r.poles) s += `<line class="${p.strain ? 'lp-pole lp-strain' : 'lp-pole'}" x1="${N(X(p.d))}" x2="${N(X(p.d))}" y1="${N(Y(p.ground))}" y2="${N(Y(p.level))}"/><text class="lp-name" x="${N(X(p.d))}" y="${N(Y(p.level) - 6)}" text-anchor="middle">${escHtml(p.name)}</text>`;
     }
+    own.forEach((q, k) => {
+      const g0 = this.levelAt(ground, q.p.d), x = N(X(q.p.d)), top = N(Y(g0 + (Number(q.p.h) || 0))), cls = q.kind === 'int' ? 'lp-pole' : 'lp-pole lp-strain';
+      s += `<line class="${escHtml(cls)}" x1="${x}" x2="${x}" y1="${N(Y(g0))}" y2="${top}"/><text class="lp-name" x="${x}" y="${N(Y(g0 + (Number(q.p.h) || 0)) - 10)}" text-anchor="middle">${escHtml(q.name)}${Number(q.p.angle) > 0 ? ` (${+Number(q.p.angle).toFixed(1)}°)` : ''}</text>`;
+      if (!list) return;
+      s += `<line class="lp-grab" data-grab="d" data-n="${k}" x1="${x}" x2="${x}" y1="${N(Y(g0))}" y2="${top}"/><circle class="lp-top" data-grab="h" data-n="${k}" cx="${x}" cy="${top}" r="5" tabindex="0" role="button" aria-label="${escHtml(`Pole ${q.name}: arrow keys move it and change its height`)}"/>`;
+    });
     for (const o of objects || []) s += `<path class="lp-obj" d="M${N(X(o.d) - 5)} ${N(Y(o.top) - 5)}l10 10m0 -10l-10 10"><title>${escHtml(o.name)}</title></path>`;
     return `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" class="lp-svg" role="img" aria-label="Line profile: ground, poles and conductor">${s}</svg>`;
   },
@@ -112,7 +145,7 @@ const LineProfile = {
     if (!comp) return;
     const old = document.getElementById('line-profile-modal');
     if (old) old.remove();
-    this._comp = comp; this._structs = null;
+    this._comp = comp; this._structs = null; this._one = ''; this._drag = null;
     const p = comp.props.line_profile && typeof comp.props.line_profile === 'object' ? JSON.parse(JSON.stringify(comp.props.line_profile)) : {};
     this._w = { text: this.groundText(p.ground), poles: p.poles || [], zones: (p.zones || []).filter(z => z.place === 'road'), objects: p.objects || [], place: p.place === 'road' ? 'road' : 'rural', damped: !!p.damped, creep_c: p.creep_c ?? '', limits: Object.assign({}, p.limits), inputs: {} };
     for (const [k, , d] of this.INPUTS) this._w.inputs[k] = comp.props[k] ?? d;
@@ -135,7 +168,8 @@ const LineProfile = {
           <div id="lp-ginfo" class="prop-ampacity-summary"></div></details>
         <details open><summary>Poles</summary>
           <div class="lp-even"><label>Span up to (m)<input type="number" id="lp-span" min="5" step="5" value="100"></label><label>Attachment (m)<input type="number" id="lp-h" min="1" step="0.1" value="9"></label><button type="button" class="btn-small" id="lp-space">Space evenly</button></div>
-          <table class="lg-edit-table"><thead><tr><th>Name</th><th>Distance (m)</th><th>Attachment (m)</th><th>Strain</th><th></th></tr></thead><tbody id="lp-poles"></tbody></table>
+          <table class="lg-edit-table"><thead><tr><th>Name</th><th>At (m)</th><th>Attach (m)</th><th>Angle (°)</th><th>Strain</th><th></th></tr></thead><tbody id="lp-poles"></tbody></table>
+          <p class="lg-help">Or drag a pole on the drawing: the pole itself moves along the line, the circle on top changes the attachment height. Angle is the change of direction of the line at the pole.</p>
           <div class="lg-btns"><button type="button" class="btn-small" id="lp-addp">Add pole</button></div></details>
         <details open><summary>Structures</summary>
           <div id="lp-structs"></div></details>
@@ -162,7 +196,7 @@ const LineProfile = {
     if (!force && this._state() !== this._base
         && !(await UI.confirm('The line profile has unsaved changes. Close and discard them?', { danger: true, okText: 'Discard' }))) return;
     clearTimeout(this._timer); this._seq++;
-    el.remove(); this._comp = this._w = this._res = null;
+    this._drag = null; el.remove(); this._comp = this._w = this._res = null;
   },
 
   _rows() {
@@ -170,8 +204,8 @@ const LineProfile = {
     const inp = (list, i, k, label, type = 'number') => `<input type="${type}" step="any" data-l="${list}" data-i="${i}" data-k="${k}" aria-label="${escHtml(label)}" value="${escHtml(String(w[list][i][k] ?? ''))}"${k === 'name' && list === 'poles' ? ` placeholder="${i + 1}"` : ''}>`;
     const del = (list, i) => `<td><button type="button" class="lg-del" data-dl="${list}" data-i="${i}" aria-label="Remove row ${i + 1}">&times;</button></td>`;
     const none = (n, t) => `<tr><td colspan="${n}" class="lp-none">${t}</td></tr>`;
-    $('lp-poles').innerHTML = w.poles.map((p, i) => `<tr><td>${inp('poles', i, 'name', `Pole ${i + 1} name`, 'text')}</td><td>${inp('poles', i, 'd', `Pole ${i + 1} distance`)}</td><td>${inp('poles', i, 'h', `Pole ${i + 1} attachment height`)}</td>
-      <td><input type="checkbox" data-l="poles" data-i="${i}" data-k="strain" aria-label="Pole ${i + 1} is a strain pole"${p.strain ? ' checked' : ''}></td>${del('poles', i)}</tr>`).join('') || none(5, 'No poles yet. Use “Space evenly” to start.');
+    $('lp-poles').innerHTML = w.poles.map((p, i) => `<tr><td>${inp('poles', i, 'name', `Pole ${i + 1} name`, 'text')}</td><td>${inp('poles', i, 'd', `Pole ${i + 1} distance`)}</td><td>${inp('poles', i, 'h', `Pole ${i + 1} attachment height`)}</td><td>${inp('poles', i, 'angle', `Pole ${i + 1} line angle`)}</td>
+      <td><input type="checkbox" data-l="poles" data-i="${i}" data-k="strain" aria-label="Pole ${i + 1} is a strain pole"${p.strain ? ' checked' : ''}></td>${del('poles', i)}</tr>`).join('') || none(6, 'No poles yet. Use “Space evenly” to start.');
     $('lp-zones').innerHTML = w.zones.map((z, i) => `<tr><td>${inp('zones', i, 'from', `Stretch ${i + 1} from`)}</td><td>${inp('zones', i, 'to', `Stretch ${i + 1} to`)}</td>
       <td><select data-l="zones" data-i="${i}" data-k="place" aria-label="Stretch ${i + 1} type">${this.PLACES.slice(1).map(([v, l]) => `<option value="${v}"${z.place === v ? ' selected' : ''}>${l}</option>`).join('')}</select></td>${del('zones', i)}</tr>`).join('') || none(4, 'None.');
     $('lp-objects').innerHTML = w.objects.map((o, i) => `<tr><td>${inp('objects', i, 'name', `Object ${i + 1} name`, 'text')}</td><td><select data-l="objects" data-i="${i}" data-k="kind" aria-label="Object ${i + 1} type">${this.KINDS.map(([v, l]) => `<option value="${v}"${(o.kind || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></td><td>${inp('objects', i, 'd', `Object ${i + 1} distance`)}</td><td>${inp('objects', i, 'height', `Object ${i + 1} top`)}</td><td>${inp('objects', i, 'need', `Object ${i + 1} clearance`)}</td>${del('objects', i)}</tr>`).join('') || none(6, 'None.');
@@ -180,41 +214,149 @@ const LineProfile = {
   // ── Structures ──────────────────────────────────────────────────────
   CLASSES: [['int', 'Intermediate poles', 'int'], ['str', 'Strain poles', 'strain'], ['end', 'End poles', 'end']],
 
+  _one: '',            // working index of the pole shown under "One pole"
+
+  // Structure and pole selects for one choice. `key` = int / str / end, or p<index> for a pole's own.
+  _pickHtml(key, title, kind, value, blank) {
+    const all = (this._structs && this._structs.structures) || [], [sid, len, tip] = String(value || '').split('|');
+    const opt = (v, l, on) => `<option value="${escHtml(v)}"${on ? ' selected' : ''}>${escHtml(l)}</option>`;
+    const list = all.filter(s => s.kind === kind), cur = list.find(s => s.id === sid);
+    const row = cur && cur.poles.find(p => String(p[0]) === len && String(p[1]) === tip), lost = sid && !row;
+    if (!list.length && !sid) return '';
+    return `<select data-st="${escHtml(key)}" aria-label="${escHtml(title)}: structure">${opt('', blank, !sid)}${lost ? opt(sid, `${sid} (not usable)`, true) : ''}${list.filter(s => !(lost && s.id === sid)).map(s => opt(s.id, `${s.id.replace('D-DT ', '')}: ${s.name}`, s.id === sid)).join('')}</select>
+      ${cur ? `<select data-pole="${escHtml(key)}" aria-label="${escHtml(title)}: pole">${row ? '' : opt('', 'Choose a pole', true)}${cur.poles.map(p => opt(`${p[0]}|${p[1]}`, `${p[0]} m pole, ${p[1]} mm tip: wind ${Math.round(p[2])} m, weight ${Math.round(p[3])} m`, row === p)).join('')}</select>` : ''}`;
+  },
+
   _structRows() {
     const box = document.getElementById('lp-structs'), lim = this._w && this._w.limits;
     if (!box || !lim) return;
     const all = (this._structs && this._structs.structures) || [];
     const opt = (v, l, on) => `<option value="${escHtml(v)}"${on ? ' selected' : ''}>${escHtml(l)}</option>`;
-    box.innerHTML = this.CLASSES.map(([k, title, kind]) => {
-      const [sid, len, tip] = String(lim[k + '_pick'] || '').split('|'), list = all.filter(s => s.kind === kind), cur = list.find(s => s.id === sid);
-      const row = cur && cur.poles.find(p => String(p[0]) === len && String(p[1]) === tip);
-      const lost = sid && !row;
-      const pick = list.length || sid ? `<select data-st="${k}" aria-label="${escHtml(title)}: structure">${opt('', 'Type the limits', !sid)}${lost ? opt(sid, `${sid} (not usable)`, true) : ''}${list.filter(s => !(lost && s.id === sid)).map(s => opt(s.id, `${s.id.replace('D-DT ', '')}: ${s.name}`, s.id === sid)).join('')}</select>
-        ${cur ? `<select data-pole="${k}" aria-label="${escHtml(title)}: pole">${row ? '' : opt('', 'Choose a pole', true)}${cur.poles.map(p => opt(`${p[0]}|${p[1]}`, `${p[0]} m pole, ${p[1]} mm tip: wind ${Math.round(p[2])} m, weight ${Math.round(p[3])} m`, row === p)).join('')}</select>` : ''}` : '';
-      const typed = sid ? '' : `<div class="lp-even">${[['wind', 'Wind span (m)'], ['weight', 'Weight span (m)']].map(([q, l]) => `<label>${l}<input type="number" min="0" step="any" data-lim="${k}_${q}" placeholder="not checked" aria-label="${escHtml(title)}: ${q} span limit" value="${escHtml(String(lim[k + '_' + q] ?? ''))}"></label>`).join('')}</div>`;
-      return `<div class="lp-struct"><strong>${escHtml(title)}</strong>${pick}${typed}</div>`;
-    }).join('') + `<p class="lg-help">${escHtml(all.length ? `Limits from ${this._structs.source}. Poles that may not carry this conductor are left out. Choose the structure for the line angle: the angle itself is not checked.` : 'Largest wind and weight span the structure may carry, for this conductor and pole. End poles without limits use those of the strain poles.')}</p>`;
+    const classes = this.CLASSES.map(([k, title, kind]) => {
+      const typed = lim[k + '_pick'] ? '' : `<div class="lp-even">${[['wind', 'Wind span (m)'], ['weight', 'Weight span (m)']].map(([q, l]) => `<label>${l}<input type="number" min="0" step="any" data-lim="${k}_${q}" placeholder="not checked" aria-label="${escHtml(title)}: ${q} span limit" value="${escHtml(String(lim[k + '_' + q] ?? ''))}"></label>`).join('')}</div>`;
+      return `<div class="lp-struct"><strong>${escHtml(title)}</strong>${this._pickHtml(k, title, kind, lim[k + '_pick'], 'Type the limits')}${typed}</div>`;
+    }).join('');
+    const list = this.ordered(this._w.poles), sel = list.find(x => String(x.i) === String(this._one));
+    const own = list.filter(x => x.p.pick), cls = sel && this.CLASSES.find(c => c[0] === sel.kind);
+    const one = !list.length || (!all.length && !own.length) ? '' : `<div class="lp-struct"><strong>One pole with its own structure</strong>
+      <select id="lp-one" aria-label="Pole with its own structure">${opt('', own.length ? `Choose a pole (${own.length} set: ${own.slice(0, 6).map(x => x.name).join(', ')}${own.length > 6 ? ', …' : ''})` : 'Choose a pole', !sel)}${list.map(x => opt(String(x.i), `Pole ${x.name}, ${x.p.d} m${x.p.pick ? `: ${String(x.p.pick).split('|')[0]}` : ''}`, x === sel)).join('')}</select>
+      ${sel ? this._pickHtml('p' + sel.i, `Pole ${sel.name}`, cls[2], sel.p.pick, `Same as the other ${cls[1].toLowerCase()}`) : ''}</div>`;
+    box.innerHTML = classes + one + `<p class="lg-help">${escHtml(all.length ? `Limits from ${this._structs.source}. Poles that may not carry this conductor are left out. The line angle of a pole is checked against its structure.` : 'Largest wind and weight span the structure may carry, for this conductor, pole and line angle.')} End poles use the typed limits of the strain poles when they have none, but never a strain structure.</p>`;
   },
 
   _pick(t) {
-    const k = t.dataset.st || t.dataset.pole, lim = this._w.limits, all = (this._structs && this._structs.structures) || [];
+    const k = t.dataset.st || t.dataset.pole, all = (this._structs && this._structs.structures) || [], own = k[0] === 'p' && this._w.poles[+k.slice(1)];
+    const get = () => (own ? own.pick : this._w.limits[k + '_pick']) || '';
+    const set = (v) => { const o = own || this._w.limits, f = own ? 'pick' : k + '_pick'; if (v) o[f] = v; else delete o[f]; };
     if (t.dataset.st) {
-      const s = all.find(x => x.id === t.value), [, len, tip] = String(lim[k + '_pick'] || '').split('|');
-      if (!t.value) delete lim[k + '_pick'];
+      const s = all.find(x => x.id === t.value), before = get() || (own && this._w.limits[(this.ordered(this._w.poles).find(x => x.p === own) || {}).kind + '_pick']) || '', [, len, tip] = String(before).split('|');
+      if (!t.value) set('');
       else if (s) {            // keep the pole size when the new structure allows it, else its shortest, thinnest pole
         const p = s.poles.find(q => String(q[0]) === len && String(q[1]) === tip) || s.poles.find(q => q[0] >= 11) || s.poles[0];
-        lim[k + '_pick'] = `${s.id}|${p[0]}|${p[1]}`;
+        set(`${s.id}|${p[0]}|${p[1]}`);
       }
-    } else if (t.value) lim[k + '_pick'] = `${String(lim[k + '_pick']).split('|')[0]}|${t.value}`;
+    } else if (t.value) set(`${String(get()).split('|')[0]}|${t.value}`);
     this._structRows(); this._changed();
     const again = document.querySelector(t.dataset.st ? `[data-st="${k}"]` : `[data-pole="${k}"]`);
     if (again) again.focus();
+  },
+
+  // A pole that changes class (strain ticked, or it becomes an end pole) cannot keep its own structure.
+  _dropPicks() {
+    const all = this._structs && this._structs.structures, gone = [];
+    if (!all || !all.length) return;
+    for (const x of this.ordered(this._w.poles)) {
+      if (!x.p.pick) continue;
+      const s = all.find(q => q.id === String(x.p.pick).split('|')[0]), kind = this.CLASSES.find(c => c[0] === x.kind)[2];
+      if (s && s.kind !== kind) { delete x.p.pick; gone.push(x.name); }
+    }
+    if (gone.length) UI.toast(`Pole ${gone.join(', ')}: its own structure was removed, because the pole is now of another type.`, 'info');
+  },
+
+  // ── Moving poles on the drawing ─────────────────────────────────────
+  _drag: null, _busy: false,
+
+  _move(k, dd, dh, g) {
+    const list = this.ordered(this._w.poles), x = list[k];
+    if (!x) return;
+    if (dd != null) x.p.d = Math.round(this.limitMove(g, list, k, dd) * 10) / 10;
+    if (dh != null) x.p.h = Math.round(Math.min(Math.max(dh, 1), 100) * 10) / 10;
+    for (const f of ['d', 'h']) { const e = document.querySelector(`#lp-poles [data-i="${x.i}"][data-k="${f}"]`); if (e) e.value = x.p[f]; }
+  },
+
+  _bindPlot(plot) {
+    const sel = '[data-grab]';
+    plot.addEventListener('pointerdown', (e) => {
+      const t = e.target.closest(sel), g = this._w && this.parseGround(this._w.text).points;
+      if (!t || !g || e.button) return;
+      e.preventDefault();
+      const list = this.ordered(this._w.poles), k = +t.dataset.n, svg = plot.querySelector('svg'), f = this.frame(g, list, this._objects(g), +svg.getAttribute('width'), 330);
+      this._drag = { k, what: t.dataset.grab, g, f, x: e.clientX, y: e.clientY, d: Number(list[k].p.d), h: Number(list[k].p.h) || 0, from: { d: list[k].p.d, h: list[k].p.h }, id: e.pointerId, sl: plot.scrollLeft };
+      plot.setPointerCapture(e.pointerId); plot.classList.add('lp-dragging');
+    });
+    plot.addEventListener('pointermove', (e) => {
+      const q = this._drag;
+      if (!q || e.pointerId !== q.id) return;
+      const f = q.f, dx = e.clientX - q.x;
+      if (q.what === 'd' && !q.sure) {
+        if (Math.abs(dx) < 2) return;
+        const list = this.ordered(this._w.poles), k = this.pickNear(list, q.k, 9 * (f.x1 - f.x0) / (f.width - f.L - f.R), dx);
+        q.sure = true; q.k = k; q.d = Number(list[k].p.d); q.from = { d: list[k].p.d, h: list[k].p.h };
+      }
+      if (q.what === 'd') this._move(q.k, q.d + (e.clientX - q.x + plot.scrollLeft - q.sl) * (f.x1 - f.x0) / (f.width - f.L - f.R), null, q.g);
+      else this._move(q.k, null, q.h - (e.clientY - q.y) * (f.z1 - f.z0) / (f.height - f.T - f.B), q.g);
+      this._drawPlot(); this._live();
+    });
+    const end = (e) => {
+      const q = this._drag;
+      if (!q || (e.pointerId !== undefined && e.pointerId !== q.id)) return;
+      this._drag = null; plot.classList.remove('lp-dragging');
+      if (e.type === 'pointercancel') this._move(q.k, Number(q.from.d), Number(q.from.h), q.g);
+      this._structRows(); this._changed(true);
+    };
+    plot.addEventListener('pointerup', end); plot.addEventListener('pointercancel', end);
+    plot.addEventListener('keydown', (e) => {
+      const t = e.target.closest(sel), step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 0.1], ArrowDown: [0, -0.1] }[e.key];
+      const g = this._w && this.parseGround(this._w.text).points;
+      if (!t || !step || !g) return;
+      e.preventDefault(); e.stopPropagation();
+      const k = +t.dataset.n, p = this.ordered(this._w.poles)[k].p;
+      this._move(k, step[0] ? Number(p.d) + step[0] : null, step[1] ? (Number(p.h) || 0) + step[1] : null, g);
+      this._drawPlot(); this._changed();
+      const again = plot.querySelector(`.lp-top[data-n="${k}"]`); if (again) again.focus();
+    });
+  },
+
+  // Escape during a drag puts the pole back.
+  _cancelDrag() {
+    const q = this._drag;
+    if (!q) return false;
+    this._drag = null; document.getElementById('lp-plot').classList.remove('lp-dragging');
+    this._move(q.k, Number(q.from.d), Number(q.from.h), q.g); this._changed(true);
+    return true;
+  },
+
+  // Results while dragging: one calculation at a time, always followed by the latest position.
+  async _live() {
+    if (this._busy) { this._again = true; return; }
+    this._busy = true;
+    try {
+      do {
+        this._again = false;
+        const seq = ++this._seq, w = this._w, { props } = this.build();
+        clearTimeout(this._timer);
+        const r = await API.lineProfile({ props: { overhead_type: this._comp.props.overhead_type, length_km: this._comp.props.length_km, ...props } });
+        if (!this._w || this._w !== w || seq !== this._seq) continue;
+        this._res = r.ok_input ? r : null; this._err = r.ok_input ? '' : r.error; this._draw();
+      } while (this._again && this._drag && this._w);
+    } catch (_) { /* the calculation after the drag reports it */ } finally { this._busy = false; }
   },
 
   _bind(el) {
     const $ = (id) => el.querySelector('#' + id), w = () => this._w;
     el.addEventListener('input', (e) => {
       const t = e.target;
+      if (t.id === 'lp-one') { this._one = t.value; this._structRows(); return; }
       if (t.id === 'lp-ground') w().text = t.value;
       else if (t.id === 'lp-place') w().place = t.value;
       else if (t.id === 'lp-damped') w().damped = t.checked;
@@ -226,6 +368,7 @@ const LineProfile = {
       else if (t.dataset.l) {
         const k = t.dataset.k;
         w()[t.dataset.l][+t.dataset.i][k] = t.type === 'checkbox' ? t.checked : t.type === 'number' ? (t.value === '' ? '' : Number(t.value)) : t.value;
+        if (t.dataset.l === 'poles') { if (k === 'strain') this._dropPicks(); if (k !== 'h' && k !== 'angle') this._structRows(); }
       } else return;
       this._changed();
     });
@@ -233,9 +376,11 @@ const LineProfile = {
       const b = e.target.closest('[data-dl]');
       if (!b) return;
       w()[b.dataset.dl].splice(+b.dataset.i, 1);
+      if (b.dataset.dl === 'poles') { this._one = ''; this._dropPicks(); this._structRows(); }
       this._rows(); this._changed();
     });
-    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.close(); } });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (!this._cancelDrag()) this.close(); } });
+    this._bindPlot($('lp-plot'));
     $('lp-import').addEventListener('click', () => $('lp-file').click());
     $('lp-file').addEventListener('change', async (e) => {
       const f = e.target.files[0]; e.target.value = '';
@@ -251,13 +396,13 @@ const LineProfile = {
       if (poles.length > 400) { UI.toast('That gives more than 400 poles. Use a longer span or split the line.', 'error'); return; }
       if (w().poles.length && !(await UI.confirm(`Replace the ${w().poles.length} poles on this line?`, { okText: 'Replace' }))) return;
       if (!this._w) return;
-      w().poles = poles; this._rows(); this._changed();
+      w().poles = poles; this._one = ''; this._rows(); this._structRows(); this._changed();
     });
     $('lp-addp').addEventListener('click', () => {
       const p = w().poles, last = p[p.length - 1], prev = p[p.length - 2];
       const step = last && prev ? (Number(last.d) || 0) - (Number(prev.d) || 0) : 100;
       p.push({ d: last ? Math.round(((Number(last.d) || 0) + step) * 100) / 100 : 0, h: last ? last.h : this._num($('lp-h').value) || 9, strain: false });
-      this._rows(); this._changed();
+      this._dropPicks(); this._rows(); this._structRows(); this._changed();
     });
     $('lp-addz').addEventListener('click', () => { w().zones.push({ from: '', to: '', place: 'road' }); this._rows(); this._changed(); });
     $('lp-addo').addEventListener('click', () => { w().objects.push({ name: '', kind: 'line', d: '', height: '', need: '' }); this._rows(); this._changed(); });
@@ -319,8 +464,8 @@ const LineProfile = {
       </tbody></table></div></details>
       <details class="lp-out" open><summary>Checks, worst case of each</summary><div class="lp-tables"><table class="lp-table"><thead><tr><th>Check</th><th>Where</th><th>Value</th><th>Limit</th><th>Basis</th></tr></thead><tbody>
       ${[...worst.values()].map(c => `<tr class="${c.ok ? '' : 'lp-fail'}"><td>${escHtml(c.name)}</td><td>${escHtml(c.where)}</td><td>${n(c.value, 1)}</td><td>${n(c.limit, 0)} ${escHtml(c.unit)}</td><td>${escHtml(c.source)}</td></tr>`).join('')}</tbody></table></div></details>
-      <details class="lp-out"><summary>Poles</summary><div class="lp-tables"><table class="lp-table"><thead><tr><th>Pole</th><th>Wind span (m)</th><th>Weight span, hottest (m)</th><th>Weight span, −5 °C (m)</th><th>Uplift</th></tr></thead><tbody>
-      ${r.poles.map(p => `<tr class="${p.uplift && !p.strain ? 'lp-fail' : ''}"><td>${escHtml(p.name)}${p.strain ? ' (strain)' : ''}</td><td>${n(p.wind_span_m, 1)}</td><td>${n(p.weight_hot_m, 1)}</td><td>${n(p.weight_cold_m, 1)}</td><td>${p.uplift ? 'Yes' : 'No'}</td></tr>`).join('')}</tbody></table></div></details>
+      <details class="lp-out"><summary>Poles</summary><div class="lp-tables"><table class="lp-table"><thead><tr><th>Pole</th><th>Structure</th><th>Angle (°)</th><th>Wind span (m)</th><th>Weight span, hottest (m)</th><th>Weight span, −5 °C (m)</th><th>Uplift</th></tr></thead><tbody>
+      ${r.poles.map(p => `<tr class="${p.uplift && !p.strain ? 'lp-fail' : ''}"><td>${escHtml(p.name)}${p.strain ? ' (strain)' : ''}</td><td>${escHtml(p.structure || 'none chosen')}</td><td>${n(p.angle, 1)}</td><td>${n(p.wind_span_m, 1)}</td><td>${n(p.weight_hot_m, 1)}</td><td>${n(p.weight_cold_m, 1)}</td><td>${p.uplift ? 'Yes' : 'No'}</td></tr>`).join('')}</tbody></table></div></details>
       <details class="lp-out"><summary>Strain sections</summary><div class="lp-tables"><table class="lp-table"><thead><tr><th>Section</th><th>Spans</th><th>Ruling span (m)</th><th>C (m)</th><th>Stringing (kN)</th><th>Hottest (kN)</th><th>−5 °C (kN)</th><th>−5 °C, wind (kN)</th><th>Ultimate wind (kN)</th></tr></thead><tbody>
       ${r.sections.map(s => `<tr><td>${escHtml(`${s.from} to ${s.to}`)}</td><td>${n(s.spans, 0)}</td><td>${n(s.ruling_span_m, 1)}</td><td>${n(s.c_ref_m, 0)}</td><td>${n(s.tension_ref_kn)}</td><td>${n(s.tension_hot_kn)}</td><td>${n(s.tension_cold_kn)}</td><td>${n(s.tension_mv_kn)}</td><td>${n(s.tension_wind_kn)}</td></tr>`).join('')}</tbody></table></div></details>
       <details class="lp-out"><summary>Stringing table</summary><p class="lg-help">${escHtml(r.creep_c > 0 ? `Sag in m for new conductor, with a creep allowance of ${r.creep_c} °C.` : 'Sag in m after creep. No creep allowance is entered: new conductor must be strung tighter.')}</p>
@@ -332,8 +477,7 @@ const LineProfile = {
 
   // Objects of the working copy with the level of their top.
   _objects(g) {
-    const at = (d) => { const i = Math.min(Math.max(g.findIndex(p => p[0] >= d), 1), g.length - 1), a = g[i - 1], b = g[i]; return a[1] + (b[1] - a[1]) * (d - a[0]) / (b[0] - a[0]); };
-    return this.build().props.line_profile.objects.filter(o => o.d >= g[0][0] && o.d <= g[g.length - 1][0]).map((o, i) => ({ d: o.d, top: at(o.d) + o.height, name: o.name || `Object ${i + 1}` }));
+    return this.build().props.line_profile.objects.filter(o => o.d >= g[0][0] && o.d <= g[g.length - 1][0]).map((o, i) => ({ d: o.d, top: this.levelAt(g, o.d) + o.height, name: o.name || `Object ${i + 1}` }));
   },
 
   async pdf() {
@@ -344,14 +488,22 @@ const LineProfile = {
     doc.save(`${String(AppState.projectName || 'Project').replace(/[^\w-]+/g, '_')}_${String(this._comp.props.name || 'line').replace(/[^\w-]+/g, '_')}_profile.pdf`);
   },
 
-  _draw() {
-    const plot = document.getElementById('lp-plot'), res = document.getElementById('lp-res');
+  _drawPlot() {
+    const plot = document.getElementById('lp-plot');
     if (!plot || !this._w) return;
-    const g = this.parseGround(this._w.text).points, r = this._res;
-    const objs = g ? this._objects(g) : [];
+    const g = this.parseGround(this._w.text).points, q = this._drag;
     const keep = plot.scrollWidth > plot.clientWidth ? plot.scrollLeft / plot.scrollWidth : 0;
-    plot.innerHTML = g ? this.svg(g, r, objs, Math.max(420, plot.clientWidth - 4) * this.zoom, 330) : '';
+    const list = g ? this.ordered(this._w.poles).filter(x => x.p.d >= g[0][0] && x.p.d <= g[g.length - 1][0]) : [];
+    plot.innerHTML = g ? this.svg(g, this._res, this._objects(g), q ? q.f.width : Math.max(420, plot.clientWidth - 4) * this.zoom, 330, list, q && [q.f.z0, q.f.z1]) : '';
     plot.scrollLeft = keep * plot.scrollWidth;
+  },
+
+  _draw() {
+    const res = document.getElementById('lp-res'), r = this._res;
+    if (!res || !this._w) return;
+    const on = document.activeElement, had = on && on.classList && on.classList.contains('lp-top') ? on.dataset.n : null;
+    this._drawPlot();
+    if (had !== null) { const e = document.querySelector(`.lp-top[data-n="${had}"]`); if (e) e.focus(); }
     document.getElementById('lp-pdf').disabled = !r;
     const shut = [...res.querySelectorAll('details')].map(d => d.open);
     res.innerHTML = r ? this.resultHtml(r) : `<div class="prop-ampacity-summary">${escHtml(this._err)}</div>`;

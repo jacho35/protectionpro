@@ -78,17 +78,28 @@ def load_cases(*, sections, spans, poles, cond, mech, w, ae, t_ref, t_max, kv, p
     limits = prof.get("limits") if isinstance(prof.get("limits"), dict) else {}
     checks, notes, secs = [], [], []
     picks, missing = {}, False
-    for klass, word in line_structures.KINDS.items():
-        pick = limits.get(klass + "_pick")
+
+    def choose(pick, klass, who):
+        nonlocal missing
         if not pick:
-            continue
+            return None
         if line_structures.table() is None:
             missing = True
-            continue
-        picks[klass] = line_structures.resolve(cond["id"], pick, klass, kv)
-        if picks[klass] is None:
-            raise StructureError(f"The structure chosen for the {word} poles ({str(pick).replace('|', ', ')[:60]}) may not be used with "
+            return None
+        q = line_structures.resolve(cond["id"], pick, klass, kv)
+        if q is None:
+            raise StructureError(f"The structure chosen for {who} ({str(pick).replace('|', ', ')[:60]}) may not be used there with "
                                  f"{cond['name']} at {kv:g} kV. Choose another structure or pole.")
+        return q
+
+    def klass_of(i):
+        return ("str" if poles[i]["strain"] else "int") if 0 < i < len(poles) - 1 else "end"
+
+    for klass, word in line_structures.KINDS.items():
+        picks[klass] = choose(limits.get(klass + "_pick"), klass, f"the {word} poles")
+    # a pole's own structure, else the one of its class
+    chosen = [choose(p["pick"], klass_of(i), f"pole {p['name']}") or picks[klass_of(i)] for i, p in enumerate(poles)]
+    named = [bool(p["pick"] or limits.get(klass_of(i) + "_pick")) for i, p in enumerate(poles)]
 
     def add(name, where, value, limit, unit, source):
         checks.append({"name": name, "where": where, "value": float(value), "limit": float(limit), "unit": unit,
@@ -143,23 +154,25 @@ def load_cases(*, sections, spans, poles, cond, mech, w, ae, t_ref, t_max, kv, p
         x0 = low_point(H / w, s["L"], s["h"])
         return x0, s["L"] - x0
 
-    def klass_of(i):
-        """End poles use their own limits when given, else those of the strain poles."""
-        if 0 < i < len(poles) - 1:
-            return "str" if poles[i]["strain"] else "int"
-        return "end" if any(limits.get("end" + k) for k in ("_pick", "_wind", "_weight")) else "str"
+    def typed(i, what):
+        """A typed limit. End poles without any of their own use the typed ones of the strain poles
+        (never a strain STRUCTURE: that is not made to take the pull of one side only)."""
+        k = klass_of(i)
+        if k == "end" and not any(num(limits.get(q), 0) for q in ("end_wind", "end_weight")):
+            k = "str"
+        return num(limits.get(f"{k}_{what}"), 0) or 0
 
     for i, s in enumerate(spans):
-        ends = [picks[k] for k in (klass_of(i), klass_of(i + 1)) if picks.get(k)]
+        ends = [q for q in chosen[i:i + 2] if q]
         if ends:
             low = min(ends, key=lambda q: q["span"])
             add("Span for conductor spacing", f"{s['a']['name']} to {s['b']['name']}", s["L"], low["span"], "m", f"{low['id']}, {low['source']}")
-    c_max = [q["c_max"] for q in picks.values() if q["c_max"]]
+    c_max = [q["c_max"] for q in chosen if q and q["c_max"]]
     if c_max and max(q["c15_m"] for q in secs) > min(c_max) * 1.001:
         notes.append(f"the structure limits hold for a C of {min(c_max):g} m at 15 °C or less: this line is strung tighter, so they do not apply")
     if missing:
         notes.append("the structure table is not on this server, so the chosen structures are not checked")
-    out_poles, lifted = [], []
+    out_poles, lifted, bare, pulled, over = [], [], [], [], []
     for i, p in enumerate(poles):
         left, right = (spans[i - 1] if i else None), (spans[i] if i < len(spans) else None)
         wind = ((left["L"] if left else 0) + (right["L"] if right else 0)) / 2
@@ -169,15 +182,27 @@ def load_cases(*, sections, spans, poles, cond, mech, w, ae, t_ref, t_max, kv, p
         sides = [(reach(left, states["cold"][left["sec"]])[1] if left else None),
                  (reach(right, states["cold"][right["sec"]])[0] if right else None)]
         up = min(x for x in sides if x is not None) < 0 if p["strain"] else ws["cold"] < 0
-        kind = klass_of(i)
-        q = picks.get(kind)
+        q, klass = chosen[i], klass_of(i)
         if q:
             l_wind, l_weight, src = q["wind"], q["weight"], f"{q['id']}, {q['length']:g} m, {q['tip']:g} mm, {q['source']}"
             if q["top"]:
                 add("Attachment height", f"pole {p['name']}", p["h"], q["top"], "m", f"{q['length']:g} m pole less its planting depth")
+            if q["angle"] and klass != "end":
+                a0, a1 = q["angle"]
+                # tables step from 0 to 1 degree: a structure for a straight line is taken up to 1 degree
+                add("Line angle", f"pole {p['name']}", p["angle"], max(a1, 1.0), "°",
+                    f"{q['id']} is made for " + ("a straight line" if a1 < 1 else f"{a0:g} to {a1:g}°" if a0 < a1 else f"{a1:g}°"))
+                if p["angle"] < a0 - 1:
+                    over.append(p["name"])
+            elif p["angle"] and klass != "end":
+                pulled.append(p["name"])
         else:
-            l_wind, l_weight = num(limits.get(kind + "_wind"), 0) or 0, num(limits.get(kind + "_weight"), 0) or 0
+            l_wind, l_weight = (0, 0) if named[i] else (typed(i, "wind"), typed(i, "weight"))
             src = "limit entered for the structure"
+            if not named[i] and not (l_wind and l_weight):
+                bare.append(p["name"])
+            if p["angle"] and klass != "end":
+                pulled.append(p["name"])
         most = max(ws.values())
         if l_wind > 0:
             add("Wind span", f"pole {p['name']}", wind, l_wind, "m", src)
@@ -191,11 +216,20 @@ def load_cases(*, sections, spans, poles, cond, mech, w, ae, t_ref, t_max, kv, p
             checks.append({"name": "Uplift, cold", "where": f"pole {p['name']}", "value": float(ws["cold"]), "limit": 0.0, "unit": "m",
                            "source": f"weight span at {min(COLD_C, t_ref):g} °C must not be negative", "ok": not up})
         out_poles.append({"wind_span_m": wind, "weight_hot_m": ws["hot"], "weight_cold_m": ws["cold"], "uplift": bool(up),
-                          "wind_limit_m": l_wind or None, "weight_limit_m": l_weight or None})
+                          "wind_limit_m": l_wind or None, "weight_limit_m": l_weight or None,
+                          "structure": f"{q['id']}, {q['length']:g} m, {q['tip']:g} mm" if q else None})
+    def which(names):
+        return f"pole{'s' if len(names) > 1 else ''} {', '.join(names[:8])}{' and others' if len(names) > 8 else ''}"
+
     if lifted:
-        notes.append(f"the conductor pulls up on strain pole{'s' if len(lifted) > 1 else ''} {', '.join(lifted[:8])}{' and others' if len(lifted) > 8 else ''} "
-                     "in the cold: check the strain assembly, jumpers and stays")
-    if not picks and not any(num(v, 0) for k, v in limits.items() if not k.endswith("_pick")):
+        notes.append(f"the conductor pulls up on strain {which(lifted)} in the cold: check the strain assembly, jumpers and stays")
+    if len(bare) == len(poles):
         notes.append("no wind and weight span limits are entered, so the poles are not checked for strength")
+    elif bare:
+        notes.append(f"{which(bare)}: no structure or no complete limits, so not fully checked for strength")
+    if pulled:
+        notes.append(f"{which(pulled)}: the line angle pulls sideways on the pole. That is only covered if your limits allow for it")
+    if over:
+        notes.append(f"{which(over)}: the structure is made for a larger line angle: check that the stays suit")
     return {"checks": checks, "sections": secs, "poles": out_poles, "spans": blow, "creep_c": creep, "damped": damped,
             "complete": not missing, "notes": notes}

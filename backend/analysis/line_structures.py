@@ -12,8 +12,10 @@ File::
      "planting_m": {"11": 1.8},
      "groups": {"group": {"ID": {"name": "...", "kind": "int|strain|end",
         "span33_m": 200, "span22_m": 400,
+        "angle_deg": [1, 5],
         "poles": [[length_m, tip_mm, wind_m, weight_m], ...]}}}}
 
+``angle_deg`` is the line angle the structure is made for, null for a terminal.
 A pole that is missing, or whose wind or weight span is 0 or less, may not be
 used: it is never offered and a saved choice of it is refused.
 """
@@ -58,6 +60,13 @@ def _usable(row) -> bool:
             and math.isfinite(x) and x > 0 for x in row))
 
 
+def angle_range(s) -> list | None:
+    a = s.get("angle_deg")
+    ok = (isinstance(a, list) and len(a) == 2 and all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x <= 180 for x in a)
+          and a[0] <= a[1])
+    return a if ok else None
+
+
 def options(conductor: str) -> dict:
     """What the dialog may offer for one conductor."""
     t = table()
@@ -67,7 +76,7 @@ def options(conductor: str) -> dict:
         poles = [r for r in s.get("poles", []) if _usable(r)]
         if poles:
             out["structures"].append({"id": sid, "name": s["name"], "kind": s["kind"], "poles": poles,
-                                      "span33_m": s.get("span33_m"), "span22_m": s.get("span22_m")})
+                                      "span33_m": s.get("span33_m"), "span22_m": s.get("span22_m"), "angle_deg": angle_range(s)})
     return out
 
 
@@ -89,5 +98,5 @@ def resolve(conductor: str, pick: str, klass: str, kv: float) -> dict | None:
     if span is None:                      # above 33 kV these structures do not apply
         return None
     depth = (t.get("planting_m") or {}).get(f"{length:g}")
-    return {"id": sid, "wind": row[2], "weight": row[3], "span": span, "length": length, "tip": tip,
+    return {"id": sid, "wind": row[2], "weight": row[3], "span": span, "length": length, "tip": tip, "angle": angle_range(s),
             "top": length - depth if depth else None, "c_max": t.get("c_max_m"), "source": t.get("source") or "structure table"}
