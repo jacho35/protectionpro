@@ -8,7 +8,9 @@ from backend.analysis.line_sag import SagError
 from backend.tests.test_line_profile import run
 
 TABLE = {"source": "Test table", "c_max_m": 1425, "conductors": {"acsr_hare": "h", "acsr_fox": "f"}, "planting_m": {"11": 1.8, "12": 2.0},
-         "groups": {"h": {"I1": {"name": "Inter", "kind": "int", "span33_m": 90, "span22_m": 150, "poles": [[11, 160, 110, 200], [12, 160, 95, 0], [12, 180, 130, 260]]},
+         "groups": {"h": {"I1": {"name": "Inter", "kind": "int", "span33_m": 90, "span22_m": 150, "angle_deg": [0, 0], "poles": [[11, 160, 110, 200], [12, 160, 95, 0], [12, 180, 130, 260]]},
+                          "I5": {"name": "Inter small angle", "kind": "int", "span33_m": 80, "span22_m": 120, "angle_deg": [1, 5], "poles": [[11, 160, 140, 210]]},
+                          "S30": {"name": "Strain angle", "kind": "strain", "span33_m": 200, "span22_m": 400, "angle_deg": [11, 30], "poles": [[12, 180, 250, 450]]},
                           "S1": {"name": "Strain", "kind": "strain", "span33_m": 200, "span22_m": 400, "poles": [[11, 160, 300, 500], [12, 160, -1, 500]]},
                           "E1": {"name": "End", "kind": "end", "span33_m": 200, "span22_m": 400, "poles": [[11, 160, 55, 90]]},
                           "Z": {"name": "None usable", "kind": "int", "span33_m": 1, "span22_m": 1, "poles": [[11, 160, 0, 0]]}},
@@ -99,3 +101,60 @@ def test_no_table_on_the_server(folder):
 def test_broken_file_counts_as_none(folder):
     (folder / "line_structures.json").write_text("{")
     assert ST.options("acsr_hare")["available"] is False
+
+
+def bent(poles, picks=ALL, **kw):
+    base = [{"d": 0, "h": 9}, {"d": 100, "h": 9}, {"d": 220, "h": 9, "strain": True}, {"d": 300, "h": 9}]
+    for i, extra in poles.items():
+        base[i].update(extra)
+    return run(base, extra={"limits": picks}, **kw)
+
+
+def test_one_pole_can_have_its_own_structure():
+    r = bent({1: {"pick": "I5|11|160"}})
+    w = named(r, "Wind span")
+    assert w["pole 2"]["limit"] == 140 and w["pole 3"]["limit"] == 300 and w["pole 1"]["limit"] == 55
+    assert [p["structure"] for p in r["poles"]] == ["E1, 11 m, 160 mm", "I5, 11 m, 160 mm", "S1, 11 m, 160 mm", "E1, 11 m, 160 mm"]
+    assert named(r, "Span for conductor spacing")["1 to 2"]["limit"] == 120          # its spacing counts on both sides
+    assert named(r, "Span for conductor spacing")["2 to 3"]["limit"] == 120
+
+
+def test_own_structure_works_without_a_class_structure():
+    r = bent({1: {"pick": "I1|11|160"}}, picks={})
+    assert set(named(r, "Wind span")) == {"pole 2"}
+    assert any("poles 1, 3, 4" in n and "not fully checked" in n for n in r["notes"])
+
+
+@pytest.mark.parametrize("i,pick", [(1, "S1|11|160"), (2, "I1|11|160"), (0, "S1|11|160"), (1, "I1|12|160"), (1, "x")])
+def test_own_structure_that_may_not_be_used_names_the_pole(i, pick):
+    with pytest.raises(SagError, match=f"pole {i + 1} "):
+        bent({i: {"pick": pick}})
+
+
+@pytest.mark.parametrize("angle,pick,ok", [(0, "I1|11|160", True), (0.9, "I1|11|160", True), (1.1, "I1|11|160", False), (5, "I5|11|160", True), (5.1, "I5|11|160", False)])
+def test_line_angle_against_the_structure(angle, pick, ok):
+    c = named(bent({1: {"pick": pick, "angle": angle}}), "Line angle")["pole 2"]
+    assert c["value"] == angle and c["ok"] is ok
+
+
+def test_structure_for_a_larger_angle_is_noted_not_failed():
+    r = bent({2: {"pick": "S30|12|180", "angle": 5}})
+    assert named(r, "Line angle")["pole 3"]["ok"] and any("larger line angle" in n and "pole 3" in n for n in r["notes"])
+
+
+def test_angle_without_a_known_range_is_said():
+    assert any("pulls sideways" in n and "pole 3" in n for n in bent({2: {"angle": 20}})["notes"])      # S1 has no range
+    assert any("pulls sideways" in n for n in bent({1: {"angle": 3}}, picks={"int_wind": 200, "int_weight": 200})["notes"])
+    assert not any("pulls sideways" in n for n in bent({})["notes"])
+
+
+@pytest.mark.parametrize("angle", [-1, 121, "x", float("nan")])
+def test_bad_angle_is_refused(angle):
+    with pytest.raises(SagError):
+        bent({1: {"angle": angle}})
+
+
+def test_a_strain_structure_is_never_used_for_an_end_pole():
+    r = bent({}, picks={"str_pick": "S1|11|160"})
+    assert set(named(r, "Wind span")) == {"pole 3"}
+    assert any("poles 1, 2, 4" in n for n in r["notes"])

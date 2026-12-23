@@ -283,3 +283,4 @@ line-profile.js::path(pts)
 line-profile.js::path(r.clearance_line)
 line-profile.js::path(r.curve_ref)
 line-profile.js::type
+line-profile.js::N(Y(g0))

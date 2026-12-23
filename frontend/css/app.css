@@ -4241,7 +4241,7 @@ body.tcc-col-resizing, body.tcc-col-resizing * { cursor: col-resize !important; 
 .lp-side details { border-bottom: 1px solid var(--border-color); padding: 8px 0; }
 .lp-side summary { font-weight: 600; font-size: 13px; cursor: pointer; margin-bottom: 8px; }
 .lp-side textarea { width: 100%; box-sizing: border-box; font: 12px/1.4 monospace; tab-size: 12; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 4px; }
-.lp-side .lg-edit-table input[type=number], .lp-side .lg-edit-table input[type=text] { width: 72px; }
+.lp-side .lg-edit-table input[type=number], .lp-side .lg-edit-table input[type=text] { width: 54px; box-sizing: border-box; }
 .lp-side .lg-edit-table select { width: 112px; }
 .lp-side #lp-objects input { width: 52px; }
 .lp-side #lp-objects input[type=text] { width: 70px; }
@@ -4272,6 +4272,10 @@ body.tcc-col-resizing, body.tcc-col-resizing * { cursor: col-resize !important; 
 .lp-svg .lp-badtxt { fill: var(--danger, #c0392b); font-weight: 600; }
 .lp-svg .lp-pole { stroke: var(--text-primary); stroke-width: 2; }
 .lp-svg .lp-strain { stroke-width: 4; }
+.lp-svg .lp-grab { stroke: transparent; stroke-width: 14; cursor: ew-resize; pointer-events: stroke; touch-action: none; }
+.lp-svg .lp-top { fill: var(--bg-primary); stroke: var(--accent); stroke-width: 2; cursor: ns-resize; touch-action: none; }
+.lp-svg .lp-top:hover, .lp-svg .lp-top:focus { fill: var(--accent); outline: none; }
+.lp-dragging, .lp-dragging * { user-select: none; }
 .lp-svg .lp-obj { stroke: var(--danger, #c0392b); stroke-width: 2; fill: none; }
 #lp-res { margin-top: 10px; }
 #lp-res .lg-error, #lp-res .lg-pass, #lp-res .lg-note { font-size: 13px; margin: 4px 0; }

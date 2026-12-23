@@ -40,6 +40,24 @@ ok('the drawing escapes names and marks a failing span', () => {
   const s = L.svg([[0, 0], [100, 0]], r, [{ d: 50, top: 2, name: '"x"' }], 600, 300);
   assert(s.includes('lp-bad') && s.includes('4.0 m') && !s.includes('<b>') && !/NaN|undefined|Infinity/.test(s));
 });
+ok('poles in line order, with class and working index', () => {
+  const o = L.ordered([{ d: 200 }, { d: '' }, { d: 0 }, { d: 100, strain: true }, { d: 50 }]);
+  assert.deepStrictEqual(o.map(x => [x.i, x.name, x.kind]), [[2, '1', 'end'], [4, '2', 'int'], [3, '3', 'str'], [0, '4', 'end']]);
+});
+ok('a dragged pole stays between its neighbours and on the ground', () => {
+  const g = [[0, 0], [300, 0]], list = L.ordered([{ d: 0 }, { d: 100 }, { d: 200 }]);
+  assert.deepStrictEqual([-50, 80, 250].map(d => L.limitMove(g, list, 1, d)), [1, 80, 199]);
+  assert.deepStrictEqual([-50, 99.5].map(d => L.limitMove(g, list, 0, d)), [0, 99]);
+  assert.strictEqual(L.limitMove(g, list, 2, 999), 300);
+});
+ok('of two poles close together, the drag direction picks one', () => {
+  const list = L.ordered([{ d: 0 }, { d: 399 }, { d: 400 }, { d: 500 }]);
+  assert.deepStrictEqual([L.pickNear(list, 2, 9, -5), L.pickNear(list, 1, 9, 5), L.pickNear(list, 3, 9, -5)], [1, 2, 3]);
+});
+ok('poles stay on the drawing without a result, and get handles', () => {
+  const s = L.svg([[0, 0], [100, 10]], null, [], 600, 300, L.ordered([{ d: 0, h: 9 }, { d: 50, h: 9, angle: 12, name: '<i>' }, { d: 100, h: 9 }]));
+  assert.strictEqual((s.match(/data-grab="h"/g) || []).length, 3); assert(s.includes('(12°)') && !s.includes('<i>') && !/NaN|undefined/.test(s));
+});
 ok('undo and redo carry a dialog edit and the values calculated after it', () => {
   const vm = require('vm'), fs = require('fs'), path = require('path');
   const js = (f) => fs.readFileSync(path.join(__dirname, '../../frontend/js', f), 'utf8');

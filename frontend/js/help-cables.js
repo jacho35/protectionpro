@@ -24,12 +24,14 @@ $$I=\sqrt{\frac{q_c+q_r-q_s}{R(T_c)}}$$
 <p>All spans between two strain poles share one horizontal tension $H$. At another temperature, $H$ is the tension that keeps the unstressed conductor length of the section, summed over the true inclined catenaries:</p>
 $$\sum_i\frac{S_i(H)-\frac{1}{AE}\int T\,ds}{1+\beta\,\Delta T}=\text{constant}$$
 <p>The clearance is the least vertical distance from the conductor to the ground, or to an object crossed, at the maximum conductor temperature, or at 50 °C if that is higher (SANS 10280-1). The check also finds the highest temperature at which every clearance holds. On lines with pin or post insulators the tension can differ from span to span, so uneven spans are less exact.</p>
+<p>Drag a pole on the drawing to move it along the line. Drag the circle on its top to change the attachment height. The clearances and checks follow while you drag. <strong>Escape</strong> puts the pole back. With the keyboard, select the circle and use the arrow keys: 1 m along the line, 0.1 m in height.</p>
+<p>Give a pole its own structure under <strong>One pole with its own structure</strong>. The other poles keep the structure of their type.</p>
 <p>The other checks:</p>
 <ul>
 <li><strong>Tension:</strong> no more than 70 % of the conductor strength in the ultimate wind (1050 Pa at 15 °C, SANS 10280-1). Up to 33 kV also 40 % at −5 °C with 700 Pa on 0.6 of the diameter (Eskom 240-75883906).</li>
 <li><strong>Vibration:</strong> the catenary constant at 15 °C is at most 1425 m, or 1800 m with dampers.</li>
 <li><strong>Uplift:</strong> the weight span of each intermediate pole at −5 °C must not be negative. Use a strain pole, a taller pole or another position. Uplift on a strain pole is noted, for the strain assembly and stays.</li>
-<li><strong>Structures:</strong> wind and weight span of every pole, against the structure and pole you choose or the limits you type. For a chosen structure also the span allowed for conductor spacing, and whether the pole is long enough for the attachment height. The line angle is not checked: choose a structure made for it.</li>
+<li><strong>Structures:</strong> wind and weight span of every pole, against the structure and pole you choose or the limits you type. For a chosen structure also the span allowed for conductor spacing, whether the pole is long enough for the attachment height, and whether the structure is made for the line angle. A structure for a straight line is accepted up to 1°.</li>
 <li><strong>Blowout:</strong> how far a 575 Pa wind moves the conductor sideways at 50 °C.</li>
 </ul>
 <p>In wind the conductor hangs in a plane swung through $\varphi=\tan^{-1}(P\,d/w)$, with the resultant weight $\sqrt{w^2+(P\,d)^2}$. The stringing C value is the final value, after creep. Enter a creep allowance as a temperature to get the tighter stringing table for new conductor.</p>

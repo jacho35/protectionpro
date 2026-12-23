@@ -4,7 +4,8 @@ Input (``props["line_profile"]`` of one overhead feeder, distances in m along
 the line)::
 
     ground   [[distance, level], ...]          straight between points
-    poles    [{d, h, strain, c, name}, ...]    h = lowest attachment above ground
+    poles    [{d, h, strain, c, name,          h = lowest attachment above ground
+               angle, pick}, ...]              line angle (degrees); own structure
     zones    [{from, to, place}, ...]          road / township stretches
     objects  [{d, height, need, name}, ...]    something crossed: top above ground,
                                                clearance required to it; kind line / building
@@ -137,7 +138,10 @@ def _poles(rows, ground):
             raise SagError(f"Pole {name}: {d:g} m is outside the ground profile ({ground.x[0]:g} to {ground.x[-1]:g} m).")
         if not 0 < h <= 100:
             raise SagError(f"Pole {name}: the attachment height must be between 0 and 100 m.")
-        out.append({"name": name, "d": d, "h": h, "strain": bool(p.get("strain")), "c": _num(p.get("c"), 0) or 0,
+        angle = _f(p["angle"], f"Pole {name}: line angle") if p.get("angle") not in (None, "") else 0.0
+        if not 0 <= angle <= 120:
+            raise SagError(f"Pole {name}: the line angle must be between 0 and 120°.")
+        out.append({"name": name, "d": d, "h": h, "angle": angle, "pick": str(p.get("pick") or "")[:80], "strain": bool(p.get("strain")), "c": _num(p.get("c"), 0) or 0,
                     "ground": ground.at(d), "level": ground.at(d) + h})
     out.sort(key=lambda p: p["d"])
     for a, b in zip(out, out[1:]):
@@ -329,7 +333,7 @@ def line_profile(props: dict) -> dict:
             "ok": None if not judged else not fails, "failing_spans": len(fails), "limit_temp_c": limit,
             "route_m": poles[-1]["d"] - poles[0]["d"], "conductor_m": length,
             "all_ok": all_ok, "checks": loads["checks"], "creep_c": loads["creep_c"], "damped": loads["damped"],
-            "poles": [{**{k: p[k] for k in ("name", "d", "h", "ground", "level", "strain")}, **q} for p, q in zip(poles, loads["poles"])],
+            "poles": [{**{k: p[k] for k in ("name", "d", "h", "ground", "level", "strain", "angle")}, **q} for p, q in zip(poles, loads["poles"])],
             "sections": secs, "spans": out_spans, "curve_hot": curve_hot, "curve_ref": curve_ref,
             "clearance_line": [[x, zg + need] for s in spans for p, q, z, g, need, _pl in s["pieces"] if need is not None
                                for x, zg in ((p, z), (q, z + g * (q - p)))],
