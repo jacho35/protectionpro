@@ -30,6 +30,7 @@ Endpoint table and engine internals, moved out of CLAUDE.md. Read the relevant s
 | `/api/analysis/line-rating` | Heat-balance rating of a bare conductor (`line_rating.py`) | IEEE 738 |
 | `/api/analysis/line-sag` | Single level span: sag, tension, ground clearance (`line_sag.py`) | Catenary + change of state; SANS 10280-1:2017 Table E.1 / E.2 clearances |
 | `/api/analysis/line-spotting` | Automatic placing of intermediate poles: fewest poles or lowest price (`line_spotting.py`); `line_profile` judges every answer | Dynamic programming over spans |
+| `/api/plan/dxf-terrain` | Levels in a survey DXF (`line_terrain.py`, in the DXF worker); `line-terrain.js` cuts the ground profile | Crossings with contours and 3D lines |
 | `/api/analysis/line-profile` | Whole overhead line on a ground profile: sag, tension per strain section, clearances, limit temperature (`line_profile.py`); wind, swing, uplift, wind and weight spans, tension and vibration limits, stringing table (`line_loads.py`) | Inclined catenary, ruling-span assumption; SANS 10280-1:2017, Eskom 240-75883906 |
 | `/api/analysis/cable-sizing` | Cable sizing | IEC 60364 |
 | `/api/analysis/street-lighting` | Street lighting circuits (form, not ProjectData) | Phasor VD per pole (R-W-B rotation / 1Φ), cumulative VD, Zs = Ze + 2·\|Z\|·L vs Ia, max-poles solver |

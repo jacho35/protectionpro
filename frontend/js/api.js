@@ -240,6 +240,17 @@ const API = {
     return this.request('/analysis/line-sag', 'POST', data);
   },
 
+  // Levels in a survey DXF (contours, 3D lines, spot heights)
+  async dxfTerrain(file) {
+    const fd = new FormData();
+    fd.append('file', file, file.name || 'survey.dxf');
+    const resp = await fetch(`${API_BASE}/plan/dxf-terrain`, { method: 'POST', body: fd, headers: this.authHeaders() });
+    if (resp.ok) return resp.json();
+    let detail = `HTTP ${resp.status}`;
+    try { const j = await resp.json(); if (typeof j.detail === 'string') detail = j.detail; } catch (_) { /* no JSON body */ }
+    throw new Error(detail);
+  },
+
   // Automatic placing of the intermediate poles of an overhead line
   async lineSpotting(data) {
     return this.request('/analysis/line-spotting', 'POST', data);

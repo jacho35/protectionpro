@@ -117,6 +117,8 @@ jobs:
         run: node testing/unit/plandxf.test.js
       - name: Line profile
         run: node testing/unit/lineprofile.test.js
+      - name: Ground from a survey DXF
+        run: node testing/unit/lineterrain.test.js
       - name: TCC curves
         run: node frontend/tests/test_tcc_curves.mjs
       - name: Distance zone grading
