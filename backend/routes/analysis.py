@@ -486,6 +486,25 @@ def dc_arc_flash(data: ProjectData):
         raise HTTPException(status_code=500, detail=f"DC arc flash analysis error: {e}")
 
 
+class LineConstantsRequest(BaseModel):
+    """One overhead feeder's props; only the line-geometry inputs are read."""
+    props: dict
+    frequency: float = Field(default=50, gt=0, le=1000)
+
+
+@router.post("/line-constants")
+def line_constants_route(data: LineConstantsRequest):
+    """R, X, R0, X0 and capacitance per km of an overhead line from its geometry."""
+    from ..analysis.line_geometry import GeometryError, line_constants
+    try:
+        r = line_constants({**data.props, "construction": "overhead"}, data.frequency)
+    except GeometryError as e:
+        return {"ok": False, "error": str(e)}
+    if r is None:
+        return {"ok": False, "error": "This line uses its entered impedances."}
+    return {"ok": True, **r}
+
+
 class CableSizingRequest(ProjectData):
     """Extends ProjectData with cable sizing options (all optional —
     engine defaults are used when a field is omitted)."""

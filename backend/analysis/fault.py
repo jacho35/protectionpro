@@ -854,6 +854,8 @@ def run_fault_analysis(project: ProjectData, fault_bus_id: str = None, fault_typ
     _assumptions.extend(_converter_assumptions(project))
     _assumptions.extend(_steady_state_assumptions(project))
     _assumptions.extend(_coupling_assumptions(project))
+    from .line_geometry import disclosure as _line_disclosure   # [O1]/[O2]
+    _assumptions.extend(m for _i, _n, m, _a in _line_disclosure(project.components)[:MAX_COUPLING_ASSUMPTIONS])
     from .conductor_temp import missing_conductor_notes   # [O4]
     _assumptions.extend(m for _i, _n, m in missing_conductor_notes(project.components))
     if _drawn_groups:

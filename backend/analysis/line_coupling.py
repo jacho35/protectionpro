@@ -79,6 +79,13 @@ def _num(value, default):
         return default
 
 
+def _geometry_z0m(props: dict) -> complex | None:
+    """Z0m of a second circuit placed in the line geometry (earth wires already
+    eliminated), or None when only a spacing is known."""
+    z = props.get("_z0m_per_km")
+    return complex(z[0], z[1]) if z else None
+
+
 def coupling_mode(props: dict) -> str:
     """Resolve the coupling mode for a feeder.
 
@@ -118,11 +125,13 @@ def parallel_z0_scale(props: dict, z0_self_per_km: complex,
     else:
         if abs(z0_self_per_km) < 1e-12:
             return complex(1.0 / n, 0.0)
-        z0m = mutual_z0_per_km(
-            _num(props.get("circuit_spacing_m"), DEFAULT_CIRCUIT_SPACING_M),
-            _num(props.get("soil_resistivity_ohm_m"), DEFAULT_SOIL_RESISTIVITY),
-            freq_hz,
-        )
+        z0m = _geometry_z0m(props)
+        if z0m is None:
+            z0m = mutual_z0_per_km(
+                _num(props.get("circuit_spacing_m"), DEFAULT_CIRCUIT_SPACING_M),
+                _num(props.get("soil_resistivity_ohm_m"), DEFAULT_SOIL_RESISTIVITY),
+                freq_hz,
+            )
         ratio = z0m / z0_self_per_km
         if abs(ratio) > MAX_COUPLING_RATIO:
             ratio = ratio * (MAX_COUPLING_RATIO / abs(ratio))
@@ -152,7 +161,7 @@ def coupling_summary(props: dict, z0_self_per_km: complex,
     if mode == "auto":
         spacing = _num(props.get("circuit_spacing_m"), DEFAULT_CIRCUIT_SPACING_M)
         rho = _num(props.get("soil_resistivity_ohm_m"), DEFAULT_SOIL_RESISTIVITY)
-        z0m = mutual_z0_per_km(spacing, rho, freq_hz)
+        z0m = _geometry_z0m(props) or mutual_z0_per_km(spacing, rho, freq_hz)
         out["circuit_spacing_m"] = spacing
         out["soil_resistivity_ohm_m"] = rho
         out["z0_mutual_per_km"] = [round(z0m.real, 5), round(z0m.imag, 5)]
@@ -324,7 +333,9 @@ def _pair_mutual_per_km(pa: dict, pb: dict, za: complex, zb: complex,
                          + _num(pb.get("circuit_spacing_m"), DEFAULT_CIRCUIT_SPACING_M))
         rho = 0.5 * (_num(pa.get("soil_resistivity_ohm_m"), DEFAULT_SOIL_RESISTIVITY)
                      + _num(pb.get("soil_resistivity_ohm_m"), DEFAULT_SOIL_RESISTIVITY))
-        zm = mutual_z0_per_km(spacing, rho, freq_hz)
+        ga, gb = _geometry_z0m(pa), _geometry_z0m(pb)
+        zm = (0.5 * (ga + gb) if ga is not None and gb is not None
+              else mutual_z0_per_km(spacing, rho, freq_hz))
     lim = MAX_COUPLING_RATIO * min(abs(za), abs(zb))
     if abs(zm) > lim > 0:
         zm = zm * (lim / abs(zm))

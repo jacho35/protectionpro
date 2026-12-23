@@ -225,6 +225,11 @@ const API = {
     return this.request('/analysis/dc-shortcircuit', 'POST', data);
   },
 
+  // Overhead line R, X, R0, X0 and capacitance from its pole-top geometry
+  async lineConstants(data) {
+    return this.request('/analysis/line-constants', 'POST', data);
+  },
+
   // Run cable sizing analysis
   async runCableSizing(options = {}) {
     const data = { ...AppState.toJSON(), ...options };

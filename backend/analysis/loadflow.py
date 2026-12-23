@@ -2933,6 +2933,10 @@ def run_load_flow(project: ProjectData, method: str = "newton_raphson",
     processed_chains = set()  # frozenset of element IDs to avoid duplicates
     multi_xfmr_chain_warnings = []  # [EE-2] cascaded transformers in one chain
     input_warnings = []  # [EE-8] bad user props clamped instead of crashing
+    from .line_geometry import disclosure as _line_disclosure
+    for _cid, _cname, _msg, _attn in _line_disclosure(project.components):
+        if _attn:
+            input_warnings.append(LoadFlowWarning(elementId=_cid, element_name=_cname, message=_msg))
     from .conductor_temp import missing_conductor_notes   # [O4]
     for _cid, _cname, _msg in missing_conductor_notes(project.components):
         input_warnings.append(LoadFlowWarning(elementId=_cid, element_name=_cname, message=_msg))

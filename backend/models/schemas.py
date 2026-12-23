@@ -123,6 +123,9 @@ class Component(BaseModel):
             out["r0_per_km"] = base_r0
         for k in ("_r20_per_km", "_r0_20_per_km", "_r_temp_applied_c"):
             out.pop(k, None)
+        # Same for impedances calculated from the pole-top geometry.
+        from ..analysis.line_geometry import restore_saved
+        restore_saved(props, out)
         return out
 
 
@@ -235,6 +238,9 @@ class ProjectData(BaseModel):
         harmonics, unbalanced, contingency and the rest all see the same value
         without each having to remember. Idempotent (see conductor_temp).
         """
+        # Pole-top geometry first (it sets the 20 °C values), then temperature.
+        from ..analysis.line_geometry import apply_to_components as apply_geometry
+        apply_geometry(self.components, self.frequency or 50)
         from ..analysis.conductor_temp import apply_to_components
         apply_to_components(self.components)
         return self

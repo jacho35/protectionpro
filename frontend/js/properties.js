@@ -565,6 +565,9 @@ const Properties = {
     });
 
     // Bind the per-cable IEC ampacity calculator launch button
+    root.querySelectorAll('.lg-edit').forEach(btn => {
+      btn.addEventListener('click', () => LineGeometry.open(AppState.components.get(this.currentId)));
+    });
     root.querySelectorAll('.prop-ampacity-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -685,6 +688,8 @@ const Properties = {
   // library-derived stay editable.
   _lockedByStandard(comp, fieldKey) {
     if (!comp) return false;
+    // Impedances calculated from the pole-top geometry
+    if (typeof LineGeometry !== 'undefined' && LineGeometry.active(comp) && LineGeometry.OUTPUTS.includes(fieldKey)) return true;
     const leg = comp.type === 'changeover' && /^cb([12])_(.+)$/.exec(fieldKey);
     if (leg) {
       return this._libraryControlledFields.cb.includes(leg[2]) && !!comp.props[`cb${leg[1]}_standard_type`];
@@ -892,6 +897,8 @@ const Properties = {
           ${summary}
           <div class="prop-ampacity-btns">${buttons}</div>
         </div>`;
+    } else if (field.type === 'line_geometry') {
+      return typeof LineGeometry !== 'undefined' ? LineGeometry.rowHtml(_comp) : '';
     } else if (field.type === 'cable_direction') {
       // Show the cable's from→to orientation (used for reported P/Q flow sign)
       // with a flip button that swaps it without redrawing the cable.
@@ -1024,7 +1031,7 @@ const Properties = {
       const stdCable = !comp ? null : isOhl
         ? STANDARD_OVERHEAD_LINES.find(c => c.id === comp.props.overhead_type)
         : STANDARD_CABLES.find(c => c.id === comp.props.standard_type);
-      if (comp && stdCable) {
+      if (comp && stdCable && !dis) {
         if (stdCable[field.key] !== undefined) {
           const currentVal = parseFloat(value);
           const defaultVal = parseFloat(stdCable[field.key]);
@@ -1389,6 +1396,10 @@ const Properties = {
         const def = COMPONENT_DEFS.cable.defaults;
         for (const k of ['r_per_km', 'x_per_km', 'r0_per_km', 'x0_per_km', 'rated_amps']) comp.props[k] = def[k];
       }
+    }
+
+    if (comp.type === 'cable' && typeof LineGeometry !== 'undefined' && LineGeometry.INPUTS.includes(field)) {
+      LineGeometry.refresh(comp, true);
     }
 
     // Soil-type preset fills the grounding soil resistivity with a
@@ -1956,6 +1967,7 @@ const Properties = {
         comp.props.rated_amps = line.rated_amps;
         // Overhead conductors are not voltage-rated — keep the feeder's voltage
         // (set by the connected bus / user), unlike the cable library.
+        if (typeof LineGeometry !== 'undefined') LineGeometry.refresh(comp, true);
       }
     } else if (libraryType === 'transformer') {
       const xfmr = STANDARD_TRANSFORMERS.find(t => t.id === typeId);
