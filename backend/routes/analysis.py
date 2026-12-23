@@ -5,7 +5,7 @@ and study manager."""
 import functools
 import traceback
 from typing import List, Optional, Union
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 from ..models.schemas import ProjectData, FaultResults, LoadFlowResults, ArcFlashResults, DCArcFlashResults, UnbalancedLoadFlowResults, AdmdRequest, AdmdResults, ReticEarthRequest, ReticLvDesignRequest, ReticMotorStartRequest, StreetLightingRequest, StreetLightingSplitRequest, RoadLightingRequest, RoadPlanRequest, RoomLightingRequest, ReluxReferenceRequest, AreaLightingRequest, SportsLightingRequest, ObtrusiveLightRequest, EmergencyLightingRequest, PhotometryFileRequest, GenericOpticRequest, LightningRiskRequest, LightningRiskResult, RacewayRequest, RacewayResults, DCLoadFlowResults, DCShortCircuitResults, LoadFlowCasesRequest, LoadFlowCasesResults, VoltageStabilityRequest, VoltageStabilityResults, ContingencyRequest, ContingencyResults, TimeSeriesLoadFlowRequest, TimeSeriesLoadFlowResults, HarmonicsResults, FrequencyScanRequest, FrequencyScanResults, BatterySizingRequest, BatterySizingResults, OPFRequest, OPFResults, ReliabilityResults, FilterSizingRequest, FilterSizingResults, CapacitorPlacementRequest, CapacitorPlacementResults, FlickerAnalysisRequest, FlickerAnalysisResults, HostingCapacityRequest, HostingCapacityResults, OpenConductorResults, TwoConductorOpenResults, SimultaneousFaultResults, WennerTestRequest, WennerTestResults
@@ -523,6 +523,13 @@ def line_sag_route(data: LineConstantsRequest):
         return {"ok": True, **line_sag(data.props)}
     except SagError as e:
         return {"ok": False, "error": str(e)}
+
+
+@router.get("/line-structures")
+def line_structures_route(conductor: str = Query("", max_length=60)):
+    """Structures and poles with their span limits, for one overhead conductor."""
+    from ..analysis.line_structures import options
+    return options(conductor)
 
 
 @router.post("/line-profile")

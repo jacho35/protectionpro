@@ -240,6 +240,11 @@ const API = {
     return this.request('/analysis/line-sag', 'POST', data);
   },
 
+  // Structures and poles with their span limits, for one overhead conductor
+  async lineStructures(conductor) {
+    return this.request('/analysis/line-structures?conductor=' + encodeURIComponent(conductor || ''));
+  },
+
   // Sag, tension and clearance of an overhead line on its ground profile
   async lineProfile(data) {
     return this.request('/analysis/line-profile', 'POST', data);

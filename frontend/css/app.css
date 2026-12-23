@@ -4248,6 +4248,9 @@ body.tcc-col-resizing, body.tcc-col-resizing * { cursor: col-resize !important; 
 .lp-even { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
 .lp-even label { font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
 .lp-even input { width: 92px; }
+.lp-struct { margin-bottom: 10px; font-size: 12px; }
+.lp-struct select { width: 100%; margin-top: 4px; }
+.lp-struct .lp-even { margin: 4px 0 0; }
 .lp-none { color: var(--text-muted); font-size: 12px; }
 .lp-zoom { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 6px; flex-wrap: wrap; gap: 8px; }
 .lp-zoom label { display: flex; align-items: center; gap: 6px; }

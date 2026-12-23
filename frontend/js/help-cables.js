@@ -29,7 +29,7 @@ $$\sum_i\frac{S_i(H)-\frac{1}{AE}\int T\,ds}{1+\beta\,\Delta T}=\text{constant}$
 <li><strong>Tension:</strong> no more than 70 % of the conductor strength in the ultimate wind (1050 Pa at 15 °C, SANS 10280-1). Up to 33 kV also 40 % at −5 °C with 700 Pa on 0.6 of the diameter (Eskom 240-75883906).</li>
 <li><strong>Vibration:</strong> the catenary constant at 15 °C is at most 1425 m, or 1800 m with dampers.</li>
 <li><strong>Uplift:</strong> the weight span of each intermediate pole at −5 °C must not be negative. Use a strain pole, a taller pole or another position. Uplift on a strain pole is noted, for the strain assembly and stays.</li>
-<li><strong>Wind and weight spans:</strong> against the limits you enter for the structure.</li>
+<li><strong>Structures:</strong> wind and weight span of every pole, against the structure and pole you choose or the limits you type. For a chosen structure also the span allowed for conductor spacing, and whether the pole is long enough for the attachment height. The line angle is not checked: choose a structure made for it.</li>
 <li><strong>Blowout:</strong> how far a 575 Pa wind moves the conductor sideways at 50 °C.</li>
 </ul>
 <p>In wind the conductor hangs in a plane swung through $\varphi=\tan^{-1}(P\,d/w)$, with the resultant weight $\sqrt{w^2+(P\,d)^2}$. The stringing C value is the final value, after creep. Enter a creep allowance as a temperature to get the tighter stringing table for new conductor.</p>
