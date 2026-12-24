@@ -12,6 +12,8 @@ assert.strictEqual(known.size, ids.length, 'an id is used twice');
 const need = ['design-plan', 'design-admd', 'design-retic-vd', 'design-roomlight', 'design-types', 'cable-sizing', 'overhead-line'];
 for (const id of need) assert(known.has(id), `help lost: ${id}`);
 const bad = [];
+const count = (t, re) => (t.match(re) || []).length;
+for (const a of A) if (count(a.html, /\\left(?![a-z])/g) !== count(a.html, /\\right(?![a-z])/g)) bad.push(`${a.id}: \\left without \\right`);
 for (const a of A) if (/[\t\r\f\v\x08]/.test(a.html)) bad.push(`${a.id}: a control character, usually a broken \\theta or \\right`);
 for (const a of A) for (const m of a.html.matchAll(/data-help="([^"]+)"/g)) if (!known.has(m[1])) bad.push(`${a.id} → ${m[1]}`);
 for (const g of G) {
