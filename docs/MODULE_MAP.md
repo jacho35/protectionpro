@@ -513,7 +513,7 @@ The project in memory, saving and opening, tabs, undo and the server start-up. A
 | File | What it is | Used by | Uses, outside the core |
 |---|---|---|---|
 | `api.js` | Calls to the server | 65 files | `auth.js` |
-| `app.js` | App start-up, menus and study buttons | 42 files | `canvas.js`, `shapes.js`, `sidebar.js`, `wiring.js`, `properties.js`, `annotations.js`, `standard-data.js`, `tcc.js` and 71 more |
+| `app.js` | App start-up, menus and study buttons | 56 files | `canvas.js`, `shapes.js`, `sidebar.js`, `wiring.js`, `properties.js`, `annotations.js`, `standard-data.js`, `tcc.js` and 71 more |
 | `automation.js` | The app's own functions, callable headless | 0 files | `collab.js`, `overview.js`, `issues.js`, `boq.js`, `retic-report.js`, `plan-export.js`, `retic.js`, `stale-results.js` and 11 more |
 | `constants.js` | Constants, field help and component defaults | 87 files | `iec-60364-data.js` |
 | `design-path.js` | Design path: where is this design, and what is the next step? | 3 files | `issues.js`, `lightws.js`, `solar.js`, `plan.js`, `room-schedule.js`, `site-wizard.js` |

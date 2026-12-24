@@ -693,6 +693,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  window.showValidationModal = showValidationModal;      // the study files (reliability.js, opf.js, …) show their errors in it
+
   async function runAnalysis(type) {
     const { errors, warnings } = Components.validate();
 

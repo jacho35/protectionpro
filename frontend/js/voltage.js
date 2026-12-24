@@ -405,8 +405,8 @@ const VoltagePropagation = {
         Canvas.render();
 
         // Re-render properties panel if it's showing a component that was updated
-        if (typeof Properties !== 'undefined' && Properties.currentCompId) {
-          Properties.show(Properties.currentCompId);
+        if (typeof Properties !== 'undefined' && Properties.currentId) {
+          Properties.show(Properties.currentId);
         }
 
         if (onDone) onDone();
