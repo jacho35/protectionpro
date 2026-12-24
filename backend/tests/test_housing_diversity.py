@@ -10,7 +10,7 @@ from backend.models.schemas import Component, ProjectData, Wire
 VPH = 400 / math.sqrt(3)
 
 
-def block(floors=3, per_floor=12, group="annex_c", unit_kva=10.0, house_kva=0.0):
+def block(floors=3, per_floor=12, group="annex_c", unit_kva=10.0, house_kva=0.0, busbars=False):
     c = lambda i, t, **p: Component(id=i, type=t, x=0, y=0, props={"name": i, "voltage_kv": 0.4, **p})
     comps = [c("u", "utility", fault_mva=50, x_r_ratio=5), c("sb", "bus"),
              c("kM", "cable", r_per_km=0.1, x_per_km=0.07, length_km=0.01, rated_amps=400),
@@ -26,6 +26,11 @@ def block(floors=3, per_floor=12, group="annex_c", unit_kva=10.0, house_kva=0.0)
                       c("a" + i, "distribution_board", rated_kva=unit_kva, demand_factor=1, power_factor=1,
                         housing_unit="yes", supply_phase="RWB"[n % 3])]
             ws += [(f"f{f}", "out", "k" + i, "from"), ("k" + i, "to", "a" + i, "in")]
+    if busbars:                                        # an outgoing busbar under every board that feeds others
+        for b in ["main"] + [f"f{f}" for f in range(floors)]:
+            comps.append(c(b + "-bus", "bus"))
+            ws = [(b + "-bus", "bottom", y, yp) if (a, ap) == (b, "out") else (a, ap, y, yp) for a, ap, y, yp in ws]
+            ws.append((b, "out", b + "-bus", "top"))
     return ProjectData(projectName="t", baseMVA=1.0, frequency=50, components=comps,
                        wires=[Wire(id=f"w{i}", fromComponent=a, fromPort=ap, toComponent=b, toPort=bp)
                               for i, (a, ap, b, bp) in enumerate(ws)])
@@ -92,3 +97,34 @@ def test_unbalanced_load_flow_agrees_on_a_balanced_block():
     assert row["k0"].ib_amps == pytest.approx(4 * 10000 * .57 / VPH, rel=.04)
     a = row["k0-0"]
     assert a.ia_amps == pytest.approx(10000 / VPH, rel=.05) and a.ib_amps < .5 and a.ic_amps < .5
+
+
+@pytest.mark.parametrize("spread", ["even", "one phase"])
+def test_unbalanced_load_flow_settles_on_a_large_base(spread):
+    from backend.analysis.unbalanced_loadflow import run_unbalanced_load_flow
+    out = []
+    for base in (1.0, 100.0):
+        p = block(busbars=True)
+        p.baseMVA = base
+        for n, c in enumerate(p.components):          # uneven, short feeders, as in a real building
+            if c.type == "cable":
+                c.props["length_km"] = round(0.004 + 0.0013 * (n * 7 % 23), 4)
+        if spread == "one phase":
+            for c in p.components:
+                if c.props.get("supply_phase") == "B":
+                    c.props["supply_phase"] = "R"
+        r = run_unbalanced_load_flow(p)
+        assert r.converged, base
+        out.append({b.elementId: (b.ia_amps, b.ib_amps, b.ic_amps) for b in r.branches})
+    for k, v in out[0].items():
+        assert out[1][k] == pytest.approx(v, abs=0.05), k
+
+
+def test_unbalanced_load_flow_accepts_its_rounding_floor(monkeypatch):
+    """The change between passes cannot fall below the inner solver's rounding: once it stops falling it has settled."""
+    from backend.analysis import unbalanced_loadflow as u
+    want = {b.elementId: b.ia_amps for b in u.run_unbalanced_load_flow(block()).branches}
+    monkeypatch.setattr(u, "SEQ_TOLERANCE", 0.0)
+    r = u.run_unbalanced_load_flow(block())
+    assert r.converged
+    assert {b.elementId: b.ia_amps for b in r.branches} == pytest.approx(want, abs=0.02)

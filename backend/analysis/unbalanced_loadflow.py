@@ -260,6 +260,7 @@ def _vuf_limit(v_kv):
 # change in any sequence voltage (p.u.) between passes that counts as settled.
 SEQ_MAX_ITERATIONS = 50
 SEQ_TOLERANCE = 1e-9
+SEQ_NOISE = 2e-7      # change accepted once it has stopped falling (rounding of the inner power flow)
 
 
 @drawn_coupling_scope
@@ -1021,6 +1022,7 @@ def run_unbalanced_load_flow(
     V2 = np.zeros(n, dtype=complex)
     V0 = np.zeros(n, dtype=complex)
     V1_prev = None
+    prev_change = float("inf")
     seq_converged = False
     seq_iterations = 0
     for seq_iterations in range(1, SEQ_MAX_ITERATIONS + 1):
@@ -1040,9 +1042,14 @@ def run_unbalanced_load_flow(
         V2, V0, V1_prev = V2_new, V0_new, V1
         # The loads' positive-sequence power at this pass's voltages.
         S1_loads = V1 * np.conj(I1_inj)
-        if change < SEQ_TOLERANCE:
+        # Low-voltage networks on a large MVA base: the power flow's own rounding
+        # (a mismatch of 1e-9 pu through some 60 pu of cable) moves V by more than
+        # SEQ_TOLERANCE on every pass. Accept SEQ_NOISE once the change stops
+        # falling, the rule the Newton-Raphson solver uses for its mismatch.
+        if change < SEQ_TOLERANCE or (change < SEQ_NOISE and change >= 0.5 * prev_change):
             seq_converged = True
             break
+        prev_change = change
     if converged and not seq_converged:
         converged = False
         solve_reason = "sequence_iterations"

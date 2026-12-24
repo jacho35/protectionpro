@@ -1105,6 +1105,7 @@ const PlanSync = {
       bus = AppState.addComponent('bus', dbComp.x, dbComp.y + 70);
       bus.props.name = (dbComp.props.name || 'DB') + ' Bus';
       bus.busOwner = dbComp.id;
+      this._busVoltage(bus, dbComp);
       AppState.addWire(dbComp.id, 'out', bus.id, 'top', true);
     }
     dbComp.outBusId = bus.id;
@@ -1208,21 +1209,41 @@ const PlanSync = {
     }
   },
 
+  // A board's own outgoing busbar runs at the board's voltage. It used to be made at the palette's 11 kV, which gave the
+  // boards below it no fault level; a busbar still on that default is put right on the next sync.
+  _busVoltage(bus, owner) {
+    const v = Number(owner && owner.props.voltage_kv) || 0.4;
+    const def = (typeof COMPONENT_DEFS !== 'undefined' && COMPONENT_DEFS.bus && COMPONENT_DEFS.bus.defaults.voltage_kv) || 11;
+    if (v <= 1 && Number(bus.props.voltage_kv) !== v && (bus.props.voltage_kv == null || Number(bus.props.voltage_kv) === def)) bus.props.voltage_kv = v;
+  },
+
+  // Does a cable leave this bus, directly or behind a drawn breaker / fuse / switch / CT?
+  _busFeedsCable(busId, ownerId) {
+    const PASS = new Set(['cb', 'fuse', 'switch', 'ct']), seen = new Set([busId, ownerId]), stack = [busId];
+    while (stack.length) {
+      const id = stack.pop();
+      for (const w of AppState.wires.values()) {
+        const other = w.fromComponent === id ? w.toComponent : (w.toComponent === id ? w.fromComponent : null);
+        const c = other && !seen.has(other) && AppState.components.get(other);
+        if (!c) continue;
+        if (c.type === 'cable') return true;
+        seen.add(other);
+        if (PASS.has(c.type)) stack.push(other);
+      }
+    }
+    return false;
+  },
+
   // Remove any outgoing bus that no longer carries a downstream feeder cable
   // (or whose owner DB is gone), and clear the owner's back-ref.
   _pruneEmptyOutBuses() {
     for (const bus of [...AppState.components.values()]) {
       if (bus.type !== 'bus' || !bus.busOwner) continue;
       const owner = AppState.components.get(bus.busOwner);
-      const hasCable = [...AppState.wires.values()].some(w => {
-        const other = w.fromComponent === bus.id ? w.toComponent : (w.toComponent === bus.id ? w.fromComponent : null);
-        const oc = other && AppState.components.get(other);
-        return oc && oc.type === 'cable';
-      });
-      if (!owner || !hasCable) {
+      if (!owner || !this._busFeedsCable(bus.id, bus.busOwner)) {
         if (owner && owner.outBusId === bus.id) owner.outBusId = null;
         AppState.removeComponent(bus.id);
-      }
+      } else this._busVoltage(bus, owner);
     }
   },
 
@@ -1910,6 +1931,7 @@ const PlanSync = {
         cable = AppState.addComponent('cable', sc.x, (sc.y + (dc ? dc.y : sc.y)) / 2);
         AppState.addWire(src.compId, src.port, cable.id, 'from', true);
         AppState.addWire(cable.id, 'to', sink.compId, sink.port, true);
+        if (rf && lenM > 0) cable.props.length_km = 0;   // the palette's 100 m is nobody's entry: take the measured length
         r.sldCableId = cable.id;
         cable.planLink = r.id;
         r._reversed = (upEl !== a);   // flag when topology disagreed with draw order
@@ -1923,7 +1945,9 @@ const PlanSync = {
       if (r.cableType) {
         this._applyCableElectrical(cable, r.cableType);
         // EE-6: don't clobber a user-renamed cable from an auto chord.
-        if (!auto2pt || !cable.props.name || cable.props.name === 'Cable') cable.props.name = r.cableType;
+        // A name of its own stays; a plain or cable-type name follows the type.
+        const nm = cable.props.name;
+        if (!nm || nm === 'Cable' || (!auto2pt && (/^Cable ?\d*$/.test(nm) || CableLib.byName(nm)))) cable.props.name = r.cableType;
       }
       // EE-6: never shorten a user-entered SLD length from an auto 2-point
       // reflected chord (shortening understates volt drop / fault loop). Write

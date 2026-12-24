@@ -59,6 +59,8 @@ jobs:
         run: node testing/unit/helplinks.test.js
       - name: Schedule paste, study error window, properties refresh
         run: node testing/unit/dbpaste.test.js
+      - name: Plan sync keeps feeders behind a breaker, measures a new feeder
+        run: node testing/unit/feedersync.test.js
       - name: Single-phase boards, housing factor on feeders
         run: node testing/unit/singlephase.test.js
       - name: Plan Fit includes solar roofs
