@@ -526,7 +526,7 @@ const PLAN_DEFS = {
       { type: 'draw', kind: 'draw', name: 'Draw', color: this.room.stroke, desc: 'The building’s outside walls (Envelope), walls, a room, a rectangle or a shape' },
       { type: 'detect', kind: 'spacedetect', name: 'Detect', color: this.room.stroke, desc: 'Walls, rooms and doors from the architect’s DXF, or rooms from a plan image' },
       { type: 'door', kind: 'wallopening', name: 'Openings', color: '#475569', desc: 'Doors, windows and openings: click on a wall' },
-      { type: 'outdoor', kind: 'room', name: 'Outdoor area', color: '#16a34a', desc: 'Car park, yard, walkway; drawn round the building, the building is cut out' },
+      { type: 'outdoor', kind: 'room', name: 'Outdoor area', color: '#16a34a', desc: 'Car park, yard, walkway: drag a rectangle or click the corners. Buildings inside it are cut out' },
       { type: 'perimeter', kind: 'perimeter', name: 'Fence / perimeter', color: '#7c3aed', desc: 'Vertical lux along a line' },
       { type: 'sportsfield', kind: 'sportsfield', name: 'Sports field', color: '#15803d', desc: 'Click the centre spot' },
       { type: 'obtrusive', kind: 'perimeter', name: 'Obtrusive light check', color: '#b45309', desc: 'Property line, windows or a road' },

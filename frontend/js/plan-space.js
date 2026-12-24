@@ -21,7 +21,7 @@ const PlanSpace = {
       { kind: 'draw', type: 'draw', name: 'Draw', color: c, desc: 'The building’s outside walls (Envelope), walls, a room, a rectangle or a shape' },
       { kind: 'spacedetect', type: 'detect', name: 'Detect', color: c, desc: 'Walls, rooms and doors from the architect’s DXF, or rooms from a plan image' },
       { kind: 'wallopening', type: 'door', name: 'Openings', color: '#475569', desc: 'Doors, windows and openings: click on a wall' },
-      { kind: 'room', type: 'outdoor', name: 'Outdoor area', color: '#16a34a', desc: 'Draw it round everything: the building is cut out' },
+      { kind: 'room', type: 'outdoor', name: 'Outdoor area', color: '#16a34a', desc: 'Drag a rectangle or click the corners round everything: the buildings are cut out' },
       { kind: 'roomschedule', type: 'roomschedule', name: 'Room schedule', color: '#0f766e', desc: 'Every room in one table: use, ceiling and escape route, one room or many at once; CSV' },
     ];
     return [
@@ -32,7 +32,7 @@ const PlanSpace = {
       { kind: 'walldetect', type: 'walldetect', name: 'Detect walls', color: '#475569', desc: 'From the architect’s DXF wall lines, or a building outline' },
       { kind: 'wallopening', type: 'door', name: 'Doors', color: '#475569', desc: 'Click on a wall' },
       { kind: 'wallopening', type: 'window', name: 'Windows', color: '#475569', desc: 'Click on a wall' },
-      { kind: 'room', type: 'outdoor', name: 'Outdoor area', color: '#16a34a', desc: 'Draw it round everything: the building is cut out' },
+      { kind: 'room', type: 'outdoor', name: 'Outdoor area', color: '#16a34a', desc: 'Drag a rectangle or click the corners round everything: the buildings are cut out' },
     ];
   },
   // `heading`: the panel's own heading markup for a section title (WiFi / CCTV use .wf-h).
@@ -211,6 +211,7 @@ const PlanSpace = {
     const shapes = rooms.map(r => r.points.map(p => ({ x: p.x, y: p.y })));
     if (f && typeof PlanWalls !== 'undefined' && (pm.walls || []).length) { const S = PlanWalls._shapes(f, true); shapes.push(...S.polys.map(p => p.pts), ...S.joins); }
     this._fp = this.footprintsOf(shapes, f ? 0.5 / f : 0);
+    for (const fp of this._fp) fp.rooms = rooms.some(r => r.points.some(p => this._pip(p, fp.outer)) || this._pip(this._mid(r.points), fp.outer));
     this._fpKey = key;
     return this._fp;
   },
@@ -218,7 +219,31 @@ const PlanSpace = {
   // The footprints cut out of an outdoor area ([] for anything else, or with the cut switched off).
   holesOf(rm) {
     if (!this.isOutdoor(rm) || rm.cut === false) return [];
-    return this.footprints().filter(fp => this.touches(fp, rm.points));
+    const all = this.footprints();
+    return all.filter(fp => this.touches(fp, rm.points)).map(fp => this._solid(fp, rm.points, all));
+  },
+  _mid(p) { return { x: p.reduce((s, q) => s + q.x, 0) / p.length, y: p.reduce((s, q) => s + q.y, 0) / p.length }; },
+  // Is the footprint wholly inside the outline?
+  within(fp, area) { return fp.outer.every(p => this._pip(p, area)) && !this._crosses(area, fp.outer); },
+  // A building of outside walls only (Envelope, no rooms yet): seen from an area right round it, its inside is building, not a courtyard.
+  // Walls round other buildings are a boundary wall: what is inside them stays open.
+  _solid(fp, area, all) {
+    if (fp.rooms || !fp.inner.length || !this.within(fp, area)) return fp;
+    const inner = fp.inner.filter(I => all.some(o => o !== fp && this._pip(o.outer[0], I)));
+    return inner.length === fp.inner.length ? fp : { ...fp, inner };
+  },
+  // The buildings an outline is drawn right round (a room outline there is meant as the ground outside them).
+  buildingsInside(pts) { return pts.length >= 3 ? this.footprints().filter(fp => this.within(fp, pts)) : []; },
+  // An outdoor area from an outline, with a word on what was cut out of it. `asRoom`: it was drawn with a room tool.
+  addOutdoor(pts, asRoom) {
+    const r = { id: AppState.planGenId('pmrm'), name: PlanMarkup.nextCounter('_outdoor', 'Area '), points: pts, color: null, kind: 'outdoor' };
+    AppState.planMarkup.rooms.push(r);
+    PlanMarkup.selectOnly(r.id);
+    PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps();
+    const n = this.holesOf(r).length;
+    if (n) UI.toast(`${r.name}: ${asRoom ? 'drawn round ' + (n === 1 ? 'a building' : n + ' buildings') + ', so it is an outdoor area. ' : ''}${n === 1 ? 'The building is' : n + ' buildings are'} cut out.`, 'success', 6000);
+    PlanEngine.requestDraw({ fg: true });
+    return r;
   },
   // Would the area have anything cut out (for its Properties checkbox, whether it is on or not)?
   coversRooms(rm) { return this.isOutdoor(rm) && this.footprints().some(fp => this.touches(fp, rm.points)); },
@@ -259,8 +284,9 @@ const PlanSpace = {
 Object.assign(PlanSpace, {
   cutHtml(rm, f) {
     const on = rm.cut !== false, drawn = f ? this._area(rm.points) * f * f : null, cut = on && f ? this.holesOf(rm).reduce((s, fp) => s + this.overlapArea(fp, rm.points), 0) * f * f : 0;
+    const b = this.footprints().filter(fp => this.touches(fp, rm.points)).length;
     const n = (AppState.planMarkup.rooms || []).filter(r => (!r.kind || r.kind === 'room') && (r.points || []).length >= 3 && this._pip(r.points[0], rm.points)).length;
-    return `<div class="plan-field"><label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" data-ps="cut"${on ? ' checked' : ''}> <span><b>Cut out the building</b><br><span style="font-size:12px;color:var(--text-muted)">${n} room${n === 1 ? '' : 's'} inside this area. Untick it for a canopy or roof the lit area runs over.</span></span></label>
+    return `<div class="plan-field"><label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" data-ps="cut"${on ? ' checked' : ''}> <span><b>Cut out the building</b><br><span style="font-size:12px;color:var(--text-muted)">${b} building${b === 1 ? '' : 's'}, ${n} room${n === 1 ? '' : 's'} inside this area. Untick it for a canopy or roof the lit area runs over.</span></span></label>
       ${f && on ? `<div style="display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:12px;margin-top:4px"><span>Drawn</span><span>${drawn.toFixed(1)} m²</span><span>Building (outside of walls)</span><span>− ${cut.toFixed(1)} m²</span><b>Outdoor area</b><b>${(drawn - cut).toFixed(1)} m²</b></div>` : ''}</div>`;
   },
   onPanel(e) {
