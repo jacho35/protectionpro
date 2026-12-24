@@ -3,7 +3,7 @@ HELP_ARTICLES.push(
 
 { id: 'cable-sizing', group: 'cables', title: 'Cable sizing (thermal, voltage drop, fault)',
   std: 'IEC 60364-5-52 · IEC 60364-4-43 · IEC 60949 · NEC 310.16 · Analyse ▸ Sizing & installation',
-  kw: 'cable sizing ampacity derating voltage drop adiabatic fault withstand k factor i2t thermal equivalent recommended size nec',
+  kw: 'overhead line sag tension clearance profile survey poles stringing abc bundled conductor acsr aaac cable sizing ampacity derating voltage drop adiabatic fault withstand k factor i2t thermal equivalent recommended size nec',
   html: String.raw`
 <p>Every cable on the single-line diagram is checked against four criteria — thermal rating, overload protection, voltage drop and fault withstand — and the smallest standard size that passes them all is recommended. It reads the branch current and power factor from the load flow and the fault current from the fault study, unless you enter design values directly on the cable (<em>standalone override</em>).</p>
 
@@ -19,7 +19,9 @@ $$\frac{I_b}{n_{par}}\le I_z=I_{tab}\cdot k_{inst}\cdot k_{amb}\ \ (\cdot\,k_{gr
 <p>Overhead conductors are rated at a 75 °C conductor and 30 °C ambient (Eskom 240-152844641 Rate A where the conductor is listed there). The rating holds only on a line whose clearances allow 75 °C. Other ambients scale it with an IEEE 738 heat balance at 0.6 m/s wind and no sun. Set <strong>Current Rating</strong> to “Calculate for this line” to rate it for its own conductor temperature, ambient, wind, sun and altitude:</p>
 $$I=\sqrt{\frac{q_c+q_r-q_s}{R(T_c)}}$$
 <p>Use the temperature the ground clearances allow. The extra AC resistance of single-layer ACSR at high current is not included. <strong>Check sag and clearance</strong> finds that temperature for one level span: the sag from the stringing tension and the change of temperature, against the statutory ground clearance. It does not replace a line design.</p>
+<p><strong>Bundled conductor (ABC)</strong>, 16 to 150 mm², is for low voltage. Its resistance, reactance and rating come from the supplier’s datasheet: 90 °C conductor in 35 °C still air, in shade. The neutral core carries the earth-fault return. The overload check applies as for a cable, a bundle above 1 kV gives a warning, and a bare line is never recommended in place of a bundle. The structure settings and the sag checks do not apply to it.</p>
 <h4>Line profile</h4>
+<p>The guide <a href="#" data-help="overhead-line">Check an overhead line on its ground profile</a> shows the steps with pictures.</p>
 <p><strong>Line profile…</strong> on an overhead line checks the whole line on its ground profile. Paste or import the survey (distance and level, or X, Y and level), place the poles, and mark roads, railways and objects crossed.</p>
 <p>All spans between two strain poles share one horizontal tension $H$. At another temperature, $H$ is the tension that keeps the unstressed conductor length of the section, summed over the true inclined catenaries:</p>
 $$\sum_i\frac{S_i(H)-\frac{1}{AE}\int T\,ds}{1+\beta\,\Delta T}=\text{constant}$$

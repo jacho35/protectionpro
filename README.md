@@ -145,9 +145,8 @@ protectionpro/
 │       ├── analysis.py         # POST /analysis/fault, /analysis/loadflow
 │       ├── projects.py         # CRUD /projects endpoints
 │       └── reports.py          # CSV & PDF server-side export
-├── docs/
-│   └── HELP.md                 # Full user guide & feature reference
-├── HELP.md                     # User guide (also in docs/)
+├── docs/                       # Engine notes, code map and plans
+├── HELP.md                     # User guide (overview; the full guide is in the app)
 ├── BACKLOG.md                  # Feature backlog
 ├── run.sh                      # Start script
 ├── docker-compose.yml          # Docker orchestration
@@ -194,12 +193,7 @@ protectionpro/
 
 ## Documentation
 
-See **[docs/HELP.md](docs/HELP.md)** for the full user guide, including:
-- Getting started walkthrough
-- Detailed feature documentation
-- Complete component reference with parameter tables
-- Analysis methodology explanations
-- Roadmap of planned future features
+The full user guide is in the app: open **?** at the top right for guides with pictures and the method behind each calculation. **[HELP.md](HELP.md)** is an overview.
 
 ---
 

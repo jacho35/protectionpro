@@ -20,6 +20,8 @@
 
 const HELP_GUIDE_GROUPS = [
   { id: 'sld', title: 'Single-line diagram basics' },
+  { id: 'lines', title: 'Overhead lines' },
+  { id: 'site', title: 'Site and buildings' },
   { id: 'boards', title: 'Distribution boards' },
   { id: 'retic', title: 'Reticulation & plans' },
   { id: 'protection', title: 'Protection devices' },
@@ -34,8 +36,8 @@ const HELP_GUIDE_GROUPS = [
 // every other guide stays in its group below).
 const HELP_GUIDES_FOR_TYPE = {
   retic: ['project-types', 'demand-plan', 'plan-dxf', 'auto-layout', 'solar-design', 'plan-select', 'plan-place', 'street-light', 'road-lighting', 'retic-earth-fault', 'overview-issues', 'quoted'],
-  building: ['project-types', 'db-schedule', 'db-single-line', 'db-sections', 'db-ga', 'plan-dxf', 'plan-select', 'plan-place', 'fire-detection', 'road-lighting', 'overview-issues', 'quoted'],
-  network: ['project-types', 'sld-draw', 'sld-edit', 'study-fault', 'study-loadflow', 'study-cable', 'study-duty', 'study-arcflash', 'tcc-read', 'tcc-coordination', 'results-panel', 'overview-issues'],
+  building: ['project-types', 'site-setup', 'db-schedule', 'db-single-line', 'db-sections', 'db-ga', 'plan-dxf', 'plan-select', 'plan-place', 'wifi', 'cctv', 'fire-detection', 'solar-design', 'road-lighting', 'overview-issues', 'quoted'],
+  network: ['project-types', 'sld-draw', 'sld-edit', 'study-fault', 'study-loadflow', 'study-cable', 'overhead-line', 'study-duty', 'study-arcflash', 'tcc-read', 'tcc-coordination', 'results-panel', 'overview-issues'],
 };
 
 const HELP_GUIDES = [
@@ -80,7 +82,7 @@ const HELP_GUIDES = [
           { sel: '#page-tab-bar', label: 'Sheets — add one for a big diagram' },
         ] } },
     { title: 'Save, then analyse',
-      html: 'Press <strong>Save</strong> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) to keep the project in your account; the chip in the header says whether your work is saved, and once the project is on the server it saves itself a moment after your last edit. To start from a worked example instead of a blank page, use <strong>Project ▸ Templates</strong>. Then run a study from the <strong>Analyse</strong> menu, or press <strong>Run All Studies</strong>; the results appear as boxes you can drag on the diagram.' },
+      html: 'Press <strong>Save</strong> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) to keep the project in your account; the chip in the header says whether your work is saved, and once the project is on the server it saves itself a moment after your last edit. To start from a worked example instead of a blank page, use <strong>File ▸ Templates</strong>. Then run a study from the <strong>Analyse</strong> menu, or press <strong>Run All Studies</strong>; the results appear as boxes you can drag on the diagram.' },
   ],
   tips: ['Components snap to a 20-unit grid. Arrow keys nudge a selection by one grid step, and <kbd>Shift</kbd>+arrow by five.', 'Rename components early: the names appear in the TCC, the result tables and the reports.'],
   related: [{ help: 'wf-studies', label: 'Run All Studies, cases & load-flow cases' }, { help: 'wf-files', label: 'Saving, revisions & sharing' }] },
@@ -117,6 +119,177 @@ const HELP_GUIDES = [
   ],
   tips: ['<kbd>Esc</kbd> cancels a wire or a drag in progress, and clears the selection.', 'The mouse wheel zooms and dragging with the middle button pans; <strong>Fit</strong> shows the whole diagram and <strong>1:1</strong> returns to full size.', 'Each align, distribute and auto-arrange is a single undo step.'],
   related: [{ help: 'wf-files', label: 'Saving, revisions & sharing' }] },
+
+// ───────────────────────────────────────────────────────────────────────────
+{ id: 'overhead-line', group: 'lines', title: 'Check an overhead line on its ground profile',
+  where: 'Single-line ▸ select a cable ▸ Construction: overhead line ▸ Line profile…', time: '15 min', phone: 'Use a wider screen',
+  intro: 'The line profile checks a whole overhead line on real ground: sag and clearance in every span, conductor tension, and the wind and weight span of every pole. It is for preliminary design and checking. Do the final design in a line design program.',
+  steps: [
+    { title: 'Choose the conductor',
+      html: 'Select the cable on the single line and set <strong>Construction</strong> to overhead line. Pick the conductor from the list: steel-cored (ACSR), alloy (AAAC) or, at low voltage, bundled conductor (ABC). For a bare conductor, choose how the impedance is found: the library value, a typical structure, or your own conductor positions. <strong>Check one span…</strong> gives the sag of one level span. <strong>Line profile…</strong> opens the whole line. Bundled conductor has no sag check.',
+      shot: { file: 'overhead-line-1.png', alt: 'The properties of an overhead line with the Check one span and Line profile buttons',
+        setup: 'ohl-props', clip: 'viewport',
+        callouts: [
+          { sel: '.lg-sag', label: 'Sag and clearance of one level span' },
+          { sel: '.lg-profile', label: 'The whole line on its ground profile' },
+        ] } },
+    { title: 'Bring in the ground',
+      html: 'Paste the distance and level of each ground point, or press <strong>Import CSV…</strong>. To start from a survey, press <strong>From survey…</strong> and choose a point list (CSV) or a drawing (DXF). Check the columns or the units, and untick what is not on the ground, such as wall tops and inverts. Click the start, the bends and the end of the line on the map, or type the points. The app warns you where the line leaves the survey and where the points are far apart. Press <strong>Use this ground</strong>.',
+      shot: { file: 'overhead-line-2.png', alt: 'A survey point list on the map with the line drawn across it and the ground profile below',
+        setup: 'ohl-survey', clip: 'viewport',
+        callouts: [
+          { sel: '#lt-map', label: 'Click the line on the survey' },
+          { sel: '#lt-route', label: 'Or type its points' },
+          { sel: '#lt-plot', label: 'The ground along the line' },
+          { sel: '#lt-ok', label: 'Use it for the profile' },
+        ] } },
+    { title: 'Mark roads and crossings, then place the poles',
+      html: 'Add each road, railway or stretch without poles under <strong>Roads and stretches without poles</strong>, and each line or building under <strong>Objects crossed</strong>. Set the wind and weight span limits under <strong>Structures</strong>. Then open <strong>Place poles automatically</strong> and press <strong>Place poles</strong>. The app finds the fewest poles that pass every check. It keeps the end poles, the strain poles, and poles with an angle or their own structure. <strong>Undo placing</strong> brings the old poles back. It does not know about access, soil or wayleaves.',
+      shot: { file: 'overhead-line-3.png', alt: 'Automatic pole placing beside the profile',
+        setup: 'ohl-auto', clip: 'viewport',
+        callouts: [
+          { sel: '#lp-auto', label: 'What the app may use' },
+          { sel: '#lp-auto-go', label: 'Place the poles' },
+          { sel: '#lp-auto-undo', label: 'Go back to the poles you had' },
+        ] } },
+    { title: 'Adjust the poles by hand',
+      html: 'Drag a pole on the drawing to move it along the line. Drag the circle on its top to change the attachment height. The clearances follow while you drag, and <kbd>Esc</kbd> puts the pole back. The drawing shows the conductor at its hottest, at stringing temperature, and the clearance it needs.',
+      shot: { file: 'overhead-line-4.png', alt: 'The profile drawing with poles, conductor and required clearance',
+        setup: 'ohl-profile', clip: 'viewport',
+        callouts: [
+          { sel: '#lp-plot', label: 'Drag a pole, or the circle on its top' },
+          { sel: '.lp-key', label: 'What each line means' },
+          { sel: '#lp-poles', label: 'The same poles as a table' },
+        ] } },
+    { title: 'Read the results',
+      html: 'The first line says if the line passes, and the highest conductor temperature at which every clearance holds. <strong>Spans</strong> lists the sag and the least clearance of each span. <strong>Checks</strong> lists the worst case of tension, wind span, weight span and uplift. <strong>Stringing table</strong> gives the sag of new conductor at each temperature. <strong>PDF report</strong> prints it all with the drawing.',
+      shot: { file: 'overhead-line-5.png', alt: 'The results of the line profile with the span table',
+        setup: 'ohl-results', clip: 'viewport',
+        callouts: [
+          { sel: '#lp-res', label: 'Verdict, spans, checks and stringing table' },
+          { sel: '#lp-pdf', label: 'Print the report' },
+        ] } },
+    { title: 'Look at it in 3D',
+      html: 'Press <strong>3D view</strong>. Anything that fails is red. Drag to turn the view. Under <strong>Heights</strong> choose true scale or make the heights larger.',
+      shot: { file: 'overhead-line-6.png', alt: 'The whole line in 3D on its ground',
+        setup: 'ohl-3d', clip: 'viewport',
+        callouts: [
+          { sel: '#lp-3dbtn', label: 'Back to the profile' },
+          { sel: '[data-l3="mode"]', label: 'Hottest, stringing, or blown out by the wind' },
+          { sel: '[data-l3="up"]', label: 'True scale or larger heights' },
+        ] } },
+    { title: 'Step from pole to pole',
+      html: 'Click a pole, or use the two <strong>Pole</strong> buttons. The card gives its angle, wind span, weight span and any check that fails. The bends are true only when the ground came from X, Y points or a survey.',
+      shot: { file: 'overhead-line-7.png', alt: 'A strain pole in 3D with its card',
+        setup: 'ohl-3d-pole', clip: 'viewport',
+        callouts: [
+          { sel: '[data-l3="next"]', label: 'Next pole' },
+          { sel: '#l3-card', label: 'This pole’s spans and checks' },
+        ] } },
+  ],
+  tips: ['The strength of poles, stays and foundations is not checked, nor are ice and broken conductors.', 'The limits in a structure list apply only to the conductors in that list. For other conductors, type the wind and weight span limits.', 'The stringing table is for new conductor. Enter 0 as the creep allowance to get the final values.'],
+  related: [{ help: 'cable-sizing', label: 'Cable sizing and overhead lines (reference)' }, { help: 'study-cable', label: 'Size and check cables' }] },
+
+// ───────────────────────────────────────────────────────────────────────────
+{ id: 'site-setup', group: 'site', title: 'Set up a site and its spaces',
+  where: 'Floor plans ▸ Site wizard…, then the Spaces tab', time: '5 min', phone: 'Best on a larger screen',
+  intro: 'Draw the buildings, floors and outdoor areas once. Lighting, WiFi, CCTV and fire detection then all use the same spaces and the same room uses.',
+  steps: [
+    { title: 'Start with the Site wizard',
+      html: 'On <strong>Floor plans</strong> open <strong>Site wizard…</strong>. Type the size of the site, then the buildings with their floors and roof type, then the outdoor areas and ground PV arrays. <strong>Create</strong> makes one room per building and floor, the fence, the areas and the solar roofs, and sets the plan scale if there is none. <kbd>Ctrl+Z</kbd> undoes it all. If you have the architect’s drawing, import that and detect the rooms instead.',
+      shot: { file: 'site-setup-1.png', alt: 'The Buildings step of the Site wizard',
+        setup: 'site-wizard', clip: 'viewport',
+        callouts: [
+          { sel: '#siw-steps', label: 'Five short steps' },
+          { sel: '#siw-body .siw-row', label: 'Name, size, floors and roof of each building' },
+        ] } },
+    { title: 'Follow the next step',
+      html: 'The bar at the top shows the next step of the design at the right. It takes you through the site, the spaces, their uses, the services and the studies. When a room on another floor has no use, it names that floor and takes you there. <strong>Next steps ▾</strong> lists the tabs that use the same rooms.',
+      shot: { file: 'site-setup-2.png', alt: 'The plan the wizard made, with the next step at the top right',
+        setup: 'site-made', clip: 'viewport',
+        callouts: [
+          { sel: '.dn-act', label: 'What to do next' },
+        ] } },
+    { title: 'Set every use in the Spaces tab',
+      html: '<strong>Spaces</strong> lists every room, outdoor area, fence and roof on every floor. Set the use and ceiling height in the row, or tick several rooms and set them together. Lighting, WiFi, CCTV and fire detection read these values. A ✎ marks a value that one of them overrides. Click a name to see the space on the plan.',
+      shot: { file: 'site-setup-3.png', alt: 'The Spaces tab with the rooms of both buildings',
+        setup: 'site-spaces', clip: 'viewport',
+        callouts: [
+          { sel: '.sp-pills', label: 'How many still need a use' },
+          { sel: '.sp-bulk', label: 'Set several rooms at once' },
+          { sel: '.sp-table tbody', label: 'One row per space, all floors' },
+        ] } },
+    { title: 'Or start from one room',
+      html: 'On the plan, right-click a room or outdoor area and choose <strong>Use this space for…</strong>. The card shows its use and what each study has for it. <strong>Open</strong> or <strong>Add</strong> goes to that study with the space selected.',
+      shot: { file: 'site-setup-4.png', alt: 'The Use this space for card over a room',
+        setup: 'site-card', clip: 'viewport',
+        callouts: [
+          { sel: '[data-sc="use"]', label: 'The use of the room' },
+          { sel: '.sc-row', label: 'A row per study, with Open or Add', all: true },
+        ] } },
+  ],
+  tips: ['Studies you do not need are ticks under File ▸ Project Type & Workspaces. A study that holds data stays.'],
+  related: [{ help: 'project-types', label: 'Start a project: its type, blank or a sample' }, { help: 'plan-dxf', label: 'Bring in a DXF at the right scale' }] },
+
+// ───────────────────────────────────────────────────────────────────────────
+{ id: 'wifi', group: 'site', title: 'Lay out WiFi access points',
+  where: 'WiFi tab (Site and buildings)', time: '10 min', phone: 'Best on a larger screen',
+  intro: 'The WiFi tab predicts the signal on each floor from the rooms and walls you have, places the access points, and counts the cable, switch ports and PoE.',
+  steps: [
+    { title: 'Check the rooms and the scale',
+      html: 'The plan must have a scale, because the signal needs metres. Rooms drawn on any tab are used here. Set each wall’s material, because it decides how much signal gets through. Open a room in the left panel to set its use and the number of people.' },
+    { title: 'Place the access points',
+      html: 'Press <strong>Auto-place APs</strong>. It places the fewest that bring every room to its target, and keeps the ones you placed by hand. You can also place an <strong>Access point</strong> yourself. Choose the band and the channel width in the bar, then press <strong>Assign channels</strong>. <strong>Show</strong> changes the map: signal, signal-to-noise, overlap or load.',
+      shot: { file: 'wifi-1.png', alt: 'The signal map of an office floor with its access points',
+        setup: 'wifi-map', clip: 'viewport',
+        callouts: [
+          { sel: '[data-wf="view"]', label: 'Space, access points, results', all: true },
+          { sel: '[data-wf-set="show"]', label: 'What the map shows' },
+          { sel: '[data-wf="autoplace"]', label: 'Place them for me' },
+        ] } },
+    { title: 'Read the results',
+      html: '<strong>Results</strong> lists the verdict per room, the load on each access point, the cable runs, the switch ports and the PoE. <strong>PDF report</strong> prints it.',
+      shot: { file: 'wifi-2.png', alt: 'The WiFi results per room',
+        setup: 'wifi-results', clip: 'viewport',
+        callouts: [
+          { sel: '#wf-results table', label: 'Verdict per room' },
+          { sel: '[data-wf="pdf"]', label: 'Print the report' },
+        ] } },
+    { title: 'Count the cable',
+      html: 'Select the comms rack on the plan and press <strong>Use selected as rack</strong>. Then press <strong>Draw the cable runs</strong>, so that the bill of quantities counts them. Runs over 90 m are flagged.' },
+  ],
+  tips: ['This is a planning prediction. Measure the signal on site before sign-off.'],
+  related: [{ help: 'design-wifi', label: 'WiFi coverage, capacity and cabling (reference)' }] },
+
+// ───────────────────────────────────────────────────────────────────────────
+{ id: 'cctv', group: 'site', title: 'Lay out CCTV cameras',
+  where: 'CCTV tab (Site and buildings, Reticulation)', time: '10 min', phone: 'Best on a larger screen',
+  intro: 'The CCTV tab shows what each camera sees, checks it against the detail each area needs, and works out the storage, PoE and cabling.',
+  steps: [
+    { title: 'Set what each area needs',
+      html: 'The plan must have a scale. Open a room or outdoor area in the left panel and set its <strong>target</strong>: Detect, Observe, Recognise or Identify. Solid walls and buildings block the view. Glass does not.' },
+    { title: 'Place the cameras',
+      html: 'Press <strong>Auto-place cameras</strong>. It places the fewest that bring every area to its target, and keeps the ones you placed by hand. Turn a camera to aim it. Set its lens, height and tilt in the properties, or pick a manufacturer model. <strong>Show</strong> changes the map: detail levels, areas that meet their target, or only the blind spots.',
+      shot: { file: 'cctv-1.png', alt: 'Camera coverage of an office floor',
+        setup: 'cctv-map', clip: 'viewport',
+        callouts: [
+          { sel: '[data-ct="view"]', label: 'Space, cameras, results', all: true },
+          { sel: '[data-ct-set="show"]', label: 'What the map shows' },
+          { sel: '[data-ct="autoplace"]', label: 'Place them for me' },
+        ] } },
+    { title: 'Read the results',
+      html: '<strong>Results</strong> has the verdict per area, the camera schedule, the mounting checks, and the storage and bandwidth. <strong>PDF report</strong> prints it with the coverage map.',
+      shot: { file: 'cctv-2.png', alt: 'The CCTV results per area',
+        setup: 'cctv-results', clip: 'viewport',
+        callouts: [
+          { sel: '#ct-results table', label: 'Verdict per area' },
+          { sel: '[data-ct="pdf"]', label: 'Print the report' },
+        ] } },
+    { title: 'Count the cable',
+      html: 'Select the recorder or control room on the plan and press <strong>Use selected as recorder</strong>. Then press <strong>Draw the cable runs</strong>, so that the bill of quantities counts them.' },
+  ],
+  tips: ['Furniture, vehicles, trees and glare are not modelled. Check with test images on site.'],
+  related: [{ help: 'design-cctv', label: 'CCTV coverage, storage and cabling (reference)' }] },
 
 // ───────────────────────────────────────────────────────────────────────────
 { id: 'db-schedule', group: 'boards', title: 'Build a board’s circuit schedule',
@@ -283,7 +456,7 @@ const HELP_GUIDES = [
           { sel: '#ga-canvas svg', label: 'Painted cells; partitions only where two owners meet' },
         ] } },
     { title: 'Reorder devices and add items',
-      html: 'The <strong>Devices</strong> table lists everything in the board. Use the arrows to move a device earlier or later, tick <em>new row</em> to start a new rail row there, and change a way’s device type if the automatic choice is not what you will fit. <strong>Add item</strong> places extra items such as a meter or a terminal block.' },
+      html: 'The <strong>Devices</strong> table lists everything in the board. Use the arrows to move a device earlier or later, tick <em>new row</em> to start a new rail row there, and change a way’s device type if the automatic choice is not what you will fit. <strong>Add item</strong> places extra items such as a terminal block. The energy meters of the schedule are already there: a rail meter takes its modules, a meter in the door is listed as door-mounted and takes no rail, and both count in the heat check.' },
     { title: 'Print or export',
       html: '<strong>Print sheet</strong> makes a PDF with a title block and a parts list, <strong>All boards</strong> one sheet per board, <strong>SVG</strong> and <strong>DXF</strong> download the drawing for CAD in millimetres.',
       shot: { file: 'db-ga-4.png', alt: 'The GA toolbar with the output buttons',
@@ -461,7 +634,7 @@ const HELP_GUIDES = [
   related: [{ help: 'design-plan', label: 'Plan markup (site & floor plans)' }] },
 
 // ───────────────────────────────────────────────────────────────────────────
-{ id: 'fire-detection', group: 'retic', title: 'Lay out fire detection on a floor',
+{ id: 'fire-detection', group: 'site', title: 'Lay out fire detection on a floor',
   where: 'Floor plans ▸ Draw ▸ Auto (Building plan)', time: '10 min', phone: 'Works on a phone; the dialog stacks',
   intro: 'Auto fire detection places the detectors, manual call points and sounders for every room on the floor, proves that each room is covered, and names every device after its fire zone. It follows the design basis you pick: SANS 10139:2021, NFPA 72 (2016), or BS 5839-1 (for now the SANS 10139 values, marked provisional).',
   steps: [
@@ -474,7 +647,9 @@ const HELP_GUIDES = [
     { title: 'Draw the fire zones',
       html: 'In <strong>Draw ▸ Auto</strong> pick <strong>Fire zones</strong> and click the corners round the rooms each zone covers. <kbd>Enter</kbd> or a click on the first corner closes it, <kbd>Backspace</kbd> takes a corner back. Pick a zone by its name tag to rename it; drag a corner, <kbd>Shift</kbd>-click an edge to add a corner, <kbd>Alt</kbd>-click a corner to remove one.' },
     { title: 'Run Auto fire detection',
-      html: 'Pick <strong>Auto fire detection</strong> (also under <strong>Output</strong>). The preview shows each detector with its coverage circle, call points as squares and sounders as triangles; any point of a room a detector does not reach is a red dot. Each detector type covers a set distance (SANS 10139: 7.5 m for smoke, 5.3 m for heat, kept 0.5 m off the walls), and a ceiling too high for the type is a failed check with a fix. Call points go at the exits and then wherever the floor is more than 30 m in a straight line from one. Every room’s sounders reach its level (65 dB(A), 60 dB(A) in stairs and small rooms, 75 dB(A) where people sleep), counting a sounder next door through the door.' },
+      html: 'Pick <strong>Auto fire detection</strong> (also under <strong>Output</strong>). The preview shows each detector with its coverage circle, call points as squares and sounders as triangles; any point of a room a detector does not reach is a red dot. Each detector type covers a set distance (SANS 10139: 7.5 m for smoke, 5.3 m for heat, kept 0.5 m off the walls), and a ceiling too high for the type is a failed check with a fix. Call points go at the exits and then wherever the floor is more than 30 m in a straight line from one. Every room’s sounders reach its level (65 dB(A), 60 dB(A) in stairs and small rooms, 75 dB(A) where people sleep), counting a sounder next door through the door.',
+      shot: { file: 'fire-detection-1.png', alt: 'The Auto fire detection preview with coverage circles and checks', setup: 'fire-dialog', clip: 'viewport',
+        callouts: [] } },
     { title: 'Read the Checks, then Create',
       html: 'Fails come first, then warnings and notes; the passes are folded. A button on a check applies its fix and runs again. <strong>Create</strong> places the devices on the plan with their zone names. Run it again after a change: it replaces what it made before and keeps every fire device you placed by hand. A room with detectors you placed by hand is checked, not laid out again.' },
   ],
@@ -536,24 +711,30 @@ const HELP_GUIDES = [
   related: [{ help: 'design-plan', label: 'Plan markup (site & floor plans)' }] },
 
 // ───────────────────────────────────────────────────────────────────────────
-{ id: 'solar-design', group: 'retic', title: 'Design a solar PV array',
-  where: 'The Solar PV tab (tick Solar PV under Project ▸ Project Type &amp; Workspaces, or let the Site wizard add roofs): Design settings and Report in the Solar toolbar (also Analyse ▸ Sizing & installation ▸ Solar PV Design / Solar PV Report)', time: '15 min', phone: 'Best on a larger screen',
+{ id: 'solar-design', group: 'site', title: 'Design a solar PV array',
+  where: 'The Solar PV tab (tick Solar PV under File ▸ Project Type &amp; Workspaces, or let the Site wizard add roofs): Design settings and Report in the Solar toolbar (also Analyse ▸ Sizing & installation ▸ Solar PV Design / Solar PV Report)', time: '15 min', phone: 'Best on a larger screen',
   intro: 'Size an array from a roof and / or the load, see the monthly and yearly energy, check the strings, size the DC protection and put the array on the single line. The electrical studies (fault, load flow, hosting capacity, the IEC 62548 string checks) are the app’s own, run on the array you place.',
   steps: [
     { title: 'Draw the roofs',
       html: 'Open the <strong>Solar PV</strong> tab (the plan must be calibrated first: <em>Underlays</em> on that tab) and pick <strong>Detect roof</strong> in the toolbar across the top. Click inside a building, or use <strong>Draw</strong> for its outline. Each roof carries a chip on the plan: <strong>✓ In</strong> or <strong>Left out · Include</strong>. Click the chip (or the switch in the <strong>Roofs</strong> list on the left) to put the roof in or out of the calculation; a roof that is left out shows no panels in 2D or 3D. To reshape a roof with the Select tool: drag a corner, <kbd>Shift</kbd>-click an edge to add a corner, <kbd>Alt</kbd>-click or double-click a corner to remove it (a roof keeps three), or double-click an edge to add one. Without a plan you can pick <strong>Gable</strong>, <strong>Flat</strong> or a typed area in the dialog instead.' },
     { title: 'Set the slope and where the panels go',
-      html: 'The steps across the top of the Solar PV tab (<strong>North → Roofs → Slope &amp; planes → Panels → Report</strong>) tick off as you go; click one to go there. A new roof starts as a gable at 25° with its <strong>ridge along the long side</strong> and panels on the plane that faces nearest north (an east / west pair gets both); the hint strip says so, with <strong>Turn ridge 90°</strong> and <strong>Change shape</strong>. Pick a roof to see its <strong>Roof card</strong> on the right: <strong>1 · Roof shape</strong> (gable, hip, mono, flat; pitch, eave), <strong>2 · Ridge runs</strong> (along the long side, across it, along an edge you click, or turn 90°), <strong>3 · Panels on</strong> (each plane with its bearing: a click puts panels on it or takes them off) and <strong>4 · Panels</strong> (place or remove the panels on that roof, their count and kWp, <strong>Portrait</strong> or <strong>Landscape</strong>, edge setback, gap, the most panels, where they sit on the roof and how the plan shows them). Turning the ridge changes only the roof; the planes with panels are their own switches. On the plan the ridge is drawn in brown, a picked roof has a round handle off the end of its ridge (drag it to turn the ridge: it snaps to the roof’s edges, else to 15° steps), and a click on a plane’s arrow puts panels on it or takes them off. If you know a roof’s exact bearing, type it under <em>Exact facing</em> on the card.' },
+      html: 'The steps across the top of the Solar PV tab (<strong>North → Roofs → Slope &amp; planes → Panels → Report</strong>) tick off as you go; click one to go there. A new roof starts as a gable at 25° with its <strong>ridge along the long side</strong> and panels on the plane that faces nearest north (an east / west pair gets both); the hint strip says so, with <strong>Turn ridge 90°</strong> and <strong>Change shape</strong>. Pick a roof to see its <strong>Roof card</strong> on the right: <strong>1 · Roof shape</strong> (gable, hip, mono, flat; pitch, eave), <strong>2 · Ridge runs</strong> (along the long side, across it, along an edge you click, or turn 90°), <strong>3 · Panels on</strong> (each plane with its bearing: a click puts panels on it or takes them off) and <strong>4 · Panels</strong> (place or remove the panels on that roof, their count and kWp, <strong>Portrait</strong> or <strong>Landscape</strong>, edge setback, gap, the most panels, where they sit on the roof and how the plan shows them). Turning the ridge changes only the roof; the planes with panels are their own switches. On the plan the ridge is drawn in brown, a picked roof has a round handle off the end of its ridge (drag it to turn the ridge: it snaps to the roof’s edges, else to 15° steps), and a click on a plane’s arrow puts panels on it or takes them off. If you know a roof’s exact bearing, type it under <em>Exact facing</em> on the card.',
+      shot: { file: 'solar-design-1.png', alt: 'Two roofs with panels on the Solar PV tab', setup: 'solar-roofs', clip: 'viewport',
+        callouts: [{ sel: '[class*="sb-step"]', label: 'The steps, ticked as you go', all: true }] } },
     { title: 'Size the system',
       html: 'Press <strong>Design settings</strong> at the right of the Solar toolbar: the settings open in a drawer on the right, beside the plan or the report. Pick the location, module and inverter, choose <strong>Roofs drawn on the plan</strong> and set each roof’s shape (gable, hip, mono or flat), its ridge (<strong>Along long side</strong> / <strong>Turn 90°</strong>), pitch or tilt, edge setback, gap, maximum panels, portrait or landscape and where the panels sit (the <strong>Align</strong> chip) in the bar under the toolbar: it edits the roofs you have picked (click one in the Roofs list, or Shift-click several on the plan), or every roof when none is picked. The array size is a <strong>kWp target</strong> you set (or <strong>Fill the roof</strong>); the roof only limits it, and the annual consumption is optional, used just to show the share of the load the yield covers. Panels placed with <strong>Place array</strong> keep the count laid out on the plan, and click a roof with the Select tool to see its array’s properties. If the site plan is not drawn north up, enter the angle of true north (clockwise from the top of the plan) under the roofs table; the north arrow on the plan, the blue slope arrows on each roof and the 3D view all follow it. <strong>Split</strong> in the toolbar (the Roof editor) shows the plan and a live 3D view side by side. <em>Draw</em> an outline, <em>Push/pull</em> it up to the eave height, set the roof type (gable, hip, mono-pitch, pyramid, cross-gable for an L, T or U, flat), drag the <em>Pitch</em> handle for the pitch, add a lean-to, and place vents, chimneys, skylights, parapets and air-con units (they shade the modules). <em>Transform</em> moves, turns and scales with a gizmo; type an exact value in the bar at the bottom and press Enter, and lock an axis with X, Y or Z. Choose whether the roof, the load or the smaller of the two sets the size, then <strong>Calculate</strong> (or <strong>Recalculate</strong> at the foot of the drawer). The irradiance table is approximate: confirm it before relying on the numbers.' },
     { title: 'Read the report',
-      html: '<strong>Report</strong> (the orange button at the right of the Solar toolbar, or <strong>Report</strong> in the View switch beside 2D, Split and 3D) shows the design on its own page: the array size, panels, yearly yield, the average energy per day (with the best and worst month per day), specific yield, performance ratio and load covered, every roof and plane with its panels and energy, the energy by month, the losses, the string checks, the protection, the annual shading and the 25-year yield. A section that has not been run shows its button there (<strong>Place on the single line and check strings</strong>, <strong>Size protection</strong>, <strong>Run annual shading</strong>). The results are saved with the project, so the report is there when you open it again. When a roof, the module, the location or another setting changes after the calculation, the report says <strong>Out of date</strong> and lists what changed; <strong>Recalculate</strong> sizes it again and reruns the checks you had run. <strong>Export PDF</strong> prints the same report. Output mode on the Plan has it too. <strong>Back to the plan</strong> (or Esc) closes the report; it also closes when you pick another mode or another tab.' },
+      html: '<strong>Report</strong> (the orange button at the right of the Solar toolbar, or <strong>Report</strong> in the View switch beside 2D, Split and 3D) shows the design on its own page: the array size, panels, yearly yield, the average energy per day (with the best and worst month per day), specific yield, performance ratio and load covered, every roof and plane with its panels and energy, the energy by month, the losses, the string checks, the protection, the annual shading and the 25-year yield. A section that has not been run shows its button there (<strong>Place on the single line and check strings</strong>, <strong>Size protection</strong>, <strong>Run annual shading</strong>). The results are saved with the project, so the report is there when you open it again. When a roof, the module, the location or another setting changes after the calculation, the report says <strong>Out of date</strong> and lists what changed; <strong>Recalculate</strong> sizes it again and reruns the checks you had run. <strong>Export PDF</strong> prints the same report. Output mode on the Plan has it too. <strong>Back to the plan</strong> (or Esc) closes the report; it also closes when you pick another mode or another tab.',
+      shot: { file: 'solar-design-2.png', alt: 'The solar report on its own page', setup: 'solar-report', clip: 'viewport',
+        callouts: [{ sel: '#solar-report', label: 'Size, yield, roofs, months and checks' }] } },
     { title: 'Place it and check the strings',
       html: 'On <strong>Strings</strong>, set the modules per string and press <strong>Place on the SLD and check strings</strong>. The array is an ordinary Solar PV in array mode, so the Properties panel and the Compliance report show the same IEC 62548 checks. On <strong>Studies</strong> pick the bus to connect to, and run Fault analysis, Load flow, Hosting capacity or Compliance on the whole network. A hybrid battery works with Battery sizing, Backup autonomy and the time-series load flow.' },
     { title: 'Gaps and maintenance aisles',
       html: 'Each roof has a <strong>Gap</strong> (mm) in the bar under the toolbar. For a walkway, open <strong>Aisles</strong> in the Panels group of the Solar toolbar and pick <strong>Row aisle</strong> or <strong>Column aisle</strong>: the gaps between panels show as dashed lines, and a click on one opens an aisle there, as wide as the <strong>Width</strong> under Maintenance aisles in the panel on the right (default 0.8 m), moving the panels on either side apart. <strong>Remove aisle</strong> (or <kbd>Alt</kbd>-click) takes one out. Gable roofs with panels on their front plane only, and flat roofs. The <strong>2D | Split | 3D</strong> switch in the toolbar shows the same plan beside a live 3D view (Split), or the 3D view alone (3D), where the same tools work on blue strips. Aisles lower the panel count when the roof runs out of room.' },
     { title: 'Ground-mounted arrays',
-      html: 'Pick <strong>Ground array</strong> in the Ground group of the Solar toolbar and click the corners of the fence line (Enter, or the first corner, closes it; Backspace takes a corner back). The tables are laid out at once, facing the equator, inside a clear strip along the fence. In the side panel, the <strong>Ground</strong> card sets the mount (<strong>Fixed tilt</strong> or a <strong>Single-axis tracker</strong> with its axis, rotation limit and backtracking), the tables (modules up and along, the gap between tables), the row pitch (a ground cover ratio, no shade at the design hour, or a fixed pitch), the slope of the ground, a limit above which tables are left out, the ground reflectance and the bifacial factor (blank uses the module’s). For a sloping site paste a survey (x, y, z per line, in the drawing’s coordinates) on the <strong>Site survey</strong> card, or click levels on the plan with <strong>Spot height</strong> (Alt-click removes one): the tables follow the ground in 3D and a shade-free pitch is worked out row by row. Put the inverter and MV stations in with <strong>Station</strong> (drag to move, Alt-click to remove): the <strong>Strings &amp; cables</strong> card measures every string’s DC run to its station, the longest is used for the DC protection, and an MV station adds a step-up transformer on the single line. Set the number of inverters on <strong>Strings</strong>. Trackers turn with the sun in the 3D view. The report gives each ground array’s mount, bifacial gain and row-to-row shading, and the Bill of Quantities has a <strong>Solar PV arrays</strong> source (modules, tables or trackers, piles, fence, inverters, DC cable and connectors).' },
+      html: 'Pick <strong>Ground array</strong> in the Ground group of the Solar toolbar and click the corners of the fence line (Enter, or the first corner, closes it; Backspace takes a corner back). The tables are laid out at once, facing the equator, inside a clear strip along the fence. In the side panel, the <strong>Ground</strong> card sets the mount (<strong>Fixed tilt</strong> or a <strong>Single-axis tracker</strong> with its axis, rotation limit and backtracking), the tables (modules up and along, the gap between tables), the row pitch (a ground cover ratio, no shade at the design hour, or a fixed pitch), the slope of the ground, a limit above which tables are left out, the ground reflectance and the bifacial factor (blank uses the module’s). For a sloping site paste a survey (x, y, z per line, in the drawing’s coordinates) on the <strong>Site survey</strong> card, or click levels on the plan with <strong>Spot height</strong> (Alt-click removes one): the tables follow the ground in 3D and a shade-free pitch is worked out row by row. Put the inverter and MV stations in with <strong>Station</strong> (drag to move, Alt-click to remove): the <strong>Strings &amp; cables</strong> card measures every string’s DC run to its station, the longest is used for the DC protection, and an MV station adds a step-up transformer on the single line. Set the number of inverters on <strong>Strings</strong>. Trackers turn with the sun in the 3D view. The report gives each ground array’s mount, bifacial gain and row-to-row shading, and the Bill of Quantities has a <strong>Solar PV arrays</strong> source (modules, tables or trackers, piles, fence, inverters, DC cable and connectors).',
+      shot: { file: 'solar-design-3.png', alt: 'A ground array laid out inside its fence', setup: 'solar-ground', clip: 'viewport',
+        callouts: [{ sel: '[class*="sb-step"]', label: 'Ground steps: site, tables, stations, strings', all: true }] } },
     { title: 'Protection, rows and the 3D view',
       html: '<strong>Protection</strong> sizes the string fuse, the DC isolator and the DC cable, and checks an export limit at the connection point. <strong>Rows</strong> gives the row pitch for tilted racks on a flat roof. <strong>View in 3D</strong> shows the roofs, modules and an obstruction, with the sun at the hour you pick on the winter solstice and the modules in shade.' },
   ],
@@ -572,7 +753,7 @@ const HELP_GUIDES = [
     { title: 'Place your mini-subs',
       html: 'The Auto layout panel has four steps: <strong>Roads</strong>, <strong>Mini-subs</strong>, <strong>Rules</strong> and <strong>Review</strong>, with a mark on each (done, needs you, out of date). Open the <strong>Mini-subs</strong> step: placing is on, so click where each mini-sub stands, anywhere (on a road, in a block, in a park) and as many as you need. No kiosk is added beside a mini-sub: the kiosks are placed from the erven, and each goes to the nearest mini-sub. Click a mini-sub and click again to move it, or <kbd>Alt</kbd>-click to remove it. A mini-sub part you draw on the plan counts too; one that is not part of this scheme can be left out: click it on the plan, or use <strong>Leave out</strong> in the list (it stays on the plan, under <strong>Not in this scheme</strong>, with <strong>Include</strong> to take it back). In <strong>Rules</strong>, <strong>Most LV feeders from one mini-sub</strong> (default 6, at most 10) caps the outgoing ways: when the strings would need more, they are cut longer until they fit. MV is not designed here: the mini-subs are fed from outside the layout.' },
     { title: 'Run the layout',
-      html: 'Press <strong>Run layout</strong>, the button at the bottom of the panel (it always does the next thing, and says what is missing when it cannot). The proposal draws on the plan: the front edge of each erf, the erf marker in its corner, the kiosk each erf is served from, the fibre ducts and the road crossings. Change a rule (houses per kiosk, longest service, which transformer, manhole spacing, ring or spur fibre, the road sides) and it re-runs. The voltage-drop limits are the ones set in Demand (Max Feeder VD and Max Service VD). Each mini-sub is put where its LV network drops least, and the LV feeder is sized to meet the limits and its own current rating, unless you pick the cable. The kiosks next to the kiosk of a mini-sub are fed by their own feeders from the mini-sub, one string each, with a breaker on each string (the next standard MCCB or ACB size up from 1.2 times the string current, a factor you can change, or the one you pick under <strong>String breaker</strong>); the earth-fault check Demand uses then runs on the proposal, and the Checks list shows what fails to disconnect within 5 s or has too small an earth conductor. In <strong>Rules</strong> pick the transformer size (a preset and the four settings most often changed are at the top, the rest are under <strong>Advanced</strong>); if a mini-sub carries more than it, the Checks list offers the next size up or another mini-sub (the <strong>Mini-subs</strong> number under LV network). The <strong>Result</strong> tiles show the totals, the longest service against its limit and how many crossings sharing saves.',
+      html: 'First open <strong>Rules</strong>, check the ADMD and press <strong>Use these ADMD settings</strong>: it sets the load on every cable, so the layout does not run until you confirm it, and asks again when the ADMD changes. Then press <strong>Run layout</strong>, the button at the bottom of the panel (it always does the next thing, and says what is missing when it cannot). The proposal draws on the plan: the front edge of each erf, the erf marker in its corner, the kiosk each erf is served from, the fibre ducts and the road crossings. Change a rule (houses per kiosk, longest service, which transformer, manhole spacing, ring or spur fibre, the road sides) and it re-runs. The voltage-drop limits are the ones set in Demand (Max Feeder VD and Max Service VD). Each mini-sub is put where its LV network drops least, and the LV feeder is sized to meet the limits and its own current rating, unless you pick the cable. The kiosks next to the kiosk of a mini-sub are fed by their own feeders from the mini-sub, one string each, with a breaker on each string (the next standard MCCB or ACB size up from 1.2 times the string current, a factor you can change, or the one you pick under <strong>String breaker</strong>); the earth-fault check Demand uses then runs on the proposal, and the Checks list shows what fails to disconnect within 5 s or has too small an earth conductor. In <strong>Rules</strong> pick the transformer size (a preset and the four settings most often changed are at the top, the rest are under <strong>Advanced</strong>); if a mini-sub carries more than it, the Checks list offers the next size up or another mini-sub (the <strong>Mini-subs</strong> number under LV network). The <strong>Result</strong> tiles show the totals, the longest service against its limit and how many crossings sharing saves.',
       shot: { file: 'auto-layout-1.png', alt: 'The Auto layout panel beside a neighbourhood with the proposed kiosks, services and fibre',
         setup: 'plan-layout', clip: '#plan-workspace',
         callouts: [
@@ -647,11 +828,11 @@ const HELP_GUIDES = [
   intro: 'A circuit is a tree of poles fed from a kiosk or minisub. Each pole has its own luminaire, spacing and phase, and the verdict checks volt drop at every pole, the earth-fault loop at the far pole and phase balance.',
   steps: [
     { title: 'Start a circuit',
-      html: 'Open <strong>Street lighting</strong> and press <strong>+ New circuit</strong>. Choose the kiosk or minisub it is <strong>Fed from</strong>, the <strong>System</strong> (three-phase red-white-blue rotation, or single phase), the cable, luminaire, pole spacing and the circuit’s protective device. <strong>Ze at source</strong> and <strong>Supply VD</strong> are taken from Demand unless you enter them.',
+      html: 'Open <strong>Street lighting</strong>, choose step <strong>5 Circuits</strong> and press <strong>+ New circuit</strong>. Choose the kiosk or minisub it is <strong>Fed from</strong>, the <strong>System</strong> (three-phase red-white-blue rotation, or single phase), the cable, luminaire, pole spacing and the circuit’s protective device. <strong>Ze at source</strong> and <strong>Supply VD</strong> are taken from Demand unless you enter them.',
       shot: { file: 'street-light-1.png', alt: 'A street-lighting circuit with its settings, pole table and verdict',
         setup: 'sl-circuit', clip: '#streetlight-workspace',
         callouts: [
-          { sel: '.sl-settings, #streetlight-workspace .sl-form', label: 'Source, system, cable, luminaire and protection' },
+          { sel: '#streetlight-workspace .sl-form', label: 'Source, system, cable, luminaire and protection' },
           { sel: '#streetlight-workspace .sl-verdict, #streetlight-workspace [class*="verdict"]', label: 'Verdict: worst volt drop, earth loop, load' },
         ] } },
     { title: 'Add and arrange poles',
@@ -823,11 +1004,11 @@ const HELP_GUIDES = [
 
 // ───────────────────────────────────────────────────────────────────────────
 { id: 'cascading', group: 'protection', title: 'Use cascading (back-up protection)',
-  where: 'Project ▸ Project settings ▸ Allow cascading, then Duty check', time: '5 min', phone: 'Same dialogs',
+  where: 'File ▸ Project settings ▸ Allow cascading, then Duty check', time: '5 min', phone: 'Same dialogs',
   intro: 'A low-voltage breaker whose own breaking capacity is below the fault level can still be acceptable when a tested breaker above it backs it up. The manufacturer’s tables give the reinforced breaking capacity of the pair, and the duty and compliance checks use it.',
   steps: [
     { title: 'Leave cascading on (or turn it off)',
-      html: 'In <strong>Project ▸ Project settings ▸ Electrical base &amp; standards</strong>, <strong>Allow cascading (back-up protection)</strong> is on by default and is saved with the project. Turn it off when a specification requires every breaker to be rated for its own fault level.',
+      html: 'In <strong>File ▸ Project settings ▸ Electrical base &amp; standards</strong>, <strong>Allow cascading (back-up protection)</strong> is on by default and is saved with the project. Turn it off when a specification requires every breaker to be rated for its own fault level.',
       shot: { file: 'cascading-1.png', alt: 'Project settings, Electrical base and standards, with Allow cascading ticked',
         setup: 'settings-cascading', clip: 'viewport',
         callouts: [
@@ -845,11 +1026,11 @@ const HELP_GUIDES = [
 
 // ───────────────────────────────────────────────────────────────────────────
 { id: 'libraries', group: 'libs', title: 'Work with your libraries and your team’s',
-  where: 'Project ▸ Libraries…', time: '10 min', phone: 'Use a wider screen',
+  where: 'File ▸ Libraries…', time: '10 min', phone: 'Use a wider screen',
   intro: 'Cables, breakers, fuses, transformers, load classes and prices come in layers: the shipped defaults, your company standard, libraries shared by your team, then your own edits. The Libraries manager shows where each entry comes from and what changed.',
   steps: [
     { title: 'Open the manager',
-      html: 'Open <strong>Project ▸ Libraries…</strong>. The rail lists the five libraries and <strong>Rates &amp; prices</strong>, then <strong>Out of date</strong>, <strong>Team libraries</strong>, <strong>Submissions</strong>, <strong>Activity log</strong> and <strong>Import / export</strong>. Click an entry to see where it comes from, its history and what you can do with it.',
+      html: 'Open <strong>File ▸ Libraries…</strong>. The rail lists the five libraries and <strong>Rates &amp; prices</strong>, then <strong>Out of date</strong>, <strong>Team libraries</strong>, <strong>Submissions</strong>, <strong>Activity log</strong> and <strong>Import / export</strong>. Click an entry to see where it comes from, its history and what you can do with it.',
       shot: { file: 'libraries-1.png', alt: 'The Libraries manager with a cable selected and its source and history on the right',
         setup: 'lib-overview', clip: 'viewport',
         callouts: [
@@ -889,18 +1070,18 @@ const HELP_GUIDES = [
           { sel: '[data-f="replace"]', label: 'Replace entries that already exist' },
         ] } },
     { title: 'Propose an entry to the company',
-      html: 'If you are not an administrator, select your own entry and press <strong>Submit to company…</strong>. An administrator reviews it under <strong>Project ▸ Library Submissions…</strong>: approve, request changes, or reject (never their own). You see the outcome under <em>My submissions</em> and in the bell.' },
+      html: 'If you are not an administrator, select your own entry and press <strong>Submit to company…</strong>. An administrator reviews it under <strong>File ▸ Library Submissions…</strong>: approve, request changes, or reject (never their own). You see the outcome under <em>My submissions</em> and in the bell.' },
   ],
   tips: ['Opening a project compares the entries it was built with against your libraries and asks; it never overwrites yours.', 'Administrators can retire an entry (hidden from pickers; projects that use it are unaffected) and restore earlier versions.'],
   related: [{ help: 'cable-sizing', label: 'Cable sizing' }] },
 
 // ───────────────────────────────────────────────────────────────────────────
 { id: 'quoted', group: 'libs', title: 'Lock a project’s prices when you quote',
-  where: 'Project ▸ Mark as Quoted…', time: '3 min', phone: 'Same menu',
+  where: 'File ▸ Mark as Quoted…', time: '3 min', phone: 'Same menu',
   intro: 'Once a quote has gone out, the numbers behind it must not move. Marking a project as quoted freezes its rates and the library entries it uses, so later changes to your libraries or the company price list cannot alter it.',
   steps: [
     { title: 'Mark it as quoted',
-      html: 'Open <strong>Project ▸ Mark as Quoted…</strong>, add a note (a quote number or client), and confirm. Save the project afterwards to keep it.',
+      html: 'Open <strong>File ▸ Mark as Quoted…</strong>, add a note (a quote number or client), and confirm. Save the project afterwards to keep it.',
       shot: { file: 'quoted-1.png', alt: 'The Project menu with Mark as Quoted',
         setup: 'quote-menu', clip: 'viewport',
         callouts: [
@@ -1083,11 +1264,11 @@ const HELP_GUIDES = [
 
 // ───────────────────────────────────────────────────────────────────────────
 { id: 'project-types', group: 'studies', title: 'Start a project: its type, blank or a sample',
-  where: 'Project ▸ New Project (the start screen), Project ▸ Project Type & Workspaces…', time: '3 min', phone: 'The start screen is a full-height sheet; the type dialog is the same',
+  where: 'File ▸ New Project (the start screen), File ▸ Project Type & Workspaces…', time: '3 min', phone: 'The start screen is a full-height sheet; the type dialog is the same',
   intro: 'The project type decides which workspace tabs you see, in the order you will use them. Start blank, or open the type’s sample to see a finished project calculated. Nothing is deleted when a workspace is hidden.',
   steps: [
     { title: 'Pick the type first',
-      html: '<strong>Project ▸ New Project</strong> opens the start screen. <strong>Reticulation</strong> is a township or site LV network sized by ADMD: site plan, Demand, street lighting, single line and quantities. <strong>Site and buildings</strong> is the whole site, or lighting design on its own: floor plans, spaces, single line, schedules, lighting, sports fields, road lighting, WiFi, CCTV and quantities, each study a tick (Sports fields and Road lighting start off; for lighting on its own, untick the electrical ones). <strong>Network / plant</strong> is substations and industrial networks: single line and interlocking. Each starts with an <strong>Overview</strong> tab that sums up the whole project. <strong>Create blank project</strong> shows the tabs you will get and opens on the first one.',
+      html: '<strong>File ▸ New Project</strong> opens the start screen. <strong>Reticulation</strong> is a township or site LV network sized by ADMD: site plan, Demand, street lighting, single line and quantities. <strong>Site and buildings</strong> is the whole site, or lighting design on its own: floor plans, spaces, single line, schedules, lighting, sports fields, road lighting, WiFi, CCTV and quantities, each study a tick (Sports fields and Road lighting start off; for lighting on its own, untick the electrical ones). <strong>Network / plant</strong> is substations and industrial networks: single line and interlocking. Each starts with an <strong>Overview</strong> tab that sums up the whole project. <strong>Create blank project</strong> shows the tabs you will get and opens on the first one.',
       shot: { file: 'project-types-1.png', alt: 'The start screen: three type cards, Start blank with the study ticks, the samples and recent projects',
         setup: 'type-new', clip: 'viewport',
         callouts: [
@@ -1101,7 +1282,7 @@ const HELP_GUIDES = [
     { title: 'Signing in',
       html: 'The first time you sign in, with no projects yet, the start screen greets you. After that, signing in opens the project you last had open. Untick <strong>When I sign in, open my last project</strong> on the start screen to get the start screen instead. Recent projects and <strong>Open project…</strong> are on its right.' },
     { title: 'Change it later',
-      html: 'Open <strong>Project ▸ Project Type &amp; Workspaces…</strong>. A project opened without a type shows the one its content implies. Tick any other workspace to add it to the tab strip; a Site and buildings project’s studies are ticks too, and its Overview and Floor plans are fixed.',
+      html: 'Open <strong>File ▸ Project Type &amp; Workspaces…</strong>. A project opened without a type shows the one its content implies. Tick any other workspace to add it to the tab strip; a Site and buildings project’s studies are ticks too, and its Overview and Floor plans are fixed.',
       shot: { file: 'project-types-2.png', alt: 'The Project type and workspaces dialog',
         setup: 'type-dialog', clip: 'viewport',
         callouts: [
@@ -1836,6 +2017,10 @@ HelpGuides.openGuide = function (id) {
 //   when   optional () => boolean; the link exists only while it is true
 // ─────────────────────────────────────────────────────────────────────────────
 const HELP_GUIDE_LINKS = [
+  { before: '#lp-x', guide: 'overhead-line' },
+  { before: '#lt-x', guide: 'overhead-line' },
+  { before: '.siw .modal-close', guide: 'site-setup' },
+  { host: '#spaces-workspace .sp-pills', guide: 'site-setup' },
   { host: '#sch-grid-head', guide: () => {
       const tab = typeof Schedules !== 'undefined' ? Schedules._tab : 'grid';
       if (tab === 'grid' && typeof SchMobile !== 'undefined' && SchMobile.isPhone()) return 'db-phone';

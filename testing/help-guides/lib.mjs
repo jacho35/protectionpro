@@ -105,7 +105,7 @@ export async function openBoardTab(page, id, tab) {
 
 // A small reticulation plan: minisub, three kiosks in a string, nine erven. Returns nothing.
 export async function seedPlan(page, { scale = 0.5 } = {}) {
-  await page.evaluate(() => Workspaces.setType('reticulation', []));
+  await page.evaluate(() => Workspaces.setType('retic', []));
   await page.evaluate(() => switchWorkspace('plan'));
   await page.waitForTimeout(600);
   await page.evaluate((scale) => {

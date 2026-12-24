@@ -123,7 +123,7 @@ const HelpCenter = {
       const a = e.target.closest('[data-help]');
       if (!a) return;
       e.preventDefault();
-      this.show(a.dataset.help);
+      this._go(a.dataset.help);
     });
     this._renderList();
     this.show(HELP_ARTICLES[0]?.id, { initial: true });
@@ -374,8 +374,14 @@ const HelpCenter = {
   open(id) {
     document.getElementById('help-modal').style.display = '';
     document.querySelector('.help-tab[data-tab="reference"]')?.click();
-    if (id) this.show(id);
+    if (id) this._go(id);
     else setTimeout(() => this._search?.focus(), 0);
+  },
+
+  // An article id, or a guide's (links between the two use the same attribute).
+  _go(id) {
+    if (!HELP_ARTICLES.some(a => a.id === id) && typeof HELP_GUIDES !== 'undefined' && HELP_GUIDES.some(g => g.id === id)) HelpGuides.openGuide(id);
+    else this.show(id);
   },
 
   // The tab was selected — build the list on first use.
@@ -617,7 +623,7 @@ const HelpType = {
     return `<h4>Your ${esc(t.label)} project</h4><p>${esc(t.desc)}</p>`
       + `<p class="ht-sub">Its tabs, in the order you work:</p><ul class="ht-tabs">${tabs}</ul>`
       + (guides ? `<p class="ht-sub">Read first:</p><div class="ht-guides">${guides}</div>` : '')
-      + `<p class="ht-more">Project › New opens the start screen with a sample for each type. Every guide and article is still under Guides and Calculations &amp; tools.</p>`;
+      + `<p class="ht-more">File › New opens the start screen with a sample for each type. Every guide and article is still under Guides and Calculations &amp; tools.</p>`;
   },
   render() {
     const el = document.getElementById('help-type-start');

@@ -6,11 +6,12 @@ const neighbourhood = createRequire(import.meta.url)('../unit/layout-fixture.js'
 
 // A reticulation plan with the curved 72-erf test neighbourhood: erf boundaries and five street centrelines, 0.25 m per plan pixel.
 async function seedNeighbourhood(page) {
-  await page.evaluate(() => { Workspaces.setType('reticulation', []); switchWorkspace('plan'); });
+  await page.evaluate(() => { Workspaces.setType('retic', []); switchWorkspace('plan'); });
   await page.waitForTimeout(700);
   await page.evaluate((fx) => {
     const pm = AppState.planMarkup, f = 0.25;
     pm.scale = { factor: f };
+    pm.settings.emptyDismissed = true; PlanMarkup.refreshEmptyState();
     fx.streets.forEach(s => pm.routes.push({ id: AppState.planGenId('pmrt'), type: 'street', fromId: null, toId: null, points: s.pts.map(p => ({ x: p[0] / f, y: p[1] / f })), cableType: '', curved: false, props: { name: s.name, width: 12 } }));
     fx.erven.forEach((e, i) => pm.elements.push({ id: AppState.planGenId('pmel'), type: 'erf', x: e.poly.reduce((a, p) => a + p[0], 0) / 4 / f, y: e.poly.reduce((a, p) => a + p[1], 0) / 4 / f, rotation: 0, name: String(i + 1), reticId: null, props: {}, boundary: e.poly.map(p => ({ x: p[0] / f, y: p[1] / f })) }));
   }, neighbourhood());
@@ -65,7 +66,7 @@ async function earthGrid(page) {
 
 // Road lighting: Street lighting ▸ Lighting design with a generic optic and a new design.
 const roadDesign = async (page, { sweep = false, optimise = false, spacing } = {}) => {
-  await page.evaluate(() => { Workspaces.setType('reticulation', []); switchWorkspace('streetlight'); });
+  await page.evaluate(() => { Workspaces.setType('retic', []); switchWorkspace('streetlight'); });
   await page.waitForTimeout(500);
   await page.click('[data-sl="view"][data-view="design"]');
   await page.waitForTimeout(600);
@@ -127,7 +128,137 @@ async function reticDemo(page) {
   await page.evaluate(() => Issues.refresh());
 }
 
+// A made-up survey (Y, X, level, code) for a 22 kV line with one bend, as a surveyor's point list.
+function surveyCsv() {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const route = [[0, 0], [520, 120], [980, -60]], level = (x, y) => 120 + x / 45 + 5 * Math.sin(x / 120) + y / 40, out = [];
+  const add = (code, x, y, dz = 0) => out.push(`${out.length + 1},${code},${(52000 - x).toFixed(3)},${(3751000 - y).toFixed(3)},${(level(x, y) + dz).toFixed(3)}`);
+  for (let s = 0; s < 2; s++) {
+    const [a, b] = [route[s], route[s + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
+    for (let d = 0; d <= L; d += 14) for (const o of [-45, -28, -12, 0, 12, 28, 45]) add('GR', a[0] + ux * d - uy * o + 6 * rnd() - 3, a[1] + uy * d + ux * o + 6 * rnd() - 3);
+  }
+  for (let o = -45; o <= 45; o += 9) { add('ER1', 300 - o * 0.225, 69 + o * 0.975); add('ER2', 307 - o * 0.225, 69 + o * 0.975); }
+  add('INV', 640, 75, -2.1);
+  return out.join('\n') + '\n';
+}
+const LINE_ROUTE = '52000, 3751000\n51480, 3750880\n51020, 3751060';
+async function openLine(page) {
+  await page.evaluate(() => {
+    Workspaces.setType('network', []); switchWorkspace('sld');
+    const l = Canvas.placeComponent('cable', 600, 400);
+    Object.assign(l.props, { name: 'Sample 22 kV line', voltage_kv: 22, length_km: 1.03, construction: 'overhead', overhead_type: 'acsr_hare', line_method: 'custom', line_conductors: 'A -1 9; B 1 9; C 0 10' });
+    window.__line = l.id; AppState.selectedIds = new Set([l.id]); Properties.show(l.id);
+  });
+  await page.waitForTimeout(500);
+}
+async function lineSurvey(page) {
+  await openLine(page);
+  await page.evaluate(() => LineProfile.open(AppState.components.get(window.__line)));
+  await page.waitForTimeout(600);
+  await page.setInputFiles('#lp-dxffile', { name: 'survey.csv', mimeType: 'text/csv', buffer: Buffer.from(surveyCsv()) });
+  await page.waitForSelector('#lt-route');
+  await page.fill('#lt-route', LINE_ROUTE);
+  await page.waitForTimeout(900);
+}
+async function linePlaced(page) {
+  await lineSurvey(page);
+  await page.click('#lt-ok');
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => {
+    const w = LineProfile._w;
+    w.zones.push({ from: 306, to: 316, place: 'road' });
+    w.objects.push({ name: 'Telephone line', kind: 'line', d: 700, height: 4, need: '' });
+    for (const [k, v] of Object.entries({ int_wind: 120, int_weight: 180, str_wind: 200, str_weight: 300, end_wind: 120, end_weight: 180 })) w.limits[k] = v;
+    LineProfile._rows(); LineProfile._changed(true);
+  });
+  await page.waitForTimeout(800);
+  await page.evaluate(() => {
+    document.getElementById('lp-auto').closest('details').open = true;
+    const h = document.querySelector('[data-auto="h"]'); if (h) { h.value = '9.5'; h.dispatchEvent(new Event('input', { bubbles: true })); h.dispatchEvent(new Event('change', { bubbles: true })); }
+    document.getElementById('lp-auto-go').click();
+  });
+  await page.waitForFunction(() => LineProfile._w.poles.length > 5 && LineProfile._res && LineProfile._res.spans.length === LineProfile._w.poles.length - 1, null, { timeout: 25000 });
+  await page.waitForTimeout(1200);
+}
+const line3d = async (page, mode) => {
+  await linePlaced(page);
+  await page.click('#lp-3dbtn');
+  await page.waitForTimeout(1500);
+  if (mode === 'pole') {
+    const k = await page.evaluate(() => Line3D._s.poles.findIndex(p => p.angle > 0));
+    for (let i = 0; i <= k; i++) { await page.click('button[data-l3="next"]'); await page.waitForTimeout(250); }
+    await page.waitForTimeout(900);
+  }
+};
+
+// The office-block sample with its first floor plan open on `ws`.
+async function office(page, ws) {
+  await page.evaluate(() => StartScreen.openSample('building'));
+  await page.waitForTimeout(2500);
+  await page.evaluate((w) => { switchWorkspace(w); }, ws);
+  await page.waitForTimeout(1500);
+}
+async function siteFromWizard(page) {
+  await page.evaluate(() => { Workspaces.setType('building', ['solar']); switchWorkspace('plan'); });
+  await page.waitForTimeout(600);
+  await page.evaluate(() => SiteWizard.create({ site: { w: 120, d: 80, fence: true }, buildings: [{ name: 'Office block', w: 30, d: 15, floors: 2, roof: 'flat' }, { name: 'Workshop', w: 25, d: 20, floors: 1, roof: 'gable' }], areas: [{ name: 'Car park', kind: 'carpark', w: 40, d: 25 }], pv: [], studies: { rooms: true, roofs: true } }));
+  await page.waitForTimeout(700);
+}
+async function solarRoofs(page, ground) {
+  await page.evaluate(() => { Workspaces.setType('building', ['solar']); switchWorkspace('solar'); });
+  await page.waitForTimeout(900);
+  await page.evaluate((ground) => {
+    AppState.planMarkup.scale = { factor: 0.05, unit: 'm' }; AppState.planMarkup.settings.emptyDismissed = true;
+    if (ground) PlanSolar.addGround([[0, 0], [1200, 0], [1200, 800], [0, 800]].map(([x, y]) => ({ x, y })));
+    else {
+      const a = PlanSolar.addRoof([[0, 0], [400, 0], [400, 240], [0, 240]].map(([x, y]) => ({ x, y }))); Object.assign(a, { name: 'Main roof', shape: 'gable', pitch: 25 });
+      const b = PlanSolar.addRoof([[450, 40], [640, 40], [640, 240], [450, 240]].map(([x, y]) => ({ x, y }))); Object.assign(b, { name: 'Garage', shape: 'mono', pitch: 12 });
+    }
+    Solar.set('roofShape', 'plan'); Solar.set('location', 'Cape Town');
+  }, ground);
+  if (!ground) await page.evaluate(() => PlanSolar._store().roofs.forEach(r => PlanSolarArray.place(r)));
+  await page.waitForTimeout(1500);
+  await page.evaluate(async () => { try { await Solar.recalculate(); } catch (_) { /* the picture shows it */ } });
+  await page.evaluate(() => { PlanMarkup.refreshEmptyState(); PlanMarkup.refreshProps(); SolarBar.render(); PlanEngine.resize(); PlanEngine.zoomFit(); PlanEngine.requestDraw({ all: true }); });
+  await page.waitForTimeout(1500);
+  await page.click('#plan-toolbar button:has-text("Fit")').catch(() => {});
+  await page.waitForTimeout(500);
+}
+
 export const SETUPS = {
+  'ohl-props': { run: openLine },
+  'ohl-survey': { run: lineSurvey, viewport: { width: 1500, height: 950 } },
+  'ohl-profile': { run: async (page) => { await linePlaced(page); await page.evaluate(() => { document.querySelector('.lp-side').scrollTop = 0; document.querySelector('.lp-main').scrollTop = 0; }); }, viewport: { width: 1500, height: 950 } },
+  'ohl-auto': { run: async (page) => { await linePlaced(page); await page.evaluate(() => document.getElementById('lp-auto').closest('details').scrollIntoView({ block: 'start' })); }, viewport: { width: 1500, height: 950 } },
+  'ohl-results': { run: async (page) => { await linePlaced(page); await page.evaluate(() => { document.getElementById('lp-res').scrollIntoView({ block: 'start' }); }); }, viewport: { width: 1500, height: 950 } },
+  'ohl-3d': { run: (page) => line3d(page), viewport: { width: 1500, height: 950 } },
+  'ohl-3d-pole': { run: (page) => line3d(page, 'pole'), viewport: { width: 1500, height: 950 } },
+
+  'site-wizard': { run: async (page) => { await page.evaluate(() => { Workspaces.setType('building', []); switchWorkspace('plan'); }); await page.waitForTimeout(600); await page.evaluate(() => { PlanMarkup.dismissEmpty(); SiteWizard.open(); }); await page.click('[data-sw="next"]'); await page.waitForTimeout(300); } },
+  'site-made': { run: async (page) => { await siteFromWizard(page); await page.evaluate(() => { PlanEngine.zoomFit(); PlanEngine.requestDraw({ all: true }); }); } },
+  'site-spaces': { run: async (page) => { await siteFromWizard(page); await page.evaluate(() => switchWorkspace('spaces')); await page.waitForTimeout(900); } },
+  'site-card': { run: async (page) => { await siteFromWizard(page); await page.evaluate(() => { PlanEngine.zoomFit(); const r = AppState.planMarkup.rooms.find(x => !x.kind || x.kind === 'room'); SpaceCard.open(r.id, 700, 330); }); } },
+
+  'wifi-map': { run: async (page) => { await office(page, 'wifi'); await page.click('[data-wf="autoplace"]'); await page.waitForTimeout(3500); await page.evaluate(() => PlanEngine.zoomFit()); await page.waitForTimeout(800); } },
+  'wifi-results': { run: async (page) => { await office(page, 'wifi'); await page.click('[data-wf="autoplace"]'); await page.waitForTimeout(3500); await page.click('[data-wf="view"][data-v="results"]'); await page.waitForTimeout(900); } },
+  'cctv-map': { run: async (page) => { await office(page, 'cctv'); await page.click('[data-ct="autoplace"]'); await page.waitForTimeout(3500); await page.evaluate(() => PlanEngine.zoomFit()); await page.waitForTimeout(800); } },
+  'cctv-results': { run: async (page) => { await office(page, 'cctv'); await page.click('[data-ct="autoplace"]'); await page.waitForTimeout(3500); await page.click('[data-ct="view"][data-v="results"]'); await page.waitForTimeout(900); } },
+
+  'solar-roofs': { run: (page) => solarRoofs(page) },
+  'solar-ground': { run: async (page) => {
+    await page.evaluate(() => { Workspaces.setType('building', ['solar']); switchWorkspace('plan'); });
+    await page.waitForTimeout(600);
+    await page.evaluate(() => SiteWizard.create({ site: { w: 75, d: 50, fence: true }, buildings: [], areas: [], pv: [{ name: 'Ground array 1', w: 60, d: 38 }], studies: { rooms: false, roofs: false } }));
+    await page.evaluate(() => switchWorkspace('solar'));
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => { PlanSolar._store().roofs.forEach(r => { if (!r.array) PlanSolarArray.place(r); }); });
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => { PlanEngine.resize(); PlanEngine.zoomFit(); PlanEngine.requestDraw({ all: true }); SolarBar.render(); });
+    await page.waitForTimeout(700);
+  } },
+  'solar-report': { run: async (page) => { await solarRoofs(page); await page.evaluate(() => SolarReport.open()); await page.waitForTimeout(1500); } },
+  'fire-dialog': { run: async (page) => { await office(page, 'plan'); await page.evaluate(() => (typeof PlanBdFireUI !== 'undefined' ? PlanBdFireUI : BdFireUI).open()); await page.waitForTimeout(1800); } },
+
   'overview': { run: async (page) => { await reticDemo(page); await page.evaluate(() => switchWorkspace('overview')); await page.waitForTimeout(600); }, viewport: { width: 1440, height: 760 } },
   'issues-float': { run: async (page) => { await reticDemo(page); await page.evaluate(() => Issues.open()); await page.waitForTimeout(600); }, viewport: { width: 1440, height: 760 } },
   'sld-palette': { run: async (page) => {
@@ -356,14 +487,14 @@ export const SETUPS = {
 
   'plan-layout': { run: async (page) => {
     await seedNeighbourhood(page);
-    await page.evaluate(() => { PlanTools.set('layout'); PlanLayoutUI.cfg().subs = [{ x: 600, y: 520 }]; PlanLayoutUI.run(); PlanLayoutUI.setStep(4); PlanEngine.zoomFit && PlanEngine.zoomFit(); document.querySelectorAll('.toast').forEach(t => t.remove()); });
+    await page.evaluate(() => { PlanTools.set('layout'); PlanLayoutUI.cfg().subs = [{ x: 600, y: 520 }]; PlanLayoutUI.admdConfirm(); PlanLayoutUI.run(); PlanLayoutUI.setStep(4); PlanEngine.zoomFit && PlanEngine.zoomFit(); document.querySelectorAll('.toast').forEach(t => t.remove()); });
     await page.waitForTimeout(600);
   } },
 
   'plan-layout-checks': { run: async (page) => {
     await seedNeighbourhood(page);
     await page.evaluate(() => {
-      PlanTools.set('layout'); PlanLayoutUI.cfg().subs = [{ x: 600, y: 520 }]; PlanLayoutUI.cfg().params.maxc = 45; PlanLayoutUI.run(); PlanLayoutUI.setStep(4); PlanEngine.zoomFit && PlanEngine.zoomFit();
+      PlanTools.set('layout'); PlanLayoutUI.cfg().subs = [{ x: 600, y: 520 }]; PlanLayoutUI.cfg().params.maxc = 45; PlanLayoutUI.admdConfirm(); PlanLayoutUI.run(); PlanLayoutUI.setStep(4); PlanEngine.zoomFit && PlanEngine.zoomFit();
       document.querySelector('#plan-props [data-ck]').click(); document.querySelectorAll('.toast').forEach(t => t.remove());
     });
     await page.waitForTimeout(600);
@@ -377,11 +508,12 @@ export const SETUPS = {
       PlanUI.renderPalette();
     });
     await page.click('.plan-pal-item[data-type="bd_socket"]');
+    await page.evaluate(() => PlanMarkup.dismissEmpty());
     await page.waitForTimeout(400);
   } },
 
   'demand-bulk': { run: async (page) => {
-    await page.evaluate(() => { Workspaces.setType('reticulation', []); switchWorkspace('retic'); });
+    await page.evaluate(() => { Workspaces.setType('retic', []); switchWorkspace('retic'); });
     await page.waitForTimeout(500);
     await page.click('button:has-text("Build")');
     await page.waitForTimeout(1200);
@@ -394,7 +526,7 @@ export const SETUPS = {
   } },
 
   'demand-mv': { run: async (page) => {
-    await page.evaluate(() => { Workspaces.setType('reticulation', []); switchWorkspace('retic'); });
+    await page.evaluate(() => { Workspaces.setType('retic', []); switchWorkspace('retic'); });
     await page.waitForTimeout(500);
     await page.click('button:has-text("Build")');
     await page.waitForTimeout(1000);
@@ -409,15 +541,17 @@ export const SETUPS = {
   } },
 
   'sl-circuit': { run: async (page) => {
-    await page.evaluate(() => { Workspaces.setType('reticulation', []); switchWorkspace('streetlight'); });
+    await page.evaluate(() => { Workspaces.setType('retic', []); switchWorkspace('streetlight'); });
     await page.waitForTimeout(500);
+    await page.click('[data-sl="view"][data-view="circuits"]');
     await page.click('button:has-text("+ New circuit")');
     await page.waitForTimeout(900);
   } },
 
   'sl-spur': { run: async (page) => {
-    await page.evaluate(() => { Workspaces.setType('reticulation', []); switchWorkspace('streetlight'); });
+    await page.evaluate(() => { Workspaces.setType('retic', []); switchWorkspace('streetlight'); });
     await page.waitForTimeout(500);
+    await page.click('[data-sl="view"][data-view="circuits"]');
     await page.click('button:has-text("+ New circuit")');
     await page.waitForTimeout(800);
     await page.evaluate(() => { document.querySelector('#streetlight-workspace table')?.scrollIntoView(); });
@@ -428,8 +562,9 @@ export const SETUPS = {
   } },
 
   'sl-quick': { run: async (page) => {
-    await page.evaluate(() => { Workspaces.setType('reticulation', []); switchWorkspace('streetlight'); });
+    await page.evaluate(() => { Workspaces.setType('retic', []); switchWorkspace('streetlight'); });
     await page.waitForTimeout(500);
+    await page.click('[data-sl="view"][data-view="circuits"]');
     await page.click('button:has-text("Quick calc")');
     await page.waitForTimeout(800);
   } },
@@ -526,7 +661,7 @@ export const SETUPS = {
 };
 
 async function reticEarthFault(page) {
-  await page.evaluate(() => { Workspaces.setType('reticulation', []); switchWorkspace('retic'); });
+  await page.evaluate(() => { Workspaces.setType('retic', []); switchWorkspace('retic'); });
   await page.waitForTimeout(500);
   const ids = await page.evaluate(() => {
     const lv = STANDARD_CABLES.filter(c => (c.voltage_kv || c.rated_voltage_kv || 0.4) <= 1 && /armou?red|xlpe|pvc/i.test(JSON.stringify(c)));

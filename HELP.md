@@ -1,12 +1,17 @@
 # ProtectionPro — Help & User Guide
 
-**Single Line Diagram Builder with IEC 60909 Fault Analysis & Load Flow**
+**Electrical design and power system studies: single-line diagrams, reticulation, sites and buildings, overhead lines**
+
+The help inside the app (**?** at the top right) is the full and current guide: step-by-step guides with pictures, and an article with the method behind each calculation. This file is an overview, with the main formulas.
 
 ---
 
 ## Table of Contents
 
 1. [Getting Started](#getting-started)
+   - [Project types and workspaces](#project-types-and-workspaces)
+   - [Site and buildings](#site-and-buildings)
+   - [Overhead lines](#overhead-lines)
 2. [Canvas & Navigation](#canvas--navigation)
 3. [Component Palette](#component-palette)
 4. [Drawing Connections](#drawing-connections)
@@ -30,20 +35,45 @@
 22. [Bill of Quantities & Rates](#bill-of-quantities--rates)
 23. [Keyboard Shortcuts](#keyboard-shortcuts)
 24. [Component Reference](#component-reference)
-25. [Roadmap — Future Features](#roadmap--future-features)
 
 ---
 
 ## Getting Started
 
-ProtectionPro is a browser-based single-line diagram (SLD) builder for power system analysis. Design your electrical network by dragging components onto the canvas, connecting them with wires, and running fault or load flow analysis.
+1. **File ▸ New Project** opens the start screen. Pick the project type, then start blank or open a sample.
+2. Work through the tabs from left to right. The button at the top right names the next step.
+3. For a single-line diagram: drag components from the palette, join their ports with wires, and set their ratings in the properties panel.
+4. Run a study from **Analyse**. The results show on the diagram and in the results panel.
+5. Open **⚠ issues** at the top to see everything that fails or needs attention.
+6. Press **Ctrl + K** to find any command or guide by name.
 
-**Basic workflow:**
-1. Drag components from the sidebar palette onto the canvas
-2. Connect component ports by clicking and dragging between them
-3. Configure component parameters in the properties panel
-4. Run Fault Analysis or Load Flow from the toolbar
-5. View results as on-diagram annotations and in the info panel
+### Project types and workspaces
+
+| Type | Tabs |
+|------|------|
+| Reticulation | Overview, Site plan, Demand, Street lighting, CCTV, Single-line, TCC, Quantities |
+| Site and buildings | Overview, Floor plans, Spaces, Single-line, TCC, Schedules, Lighting, WiFi, CCTV, Quantities. Sports fields, Road lighting and Solar PV when ticked |
+| Network / plant | Overview, Single-line, TCC, Interlocking |
+
+Change the type or its tabs under **File ▸ Project Type & Workspaces…**. A tab that holds data is never hidden.
+
+### Site and buildings
+
+- **Site wizard** (Floor plans) makes the buildings, floors, fence, outdoor areas and solar roofs from typed sizes.
+- **Spaces** lists every room and area on every floor. Set the use and ceiling height once. Lighting, WiFi, CCTV and fire detection read them.
+- **WiFi** and **CCTV** place access points and cameras, show the coverage, and count cable, ports, PoE and storage.
+- **Solar PV** lays out roofs and ground arrays and reports the yield.
+
+### Overhead lines
+
+Set a cable's construction to overhead line and pick a bare conductor (ACSR or AAAC) or low-voltage bundled conductor (ABC).
+
+- **Impedance and capacitance** from the library, a typical structure or your own conductor positions.
+- **Rating** at a 75 °C conductor and 30 °C ambient, or calculated for the line with the IEEE 738 heat balance.
+- **Check one span…** gives the sag and clearance of one level span.
+- **Line profile…** checks the whole line on its ground: sag, clearance to SANS 10280-1:2017, tension, wind and weight spans and uplift. The ground can come from typed points, a CSV file or a survey (DXF or point list). It can place the poles, show the line in 3D, and print a report with a stringing table.
+
+The line profile is for preliminary design. It does not check pole, stay or foundation strength, ice or broken conductors. Do the final design in a line design program.
 
 ---
 
@@ -971,23 +1001,21 @@ Click **Export PNG** to download the TCC chart as a high-resolution PNG image.
 
 ## Project Management
 
-### New Project
-Click **New** to start a fresh project. Warns if there are unsaved changes.
+The **File** menu holds the project commands.
 
-### Save
-Click **Save** or press **Ctrl/Cmd + S**. On first save, prompts for a project name. Saves to the database; if the backend is unavailable, automatically falls back to JSON file download.
-
-### Save As
-Click **Save As** to save a copy with a new name. Creates a new project entry in the database.
-
-### Open
-Click **Open** to browse saved projects from the database. The picker shows project names and last-modified dates. You can also delete projects from this dialog, or import from a JSON file.
+- **New Project**, **Open Project** and **Templates** start or open a project.
+- **Save** (Ctrl/Cmd + S) keeps the project on the server. The chip at the top right shows if your work is saved.
+- **Autosave** is off until you turn on the **Auto** switch beside the chip.
+- **History** (the clock beside the chip) lists the last 20 revisions. Pick one to compare it and restore it.
+- If someone saved a newer version, the app offers to combine the two, keep yours as a copy, or overwrite.
+- **Share** gives another user view or edit access.
+- **Account…** (top right) lists the AI apps you connected, and disconnects them.
 
 ---
 
 ## Settings & Libraries
 
-Click the **Settings** (gear) button to open the settings modal.
+**Settings…** is in the account menu (top right). The values of one project, such as base MVA and frequency, are under **File ▸ Project settings…**. The libraries are under **File ▸ Libraries…**.
 
 ### System Base Tab
 - **Base MVA** — System base power for all per-unit calculations (default: 100 MVA)
@@ -1054,7 +1082,7 @@ IEC 60909 Table 1 voltage factor *c* values for maximum and minimum short-circui
 
 ## Export & Reports
 
-Click the **Export** dropdown in the toolbar to access all export options.
+Open the **Output** menu on the single line. Diagrams also export as DXF, and **Drawing set** prints the single line on numbered sheets.
 
 ### Export Project (JSON)
 Downloads the full project as a `.json` file including all components, wires, settings, and analysis results. This file can be re-imported via Open → Import from JSON file.
@@ -1319,61 +1347,4 @@ Classes: Station, Intermediate, Distribution.
 
 ---
 
-## Roadmap — Future Features
-
-The following features are planned for upcoming releases of ProtectionPro:
-
-### Analysis & Simulation
-- **Asymmetrical fault analysis** — Full sequence component modelling (positive, negative, zero sequence) for detailed SLG, LLG, and LL fault calculations
-- **Arc flash analysis** — IEEE 1584 incident energy and arc flash boundary calculations
-- **Protection coordination** — Time-current curve (TCC) plotting, relay/fuse grading, coordination study with graphical TCC editor
-- **Harmonic analysis** — Harmonic load flow, THD calculations, filter design assistance
-- **Transient stability** — Dynamic simulation of generator swing curves, motor starting analysis
-- **Motor starting study** — Voltage dip calculations during DOL/star-delta/VFD motor starting
-- **Optimal power flow (OPF)** — Economic dispatch with voltage and thermal constraints
-- **Relay setting calculator** — Automated relay setting suggestions based on network configuration
-
-### Components & Modelling
-- **Overhead line model** — Conductor geometry, tower configuration, sag-tension parameters
-- **Auto-transformer model** — Three-winding and auto-transformer impedance models
-- **Reactor / Series compensator** — Shunt and series reactive elements
-- **Battery / Energy storage** — Battery model with charge/discharge characteristics
-- **Solar PV / Wind generator** — Renewable energy source models with inverter characteristics
-- **Variable frequency drives (VFD)** — Motor drive models with harmonic injection profiles
-- **Neutral earthing resistor (NER)** — Earthing system modelling for ground fault analysis
-- **Bus section / Bus coupler** — Dedicated bus section switch component
-
-### User Interface
-- **Undo / Redo** — Full history stack for all canvas operations
-- **Component grouping** — Group components into reusable blocks / sub-diagrams
-- **Multi-page diagrams** — Multiple sheets per project for large systems
-- **Print / Page layout** — Print-ready diagram output with title block, legend, and page borders
-- **Dark mode** — Full dark theme for the application
-- **Zoom to selection** — Frame selected components in the viewport
-- **Wire routing options** — Manual bend points, diagonal routing, spline curves
-- **Component mirroring** — Horizontal and vertical flip in addition to rotation
-- **Annotation text boxes** — Free-text notes and labels on the diagram
-- **Layer control** — Show/hide specific annotation layers independently
-
-### Reporting & Export
-- **DXF / DWG export** — Export diagrams in AutoCAD-compatible formats
-- **Compliance report** — IEC 60909 / IEEE 141 formatted analysis reports with standard references
-- **Setting schedule export** — Protection device settings in tabular format
-
-### Collaboration & Integration
-- **Multi-user editing** — Real-time collaboration on the same diagram
-- **Version history** — Track changes and revert to previous versions
-- **Import from external tools** — Import from PSS/E, ETAP, or PowerWorld formats
-- **REST API for automation** — Programmatic network building and batch analysis
-- **Template library** — Pre-built network templates (substation, industrial plant, residential)
-- **Cloud storage** — Project storage with user accounts and sharing
-
-### Standards & Compliance
-- **IEC 61850 mapping** — Logical node naming per IEC 61850 standards
-- **IEEE 242 (Buff Book)** — Protection and coordination per IEEE 242
-- **NEC / SANS 10142 compliance checks** — Automatic compliance verification
-- **Equipment duty validation** — Verify that equipment ratings exceed fault duties
-
----
-
-*ProtectionPro v1.0 — Built for power systems engineers.*
+Planned work is listed in `BACKLOG.md`.
