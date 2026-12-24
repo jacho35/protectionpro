@@ -466,6 +466,7 @@ const LightReport = {
       if (res && res.workplane) rows.push(['Illuminance min / max', `${f1(res.workplane.Emin, 1)} / ${f1(res.workplane.Emax, 1)} lx`]);
       if (res && res.walls) rows.push(['Walls / ceiling / floor mean', `${f1(res.walls.Em, 0)} / ${f1(res.ceiling.Em, 0)} / ${f1(res.floor.Em, 0)} lx`]);
       if (res && res.walls && res.walls.perEdge) for (const w of res.walls.perEdge) rows.push([`Wall ${w.edge} (${f1(w.length, 2)} m) Em / min / max`, `${f1(w.Em, 0)} / ${f1(w.Emin, 0)} / ${f1(w.Emax, 0)} lx`]);
+      if (res && res.stair && typeof StairLight !== 'undefined') for (const [k, v] of StairLight.rows(res)) rows.push([k, t(v)]);
       if (res && res.cylindrical) rows.push(['Cylindrical Ez (mean / min)', `${f1(res.cylindrical.Ez, 0)} / ${f1(res.cylindrical.Ezmin, 0)} lx`]);
       if (res && res.vertical) rows.push(['Vertical Ev min / avg / max', `${res.vertical.Evmin} / ${res.vertical.Evavg} / ${res.vertical.Evmax} lx over ${res.length} m`]);
       if (res && res.kind === 'property' && it.kind === 'obtrusive') {
@@ -512,7 +513,8 @@ const LightReport = {
             const nb = (sc.objects || []).filter(o => o.blocks !== false).length, no = (sc.openings || []).length;
             return nb || no ? `${nb} object${nb === 1 ? '' : 's'} casting shadows, ${no} window${no === 1 ? '' : 's'} / door${no === 1 ? '' : 's'} (no daylight)` : 'no furniture, windows or doors entered';
           })()}`],
-          ['UGR', 'CIE 117 at the middle of each wall, eye 1.2 m, initial luminaire flux']);
+          res && res.stair ? ['Staircase', `${res.stair.risers} risers of ${Math.round(res.stair.riser * 1000)} mm, going ${Math.round(res.stair.going * 1000)} mm, flight ${res.stair.width.toFixed(2)} m wide; light on the treads and landings, with the flights and fittings of the floors next to this one. No balustrades. UGR not calculated`]
+            : ['UGR', 'CIE 117 at the middle of each wall, eye 1.2 m, initial luminaire flux']);
         if (L.emerg !== 'none') a.push(['Emergency', L.emerg === 'open' ? 'Checked as an open (anti-panic) area' : 'Checked as a high-risk task area']);
       } else if (it.kind === 'outdoor') {
         const L = AreaCalc.readArea(it.room);

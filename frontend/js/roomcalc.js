@@ -38,6 +38,22 @@ const RoomCalc = {
     return k !== 'emergency' && k !== 'exit' && k !== 'floodlight' && k !== 'area';
   },
 
+  hasPhoto(el) { return !!(el.props && el.props.photoId && PhotoLib.get(el.props.photoId)); },
+  // One fitting of a request (metres, y up).
+  lumOf(el, f) {
+    const pr = el.props || {};
+    return {
+      id: el.id, x: +(el.x * f).toFixed(4), y: +(-el.y * f).toFixed(4), photometryId: pr.photoId,
+      mount: pr.mount || 'recessed', drop: Number(pr.drop) || 0, rotate: -(el.rotation || 0),
+      mountH: Number(pr.hangH) > 0 ? Number(pr.hangH) : undefined, tilt: pr.mount === 'wall' ? (Number(pr.wallAim) || 0) : undefined,
+      fluxPct: pr.fluxPct != null && pr.fluxPct !== '' ? Number(pr.fluxPct) : 100,
+      lumens: Number(pr.lumens) > 0 ? Number(pr.lumens) : undefined,
+      watts: Number(pr.watts) > 0 ? Number(pr.watts) : undefined,
+    };
+  },
+  // Every fitting of a room's request, with those of the other floors of a stair.
+  _allLums(req) { return req.luminaires.concat(...((req.stair && req.stair.levels) || []).map(l => l.luminaires.concat(l.emerg))); },
+
   // Request for one room (metres, y up) + the photometry it needs.
   buildRoom(room, f) {
     const pm = AppState.planMarkup;
@@ -50,14 +66,7 @@ const RoomCalc = {
       if (!PlanEngine._pointInPoly({ x: el.x, y: el.y }, P)) continue;
       const pr = el.props || {};
       if (!pr.photoId || !PhotoLib.get(pr.photoId)) { skipped.push(el.name || el.id); continue; }
-      lums.push({
-        id: el.id, x: +(el.x * f).toFixed(4), y: +(-el.y * f).toFixed(4), photometryId: pr.photoId,
-        mount: pr.mount || 'recessed', drop: Number(pr.drop) || 0, rotate: -(el.rotation || 0),
-        mountH: Number(pr.hangH) > 0 ? Number(pr.hangH) : undefined, tilt: pr.mount === 'wall' ? (Number(pr.wallAim) || 0) : undefined,
-        fluxPct: pr.fluxPct != null && pr.fluxPct !== '' ? Number(pr.fluxPct) : 100,
-        lumens: Number(pr.lumens) > 0 ? Number(pr.lumens) : undefined,
-        watts: Number(pr.watts) > 0 ? Number(pr.watts) : undefined,
-      });
+      lums.push(this.lumOf(el, f));
     }
     return {
       req: {
@@ -69,6 +78,7 @@ const RoomCalc = {
         luminaires: lums,
         // objects, windows / doors and calculation surfaces from the 3D view
         ...((typeof Light3D !== 'undefined' && Light3D.requestParts(room, f)) || {}),
+        ...(typeof StairLight !== 'undefined' && StairLight.on(room) ? { stair: StairLight.request(room) } : {}),   // treads and landings instead of a flat floor
       },
       skipped,
     };
@@ -82,7 +92,7 @@ const RoomCalc = {
     if (!f) return '';
     const b = this.buildRoom(room, f).req;
     const web = {};
-    for (const l of b.luminaires) { const p = PhotoLib.get(l.photometryId); if (p) web[l.photometryId] = [p.lumens, p.watts, p.name]; }
+    for (const l of this._allLums(b)) { const p = PhotoLib.get(l.photometryId); if (p) web[l.photometryId] = [p.lumens, p.watts, p.name]; }
     return JSON.stringify([b, web]);
   },
 
@@ -105,7 +115,7 @@ const RoomCalc = {
     if (this._busy) return;
     const built = list.map(r => ({ room: r, ...this.buildRoom(r, f) })).filter(b => b.req.luminaires.length || true);
     const photometry = {};
-    for (const b of built) for (const l of b.req.luminaires) photometry[l.photometryId] = PhotoLib.get(l.photometryId);
+    for (const b of built) for (const l of this._allLums(b.req)) photometry[l.photometryId] = PhotoLib.get(l.photometryId);
     this._busy = true;
     RoomCalc.busy(true, 'Calculating lighting…');
     let out;
@@ -145,7 +155,7 @@ const RoomCalc = {
     const res = r.res, cur = r.sig === this.signature(room);
     const fmt = (c) => {
       const v = c.value;
-      const val = (c.unit === 'lx') ? Math.round(v) : (c.key === 'uo' ? v.toFixed(2) : v.toFixed(1));
+      const val = v >= 1e8 ? '∞' : (c.unit === 'lx') ? (v < 10 ? v.toFixed(1) : Math.round(v)) : (c.key === 'uo' ? v.toFixed(2) : v.toFixed(1));
       const cls = c.pass === true ? '#1d6b3a' : c.pass === false ? '#a61b1b' : '#616e7c';
       return `<tr><td>${escHtml(c.label)}</td><td style="text-align:right;font-family:monospace">${val}</td>
         <td style="text-align:right;color:var(--text-muted);font-family:monospace">${c.op === '>=' ? '≥' : '≤'} ${c.req}</td>
@@ -158,6 +168,7 @@ const RoomCalc = {
       <div style="font-size:12px;color:var(--text-muted);margin:6px 0">${res.luminaires} fitting${res.luminaires === 1 ? '' : 's'} · grid ${wp.step} m, ${wp.n} points · Emin ${Math.round(wp.Emin || 0)} / Emax ${Math.round(wp.Emax || 0)} lx · ${res.power.wm2} W/m²${res.power.wm2per100lx != null ? ` · ${res.power.wm2per100lx} W/m²/100 lx` : ''}${res.cylindrical ? ` · Ēz ${Math.round(res.cylindrical.Ez)} lx` : ''}</div>
       ${(() => { const en = RoomLighting.energy(room, res); return en ? `<div style="font-size:12px;margin:2px 0">LENI <b>${en.leni.toFixed(1)}</b> kWh/m²·yr · ${en.kwh.toFixed(0)} kWh/yr${en.lpdPass == null ? '' : ` · <span style="color:${en.lpdPass ? '#1d6b3a' : '#a61b1b'};font-weight:600">${en.wm2.toFixed(1)} W/m² ${en.lpdPass ? '≤' : '>'} ${en.lpd} limit</span>`}</div>` : ''; })()}
       ${(() => { const W = this.wallRows(res); return W.length ? `<div style="font-size:12px;margin:6px 0 2px;font-weight:600">Walls (lx)</div><table style="width:100%;font-size:12px;border-collapse:collapse"><thead><tr style="color:var(--text-muted);text-align:right"><th style="text-align:left;font-weight:400">Wall</th><th style="font-weight:400">Length m</th><th style="font-weight:400">Ēm</th><th style="font-weight:400">Emin</th><th style="font-weight:400">Emax</th></tr></thead><tbody>${W.map(w => `<tr style="text-align:right;font-family:monospace"><td style="text-align:left">W${w.edge}</td><td>${w.length.toFixed(2)}</td><td>${Math.round(w.Em)}</td><td>${Math.round(w.Emin)}</td><td>${Math.round(w.Emax)}</td></tr>`).join('')}</tbody></table><div style="font-size:11px;color:var(--text-muted)">W1 starts at the first outline edge. The labels on the plan use the same numbers.</div>` : ''; })()}
+      ${typeof StairLight !== 'undefined' && res.stair ? `<table style="width:100%;font-size:12px;border-collapse:collapse;margin:4px 0"><tbody>${StairLight.rows(res).map(([k, v]) => `<tr><td>${escHtml(k)}</td><td style="text-align:right">${escHtml(v)}</td></tr>`).join('')}</tbody></table>` : ''}
       ${this.refHtml(room, res)}
       ${(res.warnings || []).concat(res.notes || []).map(w => `<div style="font-size:11px;color:#8a5a00">${escHtml(w)}</div>`).join('')}
       ${btn}</div>`;
@@ -195,6 +206,7 @@ const RoomCalc = {
     if (!f) { UI.alert('Calibrate the plan first — the layout needs real distances.'); return; }
     const ph = PhotoLib.get(lumId);
     if (!ph) { UI.toast('Pick a luminaire from the library first (Luminaire library on the Lighting tab).', 'info'); return; }
+    if (typeof StairLight !== 'undefined' && StairLight.on(room)) { UI.toast('Suggested layouts are for level rooms. Place the fittings of a stair by hand, over the landings and on the walls, then calculate.', 'info', 7000); return; }
     const { req } = this.buildRoom(room, f);
     req.luminaires = [];
     if (UI.setBusy) UI.setBusy(true, 'Finding layouts…');
@@ -374,6 +386,7 @@ const RoomCalc = {
 
   draw(ctx, zoom) {
     this._sync();
+    if (typeof StairLight !== 'undefined') StairLight.drawPlan(ctx, zoom);
     if (typeof Light3D !== 'undefined') Light3D.drawPlan(ctx, zoom);   // objects, windows, doors from the 3D view
     const on = this.shown();
     if (typeof SportsCalc !== 'undefined') SportsCalc.draw(ctx, zoom, on);   // masts always; the pitch grid with the results

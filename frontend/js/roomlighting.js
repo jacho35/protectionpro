@@ -186,7 +186,8 @@ const RoomLighting = {
     const num = (key, label, unit, step, extra) => `<label class="plan-field"><span>${label}</span>
       <input type="number" data-rl="${escHtml(key)}" value="${escHtml(L[key])}" step="${step}" ${extra || ''} style="width:100%"><small>${unit}</small></label>`;
     const step = typeof LightingWS !== 'undefined' ? LightingWS.step : 'results';
-    const tab = this.TABS.some(t => t[0] === this.tab) ? this.tab : 'targets';
+    const stair = typeof StairLight !== 'undefined' && StairLight.offered(room), tabs = stair ? this.TABS.concat([['stair', 'Stair']]) : this.TABS;
+    const tab = tabs.some(t => t[0] === this.tab) ? this.tab : 'targets';
     let pane = '';
     if (tab === 'targets') pane = `${this.standardSelect()}
       <label class="plan-field"><span>Task</span><select data-rl="task" style="width:100%">${opts}</select></label>
@@ -214,16 +215,17 @@ const RoomLighting = {
         </div>
         <div style="font-size:11px;color:var(--text-muted)">LENI by the EN 15193-1 quick method, without parasitic and emergency standby energy. Enter the power-density limit from your regulation (e.g. SANS 10400-XA) to have it checked.</div>
         ${(() => { const r = typeof RoomCalc !== 'undefined' && RoomCalc.results[room.id]; const en = r && this.energy(room, r.res); return en ? `<div class="rl-energy-out">LENI <b>${en.leni.toFixed(1)}</b> kWh/m²·yr · ${en.kwh.toFixed(0)} kWh/yr</div>` : ''; })()}`;
+    else if (tab === 'stair') pane = StairLight.panel(room);
     else pane = typeof EmergCalc !== 'undefined' ? EmergCalc.roomSection(room) : '';
     // The block for the step you are on: layouts while placing luminaires, the checks with the results.
     const block = step === 'fit' ? (typeof RoomCalc !== 'undefined' ? RoomCalc.layoutHtml(room) : '')
       : step === 'results' ? `${typeof RoomCalc !== 'undefined' ? RoomCalc.resultHtml(room) : ''}
-        <div class="plan-btn-row" style="margin-top:6px">${typeof LightSection !== 'undefined' ? '<button type="button" class="plan-btn" data-lw-goview="section">Section</button>' : ''}${typeof Light3D !== 'undefined' ? '<button type="button" class="plan-btn" data-rl-3d>3D</button>' : ''}</div>` : '';
+        <div class="plan-btn-row" style="margin-top:6px">${typeof LightSection !== 'undefined' && !(stair && StairLight.on(room)) ? '<button type="button" class="plan-btn" data-lw-goview="section">Section</button>' : ''}${typeof Light3D !== 'undefined' ? '<button type="button" class="plan-btn" data-rl-3d>3D</button>' : ''}</div>` : '';
     return `<div class="rl-room" data-rl-room="${escHtml(room.id)}">
       <div class="plan-props-title" style="font-size:13px">Lighting${area != null ? ` — ${(area).toFixed(1)} m²` : ''}</div>
       ${this.typeSelect(room)}
       ${block ? `<div class="rl-step-block">${block}</div>` : ''}
-      <div class="rl-tabs" role="tablist" aria-label="Room settings">${this.TABS.map(([k, n]) => `<button type="button" role="tab" class="rl-tab${k === tab ? ' on' : ''}" aria-selected="${k === tab}" data-rl-tab="${k}">${n}</button>`).join('')}</div>
+      <div class="rl-tabs" role="tablist" aria-label="Room settings">${tabs.map(([k, n]) => `<button type="button" role="tab" class="rl-tab${k === tab ? ' on' : ''}" aria-selected="${k === tab}" data-rl-tab="${k}">${n}</button>`).join('')}</div>
       <div class="rl-pane" role="tabpanel">${pane}</div>
     </div>`;
   },
@@ -303,6 +305,18 @@ const RoomLighting = {
       facadeRho: 'Reflectance of the building facade (0–1) to check its average luminance Lb = ρ·Ev/π. 0 when the line is not a facade.',
       roadClass: 'Lighting class of the road the drivers are on. Sets the adaptation luminance the 15 % TI limit is based on (EN 12464-2 Table 5).',
     },
+    st: {
+      type: 'Calculate this room as a staircase: the light on its treads and landings, with the shadows of the flights and the fittings of the floors next to it.',
+      dir: 'The way the first flight climbs from this floor, on the plan. The blue arrow on the plan shows it.',
+      turn: 'Going up, which way you turn on the half landing to take the second flight.',
+      risers: 'Risers from this floor to the next, both flights together. A half-landing stair puts half in each flight.',
+      going: 'Depth of a tread from nosing to nosing, in metres.',
+      width: 'Width of one flight in metres. Blank = half the stairwell less a 100 mm gap (two flights), or the whole width (one flight).',
+      start: 'Depth of the landing at this floor, in metres. Blank = the space left is shared equally by the two landings.',
+      waist: 'Thickness of the sloping slab under the steps, in metres.',
+      slab: 'Thickness of the landings, in metres.',
+      goes: 'On the top floor only the landing is calculated: the flight that comes up belongs to the floor below.',
+    },
     em: {
       width: 'Clear width of the escape route in metres. Sets the band either side of the centre line over which emergency illuminance is checked.',
       mf: 'Maintenance factor (0.3–1) for the emergency fittings: the share of light still delivered at the end of the battery duration.',
@@ -370,6 +384,7 @@ const RoomLighting = {
       set(c, d.rl !== undefined ? T.rl[d.rl] : d.ac !== undefined ? T.ac[d.ac] : d.sf !== undefined ? T.sf[d.sf] : d.ob !== undefined ? T.ob[d.ob] : T.em[d.em]);
     });
     for (const [attr, tip] of Object.entries(T.misc)) root.querySelectorAll('[' + attr + ']').forEach(c => set(c, tip));
+    root.querySelectorAll('[data-st]').forEach(c => set(c, T.st[c.dataset.st]));
     root.querySelectorAll('[data-key]').forEach(c => {
       const k = c.dataset.key;
       set(c, k === 'name' ? T.key.name : itemType === 'bd_light' ? T.key[k] : (k === 'symScale' ? T.key[k] : null));
@@ -384,6 +399,7 @@ const RoomLighting = {
     if (typeof SportsCalc !== 'undefined') SportsCalc.bind(propsEl);
     if (typeof ObtrusiveCalc !== 'undefined') ObtrusiveCalc.bind(propsEl);
     if (typeof RoomSection !== 'undefined') RoomSection.bind(propsEl);
+    if (typeof StairLight !== 'undefined') StairLight.bind(propsEl);
     if (this._bound || !propsEl) return;
     this._bound = true;
     const commit = (fn) => {

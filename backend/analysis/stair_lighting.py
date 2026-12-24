@@ -1,0 +1,412 @@
+"""Staircase lighting — the light on the treads and landings of a straight or half-landing stair.
+
+A stair room is one floor's part of a stairwell. The well is built as it stands:
+every step a solid block, the landings slabs, and the flights of the storey
+below, this storey and the storey above, with the fittings drawn on each of
+those floors. Direct light, shadows and interreflection then come from the room
+engine (room_lighting.py): steps and slabs are its boxes, so a flight overhead
+shades the flight under it and light passes through the open well between them.
+
+Reported for the storey that starts on this floor (its landing, the flight or
+flights up, the half landing; on the top floor its landing only):
+  • Ēm, Emin and U₀ on the walking surfaces, on a plan grid at the height of the
+    tread or landing at each point, full width (no wall zone);
+  • SANS 10400-T:2024 4.30.1 — mean on a plane 100 mm above them, ≥ 50 lx (when
+    the project's standard is SANS);
+  • emergency light along the middle of the flights and landings: direct light
+    only, shadows included, ≥ 1 lx and Emax / Emin ≤ 40 (EN 1838 4.2, SANS
+    10114-2 5.2, SANS 10400-T 4.30.12). Horizontal illuminance on the surface.
+UGR is not calculated (its observer positions are for level rooms).
+
+Local frame: u along the first flight going up, v to its left; the outline's
+extent along u and v is the well. Half landing: the first flight runs along one
+side, the second comes back along the other, `turn` says which way one turns
+going up. A storey has `risers` risers; a half-landing stair splits them in two
+(the first flight takes the odd one). Balustrades and handrails are not modelled.
+
+Request (a room of /room-lighting with `stair`): { type:'half'|'straight',
+turn:'left'|'right', dir (deg CCW from +x, up the first flight), risers, going,
+width, start (depth of the floor landing), waist, slab, standard, levels:[{ z,
+up (height to the next floor, 0 = top), ceilH, here, luminaires:[…as a room…],
+emerg:[… + emergPct] }] }. `levels` holds the floors next to this one.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from . import room_lighting as RL
+from .room_lighting import _f
+
+FIRE_H = 0.1            # m above the tread, SANS 10400-T 4.30.1
+FIRE_LX = 50.0
+EMERG_LX = 1.0
+EMERG_RATIO = 40.0
+_EPS = 1e-6
+
+
+class Stair:
+    """The shape of one stairwell in its local frame."""
+
+    def __init__(self, s: dict, P: np.ndarray, name: str):
+        self.type = "straight" if s.get("type") == "straight" else "half"
+        self.dir = _f(s.get("dir"), 0.0)
+        a = math.radians(self.dir)
+        self.cu, self.su = math.cos(a), math.sin(a)
+        Q = self._turned(P)
+        self.o = Q.min(axis=0)
+        self.Lu, self.Lv = (Q.max(axis=0) - self.o)
+        self.P = Q - self.o
+        self.n = int(min(max(round(_f(s.get("risers"), 18)), 2), 60))
+        self.g = min(max(_f(s.get("going"), 0.28), 0.1), 1.0)
+        self.left = s.get("turn") != "right"
+        self.waist = min(max(_f(s.get("waist"), 0.15), 0.02), 0.5)
+        self.slab = min(max(_f(s.get("slab"), 0.2), 0.02), 0.6)
+        half = self.type == "half"
+        self.n1 = int(math.ceil(self.n / 2)) if half else self.n
+        self.n2 = self.n - self.n1
+        wmax = self.Lv / 2.0 if half else self.Lv
+        w = _f(s.get("width"), 0.0)
+        self.w = w if w > 0 else (wmax - 0.05 if half else wmax)
+        if self.w > wmax + 0.02:
+            raise ValueError(f"{name}: a flight of {self.w:.2f} m does not fit, the stairwell is {self.Lv:.2f} m wide")
+        self.w = min(self.w, wmax)
+        run = (self.n1 - 1) * self.g
+        st = _f(s.get("start"), 0.0)
+        self.start = st if st > 0 else (self.Lu - run) / 2.0
+        self.end = self.start + run                       # where the first flight meets its upper landing
+        if self.start < 0.3 or self.Lu - self.end < 0.3:
+            raise ValueError(f"{name}: {self.n1 - 1} goings of {self.g * 1000:.0f} mm are {run:.2f} m long, "
+                             f"too long with the landings for a stairwell of {self.Lu:.2f} m")
+        self.back = self.end - (self.n2 - 1) * self.g if half else self.start   # where the second flight arrives
+        # v ranges of the flights
+        if not half:
+            m = (self.Lv - self.w) / 2.0
+            self.va, self.vb = (m, m + self.w), None
+        elif self.left:
+            self.va, self.vb = (0.0, self.w), (self.Lv - self.w, self.Lv)
+        else:
+            self.va, self.vb = (self.Lv - self.w, self.Lv), (0.0, self.w)
+
+    def _turned(self, P):
+        P = np.asarray(P, float)
+        return np.stack([P[..., 0] * self.cu + P[..., 1] * self.su, -P[..., 0] * self.su + P[..., 1] * self.cu], axis=-1)
+
+    def local(self, x, y):
+        q = self._turned(np.stack([np.asarray(x, float), np.asarray(y, float)], axis=-1)) - self.o
+        return q[..., 0], q[..., 1]
+
+    # ── walking surfaces ──
+    def steps(self, up):
+        """Treads of a storey `up` high: (u0, u1, v0, v1, top above the floor, +1 / −1 the way it climbs)."""
+        r, out = up / self.n, []
+        for k in range(1, self.n1):
+            out.append((self.start + (k - 1) * self.g, self.start + k * self.g, *self.va, k * r, 1))
+        for k in range(1, self.n2):
+            out.append((self.end - k * self.g, self.end - (k - 1) * self.g, *self.vb, (self.n1 + k) * r, -1))
+        return out
+
+    def landings(self, arrive):
+        """Rectangles of a floor's own landing. `arrive`: a flight comes up to this floor."""
+        L = [(0.0, self.start, 0.0, self.Lv)]
+        if self.type == "straight":
+            L.append((self.end, self.Lu, 0.0, self.Lv))
+        elif arrive and self.back > self.start + _EPS:
+            L.append((self.start, self.back, *self.vb))
+        return L
+
+    def half(self, up):
+        return (self.end, self.Lu, 0.0, self.Lv, self.n1 * up / self.n) if self.type == "half" else None
+
+    def walk(self, u, v, up, arrive):
+        """Height of the walking surface above the floor (nan = open well) and its part: 0 floor landing,
+        1… the treads in climbing order, −1 the half landing."""
+        z = np.full(np.shape(u), np.nan)
+        part = np.zeros(np.shape(u), int)
+        for a, b, c, d in self.landings(arrive):
+            m = (u >= a - _EPS) & (u <= b + _EPS) & (v >= c - _EPS) & (v <= d + _EPS)
+            z[m] = 0.0
+        if up > 0:
+            for i, (a, b, c, d, t, _) in enumerate(self.steps(up)):
+                m = (u >= a) & (u < b) & (v >= c - _EPS) & (v <= d + _EPS)
+                z[m], part[m] = t, i + 1
+            h = self.half(up)
+            if h:
+                m = (u >= h[0]) & (v >= h[2] - _EPS) & (v <= h[3] + _EPS)
+                z[m], part[m] = h[4], -1
+        return z, part
+
+    def route(self, up):
+        """The middle of the way up, [n, 3] (z above the floor), a point at least every 0.25 m."""
+        mid = lambda r: (r[0] + r[1]) / 2.0
+        if up <= 0:
+            pts = [(self.start / 2.0, 0.1 * self.Lv), (self.start / 2.0, 0.9 * self.Lv)]
+        elif self.type == "straight":
+            pts = [(min(0.3, self.start / 2.0), mid(self.va)), (self.end - _EPS, mid(self.va))]
+        else:
+            ul, uh = self.start / 2.0, (self.end + self.Lu) / 2.0
+            pts = [(ul, mid(self.vb)), (ul, mid(self.va)), (uh, mid(self.va)), (uh, mid(self.vb)), (self.back + 0.02, mid(self.vb))]
+        out = []
+        for (a, b), (c, d) in zip(pts, pts[1:]):
+            m = max(int(math.ceil(math.hypot(c - a, d - b) / (min(self.g / 2.0, 0.25)))), 1)
+            out += [(a + (c - a) * i / m, b + (d - b) * i / m) for i in range(m)]
+        return np.array(out + [pts[-1]])
+
+
+def _blocks(st: Stair, levels, zb):
+    """The solids of the well as the room engine's boxes, and the rectangles that can be seen."""
+    boxes, rects = [], []
+
+    def box(u0, u1, v0, v1, z0, z1):
+        z0 = max(z0, 0.0)
+        if u1 - u0 > 1e-3 and v1 - v0 > 1e-3 and z1 - z0 > 1e-3:
+            boxes.append({"id": len(boxes), "cx": (u0 + u1) / 2, "cy": (v0 + v1) / 2, "w": u1 - u0, "d": v1 - v0, "rot": 0, "z0": z0, "h": z1 - z0})
+
+    def rect(c, n, eu, ev):                              # centre, normal, half extents
+        rects.append((np.array(c, float), np.array(n, float), np.array(eu, float), np.array(ev, float)))
+
+    def slab(u0, u1, v0, v1, top):
+        t0 = top - st.slab
+        box(u0, u1, v0, v1, t0, top)
+        cu, cv, hu, hv, cz, hz = (u0 + u1) / 2, (v0 + v1) / 2, (u1 - u0) / 2, (v1 - v0) / 2, (t0 + top) / 2, st.slab / 2
+        rect((cu, cv, top), (0, 0, 1), (hu, 0, 0), (0, hv, 0))
+        rect((cu, cv, t0), (0, 0, -1), (hu, 0, 0), (0, hv, 0))
+        for s in (-1, 1):
+            rect((cu + s * hu, cv, cz), (s, 0, 0), (0, hv, 0), (0, 0, hz))
+            rect((cu, cv + s * hv, cz), (0, s, 0), (hu, 0, 0), (0, 0, hz))
+
+    for i, L in enumerate(levels):
+        z = L["z"] - zb
+        if z > 1e-6:                                      # the lowest floor is the floor of the well
+            for a, b, c, d in st.landings(True):
+                slab(a, b, c, d, z)
+        if L["up"] <= 0:
+            continue
+        r = L["up"] / st.n
+        wv = st.waist * math.hypot(r, st.g) / st.g        # the waist measured upright
+        h = st.half(L["up"])
+        if h:
+            slab(h[0], h[1], h[2], h[3], z + h[4])
+        for u0, u1, v0, v1, t, s in st.steps(L["up"]):
+            top, bot = z + t, z + t - r - wv
+            box(u0, u1, v0, v1, bot, top)
+            cu, cv, hu, hv = (u0 + u1) / 2, (v0 + v1) / 2, (u1 - u0) / 2, (v1 - v0) / 2
+            front, rear = (u0, u1) if s > 0 else (u1, u0)
+            rect((cu, cv, top), (0, 0, 1), (hu, 0, 0), (0, hv, 0))
+            rect((front, cv, top - r / 2), (-s, 0, 0), (0, hv, 0), (0, 0, r / 2))
+            if bot > 1e-3:
+                rect((cu, cv, bot), (0, 0, -1), (hu, 0, 0), (0, hv, 0))
+            lo, hi = max(bot, 0.0), max(bot + r, 0.0)
+            if hi - lo > 1e-3:
+                rect((rear, cv, (lo + hi) / 2), (s, 0, 0), (0, hv, 0), (0, 0, (hi - lo) / 2))
+            lo = max(bot, 0.0)
+            for k in (-1, 1):
+                rect((cu, cv + k * hv, (lo + top) / 2), (0, k, 0), (hu, 0, 0), (0, 0, (top - lo) / 2))
+    return boxes, rects
+
+
+def _mesh(room, rects, rho):
+    """The seen faces of the steps and slabs as patches; what lies in a wall or against another block is left out."""
+    def run(cs, add):
+        size = max(cs, 0.42)
+        for c, n, eu, ev in rects:
+            lu, lv = 2 * np.linalg.norm(eu), 2 * np.linalg.norm(ev)
+            nu, nv = max(int(math.ceil(lu / size)), 1), max(int(math.ceil(lv / size)), 1)
+            U, V = np.meshgrid((np.arange(nu) + 0.5) / nu * 2 - 1, (np.arange(nv) + 0.5) / nv * 2 - 1)
+            p = c[None, :] + U.ravel()[:, None] * eu[None, :] + V.ravel()[:, None] * ev[None, :]
+            q = p + n[None, :] * 1e-2
+            keep = RL._pip(room.P, q[:, 0], q[:, 1]) & (q[:, 2] > 0) & (q[:, 2] < room.H) & ~RL._in_boxes(room, q[:, 0], q[:, 1], q[:, 2])
+            if keep.any():
+                add(p[keep], n, lu * lv / (nu * nv), rho["f"] if n[2] > 0.5 else rho["c"] if n[2] < -0.5 else rho["w"], 3, eu / nu, ev / nv, 0)
+    return run
+
+
+def _fittings(st: Stair, room, levels, zb, H, key, warnings):
+    """Each floor's fittings at their real height in the well, as pendants or wall fittings of the room engine."""
+    out = []
+    for i, L in enumerate(levels):
+        z0 = L["z"] - zb
+        for it in L.get(key) or []:
+            u, v = (float(q) for q in st.local(_f(it.get("x"), math.nan), _f(it.get("y"), math.nan)))
+            if not (math.isfinite(u) and math.isfinite(v)):
+                continue
+            U, V = np.array([u]), np.array([v])
+            base = float(st.walk(U, V, L["up"], i > 0)[0][0])
+            open_well = not math.isfinite(base)
+            if open_well and L["up"] <= 0 and i > 0:      # top floor: the flight coming up is under it
+                base = float(st.walk(U, V, levels[i - 1]["up"], True)[0][0]) + levels[i - 1]["z"] - L["z"]
+            base = z0 + (base if math.isfinite(base) else 0.0)
+            over = [b.z0 for b in room.boxes if b.z0 > base + 0.5 and bool(b.covers(U, V)[0])]
+            ceil = min(over + [H])
+            m = it.get("mount") or "recessed"
+            q = dict(it, x=u, y=v, rotate=_f(it.get("rotate"), 0.0) - st.dir)
+            if m == "wall":
+                q["mountH"] = base + _f(it.get("mountH"), 2.0)
+            else:
+                if open_well and L["up"] > 0:
+                    if key == "luminaires" and L.get("here"):
+                        warnings.append(f"{it.get('name') or 'A fitting'} is over the open well between the flights: there is no ceiling to fix it to, so it is left out. Move it over a flight or a landing, or put it on the wall.")
+                    continue
+                if m == "pendant":
+                    zl = base + _f(it.get("mountH"), 2.2)
+                else:
+                    zl = ceil - (max(_f(it.get("drop"), 0.0), 0.05) if m == "suspended" else 0.05)
+                q.update(mount="pendant", mountH=min(max(zl, base + 0.3), ceil - 0.03))
+            if key == "emerg":
+                q["fluxPct"] = max(_f(it.get("emergPct"), 0.0), 0.0)
+            out.append(q)
+    return out
+
+
+def _reflected(room, S, pts, nrm, chunk=200, m=6):
+    """Reflected light at the points. The room engine takes a patch as its centre point, too coarse for a point a few
+    centimetres from a wall or a riser: patches that close are taken in m x m pieces, each with its own line of sight."""
+    out = RL._indirect(room, S, pts, nrm)
+    pos, pn, area, B, du, dv = (S[k] for k in ("pos", "nrm", "area", "B", "du", "dv"))
+    size = 2.0 * np.sqrt((du * du).sum(axis=1) + (dv * dv).sum(axis=1))
+    t = (np.arange(m) + 0.5) / m * 2.0 - 1.0
+    U, V = (g.ravel() for g in np.meshgrid(t, t))
+
+    def part(p, q, c, n, a, b, vis_from):
+        r = c - p
+        d2 = np.maximum((r * r).sum(axis=-1), 1e-12)
+        d = np.sqrt(d2)
+        cp, cj = (q * r).sum(axis=-1) / d, -(n * r).sum(axis=-1) / d
+        e = np.where((cp > 1e-9) & (cj > 1e-9), b * cp * cj * a / (math.pi * d2 + a), 0.0)
+        o, w = p + q * 1e-3, vis_from + n * 1e-3
+        k = np.flatnonzero(e > 0)
+        if len(k):
+            see = ~RL._blocked(room, o[k, 0], o[k, 1], o[k, 2], w[k, 0], w[k, 1], w[k, 2])
+            if not room.convex:
+                see &= RL._clear(room.P, o[k, 0], o[k, 1], w[k, 0], w[k, 1])
+            e[k] *= see
+        return e
+
+    for s in range(0, len(pts), chunk):
+        p, q = pts[s:s + chunk], nrm[s:s + chunk]
+        d = np.sqrt(((pos[None] - p[:, None]) ** 2).sum(axis=2))
+        i, j = np.nonzero(d < 2.0 * size[None, :])
+        if not len(i):
+            continue
+        whole = part(p[i], q[i], pos[j], pn[j], area[j], B[j], pos[j])
+        ii, jj = np.repeat(i, len(U)), np.repeat(j, len(U))
+        c = pos[jj] + np.tile(U, len(i))[:, None] * du[jj] + np.tile(V, len(i))[:, None] * dv[jj]
+        fine = part(p[ii], q[ii], c, pn[jj], area[jj] / len(U), B[jj], c).reshape(len(i), len(U)).sum(axis=1)
+        np.add.at(out, s + i, fine - whole)
+    return np.maximum(out, 0.0)
+
+
+def evaluate_stair(r: dict, webs: dict, detail: str = "full") -> dict:
+    name = r.get("name") or "Stair"
+    s = r["stair"]
+    poly = np.array([(_f(p[0], 0.0), _f(p[1], 0.0)) for p in (r.get("polygon") or [])], float)
+    if len(poly) < 3:
+        raise ValueError(f"{name}: a room needs at least 3 corners")
+    st = Stair(s, poly, name)
+    levels = sorted([dict(L, z=_f(L.get("z"), 0.0), up=max(_f(L.get("up"), 0.0), 0.0)) for L in (s.get("levels") or [])], key=lambda L: L["z"])
+    me = next((i for i, L in enumerate(levels) if L.get("here")), None)
+    if me is None:
+        raise ValueError(f"{name}: this floor is missing from the stair's floors")
+    for L in levels:
+        if 0 < L["up"] < 1.8:
+            raise ValueError(f"{name}: a storey of {L['up']:.2f} m is too low for a stair")
+    zb, top = levels[0]["z"], levels[-1]
+    H = top["z"] - zb + (top["up"] - st.slab if top["up"] > 0 else max(_f(top.get("ceilH"), 2.7), 1.8))
+    boxes, rects = _blocks(st, levels, zb)
+    base = {**{k: r.get(k) for k in ("id", "name", "rhoC", "rhoW", "rhoF", "mf", "targets")}, "polygon": st.P.tolist(), "ceilH": H, "workH": 0, "obstacles": boxes}
+    room = RL._Room(base, webs, detail)
+    warnings = room.warnings
+    room.mesh = _mesh(room, rects, room.rho)
+    room.lum = room._luminaires(_fittings(st, room, levels, zb, H, "luminaires", warnings), webs)
+    S = RL._solve(room, webs)
+
+    # points on a plan grid, each at the height of the surface under it
+    L = levels[me]
+    z0, up, arrive = L["z"] - zb, L["up"], me > 0 or bool(s.get("arrive"))
+    lo, hi = poly.min(axis=0), poly.max(axis=0)
+    step = min(max(st.g / 2.0, 0.1), 0.2) if detail != "fast" else 0.28
+    nx, ny = (max(int(math.ceil((hi[k] - lo[k]) / step)), 1) for k in (0, 1))
+    dx, dy = (hi[0] - lo[0]) / nx, (hi[1] - lo[1]) / ny
+    X, Y = np.meshgrid(lo[0] + (np.arange(nx) + 0.5) * dx, lo[1] + (np.arange(ny) + 0.5) * dy)
+    u, v = st.local(X.ravel(), Y.ravel())
+    zw, part = st.walk(u, v, up, arrive)
+    ok = RL._pip(st.P, u, v) & np.isfinite(zw)
+    pts = np.stack([u[ok], v[ok], z0 + zw[ok]], axis=1)
+    if not len(pts):
+        raise ValueError(f"{name}: no walking surface inside the outline")
+    nup = np.tile([0.0, 0.0, 1.0], (len(pts), 1))
+
+    def lux(p):
+        return (RL._direct(room, webs, p, nup[:len(p)]) + _reflected(room, S, p, nup[:len(p)])) * room.mf
+
+    E = lux(pts)
+    em = float(E.mean())
+    here = room.lum["n"] and em > 0
+    vals = np.full(X.size, np.nan)
+    vals[np.flatnonzero(ok)] = E
+    zs = np.full(X.size, np.nan)
+    zs[np.flatnonzero(ok)] = zw[ok]
+    lst = lambda a, n: [None if not math.isfinite(q) else round(float(q), n) for q in a]
+    kind, zc, ar, Es = S["kind"], S["pos"][:, 2], S["area"], S["E"] * room.mf
+    ztop = z0 + (up if up > 0 else H - z0)
+    near = (zc >= z0 - 1e-6) & (zc <= ztop + 1e-6)
+    mean = lambda m: round(float((Es[m] * ar[m]).sum() / ar[m].sum()), 1) if m.any() else 0.0
+    down = near & ((kind == 1) | ((kind == 3) & (S["nrm"][:, 2] < -0.5)))
+    parts = []
+    for k in [0] + list(range(1, st.n1)) + ([-1] if st.type == "half" else []) + list(range(st.n1, st.n)):
+        m = part[ok] == k
+        if m.any():
+            parts.append({"part": "Landing" if k == 0 else "Half landing" if k == -1 else f"Tread {k if k < st.n1 or st.type == 'straight' else k + 1}",
+                          "z": round(float(zw[ok][m][0]), 3), "Em": round(float(E[m].mean()), 1), "Emin": round(float(E[m].min()), 1)})
+    emitted = float(sum(webs[p].lumens * q for p, q in zip(room.lum["web"], room.lum["scale"])))
+    mine = [q for q in (L.get("luminaires") or []) if q.get("photometryId") in webs]
+    watts = sum((_f(q.get("watts"), 0.0) or webs[q["photometryId"]].watts) * _f(q.get("fluxPct"), 100.0) / 100.0 for q in mine)
+    area = abs(RL._signed_area(poly))
+    res = {"id": r.get("id"), "name": name, "area": round(area, 3), "convex": room.convex, "luminaires": len(mine), "warnings": warnings,
+           "notes": ["Stair: light on the treads and landings, with the flights and fittings of the floors next to this one. UGR is not calculated."],
+           "workplane": {"Em": round(em, 1), "Emin": round(float(E.min()), 1), "Emax": round(float(E.max()), 1),
+                         "U0": round(float(E.min() / em), 3) if here else 0.0, "Ud": round(float(E.min() / E.max()), 3) if here else 0.0,
+                         "n": int(len(E)), "step": round(max(dx, dy), 3), "height": 0.0},
+           "walls": {"Em": mean(near & (kind == 2)), "perEdge": []}, "ceiling": {"Em": mean(down)}, "floor": {"Em": round(em, 1)},
+           "fluxBalance": {"emitted": round(emitted, 1), "absorbed": round(float(((1 - S["rho"]) * ar * S["E"]).sum()), 1)},
+           "cylindrical": None, "ugr": None,
+           "power": {"watts": round(watts, 1), "wm2": round(watts / area, 2), "wm2per100lx": round(watts / area / (em / 100.0), 2) if em > 0 else None, "count": len(mine)},
+           "grid": {"x0": float(lo[0]), "y0": float(lo[1]), "dx": dx, "dy": dy, "nx": nx, "ny": ny, "values": lst(vals, 1)}}
+    if not room.lum["n"]:
+        res["notes"].append("No luminaires in this room")
+    checks, tg = [], room.targets
+    if tg.get("em") is not None:
+        checks.append(RL._chk("em", "Ēm treads and landings", res["workplane"]["Em"], _f(tg.get("em"), None), ">=", "lx"))
+    if tg.get("uo") is not None:
+        checks.append(RL._chk("uo", "U₀", res["workplane"]["U0"], _f(tg.get("uo"), None), ">=", ""))
+    out = {"type": st.type, "risers": st.n, "riser": round((up or levels[max(me - 1, 0)]["up"]) / st.n, 4), "going": st.g, "width": round(st.w, 3),
+           "start": round(st.start, 3), "upper": round(st.Lu - st.end, 3), "z": lst(zs, 3), "parts": parts, "floors": len(levels),
+           "patches": int(len(ar)), "height": up}
+    if str(s.get("standard") or "").upper().startswith("SANS"):
+        Ef = lux(pts + np.array([0.0, 0.0, FIRE_H]))
+        out["fire"] = {"Em": round(float(Ef.mean()), 1), "req": FIRE_LX}
+        checks.append(RL._chk("fire", "Ēm 100 mm above, SANS 10400-T 4.30.1", out["fire"]["Em"], FIRE_LX, ">=", "lx"))
+    lum = room._luminaires(_fittings(st, room, levels, zb, H, "emerg", warnings), webs)
+    if lum["n"] and any(L.get("emerg") for L in levels):
+        way = st.route(up)
+        wz, _ = st.walk(way[:, 0], way[:, 1], up, arrive)
+        m = np.isfinite(wz) & RL._pip(st.P, way[:, 0], way[:, 1])
+        q = np.stack([way[m, 0], way[m, 1], z0 + wz[m]], axis=1)
+        room.lum = lum
+        Ee = RL._direct(room, webs, q, np.tile([0.0, 0.0, 1.0], (len(q), 1))) * room.mf
+        lo_, hi_ = float(Ee.min()), float(Ee.max())
+        ratio = hi_ / lo_ if lo_ > 1e-9 else None
+        k = int(Ee.argmin())
+        out["emerg"] = {"Emin": round(lo_, 3), "Emax": round(hi_, 3), "ratio": None if ratio is None else round(ratio, 1), "n": len(q), "luminaires": int(lum["n"]), "minZ": round(float(q[k, 2] - z0), 2)}
+        checks.append(RL._chk("emC", "Emergency, middle of the route", round(lo_, 3), EMERG_LX, ">=", "lx"))
+        checks.append(RL._chk("emR", "Emergency Emax / Emin", round(ratio, 1) if ratio is not None else 1e9, EMERG_RATIO, "<=", ":1"))
+    else:
+        res["notes"].append("Emergency light is not checked: no fitting in this stair has an emergency output.")
+    res["stair"], res["checks"] = out, checks
+    known = [c for c in checks if c["pass"] is not None]
+    res["pass"] = all(c["pass"] for c in known) if known and room.lum is not None and (res["workplane"]["Em"] > 0) else (False if known and mine else None)
+    if r.get("patches"):
+        res["patches"] = None
+    return res
