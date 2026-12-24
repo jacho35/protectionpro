@@ -94,6 +94,19 @@ $$\text{energised}(x)\iff \exists\ \text{path}\ L\rightsquigarrow x\rightsquigar
 </ul>
 <p class="help-note">Check the work of an AI app as you would check any other design input.</p>` },
 
+{ id: 'wf-deliverables', group: 'workflow', title: 'Build deliverables: the project as one PDF',
+  std: 'Output ▸ Build deliverables',
+  kw: 'deliverables pack issue one pdf combined report drawings schedules bill quantities cover contents revision floor plan sheets a3 scale legend title block',
+  html: `
+<p><strong>Output ▸ Build deliverables</strong> puts the design report, drawings, schedules and bill of quantities in one PDF, with a cover, contents, bookmarks and page numbers. Tick the sections you want: the choice is saved with the project. A grey section says why it cannot be made. Each part is the app's own export, so the figures are the same as on the screens.</p>
+<ul><li><strong>Calculate all first</strong> brings the results up to date. If something fails or is out of date you are asked before the PDF is built, and the <em>Open findings</em> section lists it.</li>
+<li><strong>Studies:</strong> a study you have never run is not run for you. Run Short circuit, Load flow and the others from the Analyse menu first if the report must show them.</li>
+<li><strong>Floor plans:</strong> one A3 sheet for each floor and layer that has something on it, at the largest standard scale that fits (1:50, 1:100, 1:200 and so on). Each has a legend with counts, a scale bar and a title block. Boards show on every sheet. A layer hidden in <em>Layers…</em> gets no sheet. Set a layer's drawing number there, or one is made from the project number. A plan with no scale is marked <em>NTS</em>.</li>
+<li><strong>Bill of quantities</strong> starts at <em>Quantities only</em>: no rate or amount is printed. Choose prices only for a copy that may show them.</li>
+<li><strong>Revisions</strong> are one list for the whole pack: they print on the cover and in the floor plans' title blocks. A drawing set keeps its own list.</li>
+<li><strong>Single line:</strong> the drawing sets of the diagram tab that is open, or the proposed sheets when there is no set.</li></ul>
+<p>The limit is about 40 MB. If the pack is too big, the floor plans are made at a lower picture quality and the screen says so.</p>` },
+
 { id: 'wf-drawing-set', group: 'workflow', title: 'Drawing sets, selection export & print windows',
   std: 'Output ▸ Drawing set · Export selection · Draw print window',
   kw: 'drawing set sheets pdf print paginate pages key plan index off-page connector op tag title block formal drawing number revision issue status scale export selection part window viewport view saved vector a3 a4 a1',

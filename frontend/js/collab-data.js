@@ -67,6 +67,8 @@ const CollabData = {
       sceneList('rp.points', 'points'),
 
       { key: 'sld.drawingSets', kind: 'list', group: 'sld', get: () => AppState.drawingSets },
+      { key: 'sld.deliverables', kind: 'value', group: 'sld', get: () => AppState.deliverables,
+        set: v => { AppState.deliverables = v && typeof v === 'object' ? v : null; } },
       { key: 'sld.views', kind: 'list', group: 'sld', get: () => AppState.sldViews },
       { key: 'sld.shapes', kind: 'list', group: 'sld', get: () => AppState.sldShapes },
     ];

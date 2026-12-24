@@ -863,27 +863,28 @@ const BOQ = {
       XLSX.writeFile(wb, this._fname('xlsx'));
     }
   },
-  async exportPDF() {
+  // x (Build deliverables): { res = a bill to print instead of the one on screen, quantitiesOnly = no rate, amount, total or price note }
+  async exportPDF(x) {
     if (!window.jspdf) { await UI.alert('PDF library not loaded.'); return; }
-    const res = this._last || this.compute();
+    const res = (x && x.res) || this._last || this.compute(), qo = !!(x && x.quantitiesOnly);
     const { jsPDF } = window.jspdf;
     // Landscape: two rates and two amounts need the width.
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const W = doc.internal.pageSize.getWidth(), Hp = doc.internal.pageSize.getHeight();
     const margin = 14, tw = W - 2 * margin;
     const cur = Rates.currency();
-    const cols = this._cols(res.price);
+    const cols = qo ? [] : this._cols(res.price);
     const priceLbl = (this.PRICE.find(p => p.id === res.price) || this.PRICE[0]).label;
     doc.setFontSize(16); doc.setFont('helvetica', 'bold');
     doc.text('Bill of quantities', margin, margin + 4);
     doc.setFontSize(10); doc.setFont('helvetica', 'normal');
-    doc.text(`Project: ${AppState.projectName || 'Untitled Project'}    Date: ${new Date().toLocaleDateString()}    Priced: ${priceLbl}${typeof Quote !== 'undefined' && Quote.isQuoted() ? `    Prices as quoted ${Quote._date(AppState.quoted.at)}` : ''}`, margin, margin + 11);
-    const srcs = this.SOURCES.filter(s => this.opts && this.opts.sources[s.id]).map(s => s.label).join(', ');
-    const wasteTxt = res.price === 'install' ? '' : this.opts && this.opts.waste === false ? 'No waste allowance.' : 'Quantities are measured; material includes each item’s waste allowance, labour does not.';
+    doc.text(`Project: ${AppState.projectName || 'Untitled Project'}    Date: ${new Date().toLocaleDateString()}    ${qo ? 'Quantities only' : `Priced: ${priceLbl}`}${!qo && typeof Quote !== 'undefined' && Quote.isQuoted() ? `    Prices as quoted ${Quote._date(AppState.quoted.at)}` : ''}`, margin, margin + 11);
+    const srcs = this.SOURCES.filter(s => (this.opts || this._defaultOpts()).sources[s.id]).map(s => s.label).join(', ');
+    const wasteTxt = qo ? 'Quantities are measured, with no waste allowance.' : res.price === 'install' ? '' : this.opts && this.opts.waste === false ? 'No waste allowance.' : 'Quantities are measured; material includes each item’s waste allowance, labour does not.';
     doc.text(doc.splitTextToSize(`Quantities from: ${srcs || '—'}.  ${wasteTxt}`, tw), margin, margin + 16);
     doc.setFont('helvetica', 'bold');
     const split = [res.price !== 'install' ? `Material ${Rates.money(res.mat)}` : '', res.price !== 'supply' ? `Labour ${Rates.money(res.lab)}` : ''].filter(Boolean).join('    ');
-    doc.text(`Total excl. VAT: ${Rates.money(res.total)}    ${res.price === 'both' ? split + '    ' : ''}${res.allow ? `Allowances ${Rates.money(res.allow)}    ` : ''}${res.nPriced} of ${res.nItems} lines priced`, margin, margin + 26);
+    if (!qo) doc.text(`Total excl. VAT: ${Rates.money(res.total)}    ${res.price === 'both' ? split + '    ' : ''}${res.allow ? `Allowances ${Rates.money(res.allow)}    ` : ''}${res.nPriced} of ${res.nItems} lines priced`, margin, margin + 26);
     doc.setFont('helvetica', 'normal');
     const H = { mr: `Material rate (${cur})`, lr: `Labour rate (${cur})`, ma: `Material (${cur})`, la: `Labour (${cur})`, am: `Amount (${cur})` };
     const cell = (l, c) => {
@@ -895,8 +896,8 @@ const BOQ = {
     const n = 4 + cols.length;
     const body = [];
     const lastOnly = (v) => cols.map((c, i) => ({ content: i === cols.length - 1 ? Rates.num2(v) : '', styles: { fontStyle: 'bold' } }));
-    const subRow = (label, cells) => body.push([{ content: label, colSpan: 4, styles: { fontStyle: 'bold', halign: 'right' } }, ...cells]);
-    res.sections.forEach((s, i) => {
+    const subRow = (label, cells) => qo || body.push([{ content: label, colSpan: 4, styles: { fontStyle: 'bold', halign: 'right' } }, ...cells]);
+    res.sections.filter(s => !(qo && s.pct)).forEach((s, i) => {
       if (s.pct) subRow('Total before allowances', cols.map(c => tot({ mat: res.mat, lab: res.lab, total: res.totalBefore }, c)));
       body.push([{ content: `${'ABCDEFG'[i]} · ${s.label}${s.pct ? ' (percentages of the priced sections above)' : ''}`, colSpan: n, styles: { fontStyle: 'bold', fillColor: [232, 238, 246] } }]);
       for (const l of s.lines) {
@@ -905,7 +906,7 @@ const BOQ = {
       }
       subRow(`${s.label} subtotal`, s.pct ? lastOnly(s.subtotal) : cols.map(c => tot({ mat: s.mat, lab: s.lab, total: s.subtotal }, c)));
     });
-    body.push([{ content: 'Total excl. VAT', colSpan: 4, styles: { fontStyle: 'bold', halign: 'right' } }, ...cols.map(c => tot(res, c))]);
+    if (!qo) body.push([{ content: 'Total excl. VAT', colSpan: 4, styles: { fontStyle: 'bold', halign: 'right' } }, ...cols.map(c => tot(res, c))]);
     const columnStyles = { 0: { cellWidth: 40 }, 2: { halign: 'right', cellWidth: 18 }, 3: { cellWidth: 10 } };
     cols.forEach((c, i) => { columnStyles[4 + i] = { halign: 'right', cellWidth: c.endsWith('r') ? 24 : 28 }; });
     const mrIdx = 4 + cols.indexOf('mr');
@@ -921,8 +922,8 @@ const BOQ = {
     });
     let y = doc.lastAutoTable.finalY + 6;
     const notes = [];
-    if (res.missing.length) notes.push(`${res.missing.length} item(s) have no rate and are not included in the total: ${res.missing.map(l => l.desc).join(', ')}.`);
-    notes.push(...res.warnings, ...res.notes);
+    if (res.missing.length && !qo) notes.push(`${res.missing.length} item(s) have no rate and are not included in the total: ${res.missing.map(l => l.desc).join(', ')}.`);
+    notes.push(...[...res.warnings, ...res.notes].filter(t => !qo || !/\brates?\b|pric|\bR ?\d|%/i.test(t)));
     if (notes.length) {
       doc.setFontSize(8.5);
       for (const t of notes) {

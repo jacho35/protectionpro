@@ -722,7 +722,7 @@ const PlanEngine = {
       }
     }
     // Link badge (UX-5): a small chain glyph on elements linked to the SLD.
-    if (el.sldId) this._drawLinkBadge(ctx, el.x + half, el.y - half);
+    if (el.sldId && !this._clean) this._drawLinkBadge(ctx, el.x + half, el.y - half);
     ctx.restore();
   },
 
@@ -780,7 +780,7 @@ const PlanEngine = {
     if (!hop && r.points.length >= 2 && (rl === 'none' ? false : rl === 'selected' ? selected : true)) {
       const mid = r.points[Math.floor(r.points.length / 2) - (r.points.length % 2 === 0 ? 1 : 0)];
       const len = this._polyLen(r.points);
-      const label = (r.cableType ? r.cableType + '  ' : '') + this.lenLabel(len);
+      const label = this._clean ? (r.cableType || '') : (r.cableType ? r.cableType + '  ' : '') + this.lenLabel(len);
       const fpx = 11 / this.view.zoom;
       ctx.font = `${fpx}px system-ui, sans-serif`;
       ctx.fillStyle = this._routeColor(r);
@@ -964,12 +964,16 @@ const PlanEngine = {
   // an arbitrary 2D context mapping worldRect → device at `scale` px per world
   // unit. Reuses the on-screen entity renderers by briefly repointing the view
   // (so 1/zoom chrome resolves to device px) and disabling layer dimming.
-  renderExport(ctx, worldRect, scale) {
+  // opts: layerId = that layer only (the others as Layers… says); px = canvas pixels per drawing pixel, so text and line widths keep
+  // their size on paper at a high resolution; also = element types shown with that layer; clean = a sheet to issue: no cable lengths beside the routes, no link badges.
+  renderExport(ctx, worldRect, scale, opts) {
+    const zoom = scale / ((opts && opts.px) || 1);
+    this._clean = !!(opts && opts.clean); if (typeof PlanLayers !== 'undefined') PlanLayers.also = (opts && opts.also) || null;
     const pm = AppState.planMarkup;
     const savedView = this.view;
     const savedLayer = pm.activeLayerId;
-    this.view = { zoom: scale, panX: 0, panY: 0 };
-    pm.activeLayerId = null; // full opacity for every entity in the export
+    this.view = { zoom, panX: 0, panY: 0 };
+    pm.activeLayerId = (opts && opts.layerId) || null; // null: full opacity for every entity in the export
     ctx.save();
     try {   // the view is always put back: a throw here must not leave the plan on the export's view
     ctx.setTransform(scale, 0, 0, scale, -worldRect.minX * scale, -worldRect.minY * scale);
@@ -985,25 +989,26 @@ const PlanEngine = {
       ctx.restore();
     }
     // DXF drawings, coloured for the export's white sheet.
-    if (typeof PlanDxfImport !== 'undefined') PlanDxfImport.draw(ctx, scale, worldRect, { dark: false, fg: '#1f2937' });
+    if (typeof PlanDxfImport !== 'undefined') PlanDxfImport.draw(ctx, zoom, worldRect, { dark: false, fg: '#1f2937' });
     // Markup, same z-order as the screen (no selection/tool overlay)
     if (typeof PlanMvNet !== 'undefined') PlanMvNet._export = true;   // no hover dimming on a sheet
     this._lq = null;   // sheets draw every label (the screen's declutter queue is not used)
     for (const rm of (pm.rooms || [])) this._drawRoom(ctx, rm, false);
-    if (typeof PlanWalls !== 'undefined') PlanWalls.draw(ctx, scale, { noSel: true });
-    if (typeof WifiWS !== 'undefined' && WifiWS.exportHeat()) WifiWS.draw(ctx, scale);   // Heatmap on sheet / PNG exports (WiFi tab setting)
-    if (typeof CctvWS !== 'undefined' && CctvWS.exportHeat()) CctvWS.draw(ctx, scale);   // CCTV coverage on sheet / PNG exports (CCTV tab setting)
+    if (typeof PlanWalls !== 'undefined') PlanWalls.draw(ctx, zoom, { noSel: true });
+    if (typeof WifiWS !== 'undefined' && WifiWS.exportHeat()) WifiWS.draw(ctx, zoom);   // Heatmap on sheet / PNG exports (WiFi tab setting)
+    if (typeof CctvWS !== 'undefined' && CctvWS.exportHeat()) CctvWS.draw(ctx, zoom);   // CCTV coverage on sheet / PNG exports (CCTV tab setting)
     for (const t of pm.trenches) this._drawTrench(ctx, t, false);
     for (const c of pm.crossings) this._drawCrossing(ctx, c, false);
     for (const r of pm.routes) this._drawRoute(ctx, r, false);
     this._drawLoadFeeds(ctx);
     this._exportingWifi = true;
     try { for (const el of pm.elements) this._drawElementEntity(ctx, el, false); } finally { this._exportingWifi = false; }
-    if (typeof PlanMvNet !== 'undefined') PlanMvNet.draw(ctx, scale);   // open points (and the network tags when the colouring is on)
-    if (typeof WifiWS !== 'undefined' && WifiWS.ownsMarker(true)) WifiWS.drawMarkers(ctx, scale, new Set());
+    if (typeof PlanMvNet !== 'undefined') PlanMvNet.draw(ctx, zoom);   // open points (and the network tags when the colouring is on)
+    if (typeof WifiWS !== 'undefined' && WifiWS.ownsMarker(true)) WifiWS.drawMarkers(ctx, zoom, new Set());
     for (const tx of pm.texts) this._drawText(ctx, tx, false);
     for (const m of pm.measurements) this._drawMeasurement(ctx, m, false);
     } finally {
+      this._clean = false; if (typeof PlanLayers !== 'undefined') PlanLayers.also = null;
       if (typeof PlanMvNet !== 'undefined') PlanMvNet._export = false;
       ctx.restore();
       this.view = savedView;

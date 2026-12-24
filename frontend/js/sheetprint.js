@@ -872,7 +872,7 @@ const SheetPrint = {
       const vals = [
         ['DRAWING', cell.title, cell.sub],
         ['PROJECT', info.project, projSub],
-        ['SCALE', 'NTS', `${o.paper.toUpperCase()} ${o.landscape ? 'landscape' : 'portrait'}`],
+        ['SCALE', cell.scale || 'NTS', `${o.paper.toUpperCase()} ${o.landscape ? 'landscape' : 'portrait'}`],
         ['SHEET', `${this.sheetNo(cell.no)} of ${this.sheetNo(info.total)}`, cell.dwgNo || ''],
         ['DATE · REVISION', info.date, info.rev ? `Rev ${info.rev}` : ''],
       ];
@@ -913,7 +913,7 @@ const SheetPrint = {
     const sign = [['DRAWN', d.engineerName], ['CHECKED', d.checkedBy], ['APPROVED', d.approvedBy]];
     sign.forEach(([lab, v], i) => { if (i) s += line(sc[i], tb.y + h2, sc[i], tb.y + tb.h); s += box(sc[i], tb.y + h2, sc[i + 1] - sc[i], h2, lab, v || '–', '', 2.8); });
     s += line(sc[3], tb.y + h2, sc[3], tb.y + tb.h);
-    s += box(sc[3], tb.y + h2, sc[4] - sc[3], h2, 'SHEET', `${this.sheetNo(cell.no)} / ${this.sheetNo(info.total)}`, `NTS · ${o.paper.toUpperCase()}`, 3.4);
+    s += box(sc[3], tb.y + h2, sc[4] - sc[3], h2, 'SHEET', `${this.sheetNo(cell.no)} / ${this.sheetNo(info.total)}`, `${cell.scale || 'NTS'} · ${o.paper.toUpperCase()}`, 3.4);
     return s;
   },
 

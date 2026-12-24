@@ -535,6 +535,7 @@ def _render_equipment(pdf, components):
         "bus": "Bus", "transformer": "Transformer", "generator": "Generator",
         "utility": "Utility Source", "cable": "Cable/Feeder", "cb": "Circuit Breaker",
         "fuse": "Fuse", "relay": "Relay", "motor_induction": "Induction Motor",
+        "distribution_board": "Distribution board",
         "load": "Load", "capacitor": "Capacitor", "ct": "CT", "pt": "PT",
         "arrester": "Surge Arrester", "solar_pv": "Solar PV", "wind_turbine": "Wind Turbine",
     }

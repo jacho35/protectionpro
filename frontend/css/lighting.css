@@ -108,6 +108,11 @@ body.dark-mode .lrp-v.ok { color: #a5e3b0; } body.dark-mode .lrp-v.bad { color: 
 .lrp-sub { margin-left: 22px; padding-left: 10px; border-left: 2px solid var(--bg-tertiary); display: flex; flex-direction: column; }
 .lrp-sub.dim { opacity: .5; }
 .lrp-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border-color); }
+/* Build deliverables (deliverables.js) */
+.dlv-price { display: flex; align-items: center; gap: 8px; padding: 4px 10px 8px 34px; font-size: 12px; }
+.dlv-revs { width: 100%; border-collapse: collapse; font-size: 12px; } .dlv-revs th { text-align: left; font-weight: 600; } .dlv-revs td { padding: 2px 4px 2px 0; } .dlv-revs input { width: 100%; box-sizing: border-box; font: inherit; } .dlv-revs td:nth-child(2) { min-width: 84px; }
+.dlv-modal .lrp-count { display: flex; flex-direction: column; gap: 2px; } .dlv-warn { color: #a15c00; } .dlv-bad { color: #a12622; font-weight: 600; }
+body.dark-mode .dlv-warn { color: #ffcc80; } body.dark-mode .dlv-bad { color: #ffb4ae; }
 .lrp-count { margin-right: auto; font-size: 12px; color: var(--text-secondary); }
 
 /* 3D view (js/light3d.js, js/view3d.js) */

@@ -66,6 +66,7 @@ const Project = {
     });
     document.getElementById('btn-print-window').addEventListener('click', () => { window.closeAllToolbarMenus?.(); PrintWindow.start(); });
     document.getElementById('btn-export-csv').addEventListener('click', () => { window.closeAllToolbarMenus?.(); this.exportResultsCSV(); });
+    document.getElementById('btn-deliverables').addEventListener('click', () => { window.closeAllToolbarMenus?.(); Deliverables.open(); });
     document.getElementById('btn-export-pdf').addEventListener('click', () => { window.closeAllToolbarMenus?.(); this.exportPDF(); });
     document.getElementById('btn-export-template').addEventListener('click', () => { window.closeAllToolbarMenus?.(); Reports.showTemplateEditor(); });
     document.getElementById('btn-boq').addEventListener('click', () => { window.closeAllToolbarMenus?.(); Quantities.open('boq'); });

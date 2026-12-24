@@ -19,7 +19,7 @@
     {"id": "fault", "name": "Faults and arc flash", "text": "Short-circuit currents and arc flash energy, AC and DC.", "js": [], "py": ["analysis/(fault.*|.*arcflash|dc_shortcircuit)"]},
     {"id": "sld", "name": "Single line diagram", "text": "Drawing the network: symbols, wires, properties, result boxes and sheets.", "js": ["canvas", "sidebar", "wiring", "arrange", "components", "symbols", "shapes", "annotations", "minimap", "contextmenu", "properties", "propwindow", "templates", "voltage", "sldexport", "sheetprint", "drawingset", "resultview", "verification-.*"], "py": []},
     {"id": "cost", "name": "Quantities and prices", "text": "Bill of quantities, rate library and quoted projects.", "js": ["boq", "quantities", "rates", "quote"], "py": []},
-    {"id": "report", "name": "Results, issues and reports", "text": "Result panels, the issues list, proposed fixes, reports and drawing export.", "js": ["resultspanel", "issues", "fixes", "compliance", "reports", "overview", "vectorpdf", "dxfwriter"], "py": ["analysis/(fixes|deliverables_pack|pdf_reports|drawing_dxf)", "routes/(reports|drawing_dxf)"]},
+    {"id": "report", "name": "Results, issues and reports", "text": "Result panels, the issues list, proposed fixes, reports and drawing export.", "js": ["resultspanel", "issues", "fixes", "compliance", "reports", "deliverables", "overview", "vectorpdf", "dxfwriter"], "py": ["analysis/(fixes|deliverables_pack|pdf_reports|drawing_dxf)", "routes/(reports|drawing_dxf)"]},
     {"id": "account", "name": "Accounts, sharing and libraries", "text": "Sign-in, sharing, working together, notifications and company libraries.", "js": ["auth", "setup", "emailform", "shar.*", "collab.*", "notifications", "libraries", "standard-data", "submissions"], "py": ["(auth|mailer|notifications)", "routes/(auth|admin|collab|email_settings|library_submissions|notifications|oauth|shared_libraries|user_libraries)"]},
     {"id": "core", "name": "App core", "text": "The project in memory, saving and opening, tabs, undo and the server start-up. Almost every file uses it.", "js": ["app", "state", "api", "constants", "project.*", "workspaces", "ws.*", "startscreen", "header", "undo.*", "history", "revisions", "save.*", "sync", "links", "design-path", "mobile", "automation"], "py": ["(main|mcp_server|automation|__init__)", "models/.*", "routes/(projects|analysis|automation|_http|__init__)", "analysis/__init__"], "base": true},
     {"id": "tools", "name": "Shared screen tools", "text": "Messages, editable tables, search boxes and the 3D viewer.", "js": ["ui", "grid", "searchselect", "geom3d", "view3d.*"], "py": [], "base": true}
@@ -104,7 +104,6 @@
     "mcp_server.py": "Tools for AI assistants (MCP)"
   },
   "planned": {
-    "/reports/deliverables": "The engine and its tests are ready. The dialog that makes the parts is not built yet (backlog 118)."
   },
   "kept": {
     "DELETE /plan-images/{image_id}": "The only way to erase one stored plan image.",

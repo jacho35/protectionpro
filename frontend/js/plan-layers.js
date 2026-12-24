@@ -13,6 +13,7 @@
  */
 const PlanLayers = {
   ghostAlpha: 0.25,
+  also: null,             // element types a sheet export shows on top of its layer (PlanEngine.renderExport)
 
   // The layers of the plan's domain — the same set the Show picker lists.
   forDomain(pm) {
@@ -51,7 +52,7 @@ const PlanLayers = {
     const layers = this.forDomain(pm);
     const a = layers.find(L => L.id === pm.activeLayerId);
     if (a) {
-      if (this._has(a, listKey, keys)) return { mode: 'full', locked: !!a.locked };
+      if (this._has(a, listKey, keys) || (this.also && listKey === 'visibleElementTypes' && keys.some(k => this.also.includes(k)))) return { mode: 'full', locked: !!a.locked };
       return { mode: this.others(pm) === 'hide' ? 'hidden' : 'ghost', locked: true };
     }
     const own = layers.filter(L => this._has(L, listKey, keys));
