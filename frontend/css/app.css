@@ -4283,6 +4283,7 @@ body.tcc-col-resizing, body.tcc-col-resizing * { cursor: col-resize !important; 
 #lt-map.lt-picking { cursor: pointer; }
 #lt-plot { margin-top: 10px; }
 #lt-res p { font-size: 13px; margin: 4px 0; }
+.lt-list { max-height: 260px; overflow-y: auto; }
 .lt-name { overflow-wrap: anywhere; }
 .lt-check { display: flex; gap: 8px; align-items: center; font-size: 12px; margin: 10px 0; }
 .lp-zoom [hidden], #lp-plot[hidden], #lp-3d[hidden] { display: none; }

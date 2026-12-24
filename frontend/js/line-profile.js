@@ -163,9 +163,9 @@ const LineProfile = {
           <label>Vibration dampers fitted<input type="checkbox" id="lp-damped"${this._w.damped ? ' checked' : ''}></label>
           <label>Creep allowance for stringing (°C)<input type="number" id="lp-creep" min="0" max="60" step="1" placeholder="automatic" value="${escHtml(String(this._w.creep_c))}"></label></div></details>
         <details open><summary>Ground</summary>
-          <p class="lg-help">One point on each line, in order along the line: distance and level, or X, Y and level, in metres. Paste from Excel, import a CSV file, or draw the line on a survey drawing (DXF) with contours.</p>
+          <p class="lg-help">One point on each line, in order along the line: distance and level, or X, Y and level, in metres. Paste from Excel, import a CSV file, or draw the line on a survey: a drawing with contours (DXF) or a point list (CSV).</p>
           <textarea id="lp-ground" rows="6" spellcheck="false" aria-label="Ground points" placeholder="0&#9;102.5&#10;25&#9;103.1">${escHtml(this._w.text)}</textarea>
-          <div class="lg-btns"><button type="button" class="btn-small" id="lp-import">Import CSV…</button><input type="file" id="lp-file" accept=".csv,.txt" hidden><button type="button" class="btn-small" id="lp-dxf">From survey DXF…</button><input type="file" id="lp-dxffile" accept=".dxf" hidden></div>
+          <div class="lg-btns"><button type="button" class="btn-small" id="lp-import">Import CSV…</button><input type="file" id="lp-file" accept=".csv,.txt" hidden><button type="button" class="btn-small" id="lp-dxf">From survey…</button><input type="file" id="lp-dxffile" accept=".dxf,.csv,.txt" hidden></div>
           <div id="lp-ginfo" class="prop-ampacity-summary"></div></details>
         <details open><summary>Poles</summary>
           <div class="lp-even"><label>Span up to (m)<input type="number" id="lp-span" min="5" step="5" value="100"></label><label>Attachment (m)<input type="number" id="lp-h" min="1" step="0.1" value="9"></label><button type="button" class="btn-small" id="lp-space">Space evenly</button></div>
@@ -458,17 +458,19 @@ const LineProfile = {
     el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (!this._cancelDrag()) this.close(); } });
     this._bindPlot($('lp-plot'));
     $('lp-import').addEventListener('click', () => $('lp-file').click());
+    const survey = (f, comp = this._comp) => LineTerrain.open(f, (r, poles) => { if (this._comp === comp) this._useTerrain(r, poles); });
     $('lp-file').addEventListener('change', async (e) => {
       const f = e.target.files[0]; e.target.value = '';
       if (!f) return;
+      if (f.size <= 5e6 && LinePoints.isSurvey(await f.text())) { UI.toast('This is a survey of a whole site. Draw the line on the map.', 'info'); survey(f); return; }
       if (f.size > 2e6) { UI.toast('That file is too large for a line profile (2 MB at most).', 'error'); return; }
       w().text = await f.text(); $('lp-ground').value = w().text; this._changed();
     });
     $('lp-3dbtn').addEventListener('click', () => this._show3d(!Line3D.on()));
     $('lp-dxf').addEventListener('click', () => $('lp-dxffile').click());
     $('lp-dxffile').addEventListener('change', (e) => {
-      const f = e.target.files[0], comp = this._comp; e.target.value = '';
-      if (f) LineTerrain.open(f, (r, poles) => { if (this._comp === comp) this._useTerrain(r, poles); });
+      const f = e.target.files[0]; e.target.value = '';
+      if (f) survey(f);
     });
     $('lp-space').addEventListener('click', async () => {
       const g = this.parseGround(w().text), span = this._num($('lp-span').value), h = this._num($('lp-h').value);

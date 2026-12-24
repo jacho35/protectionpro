@@ -119,6 +119,8 @@ jobs:
         run: node testing/unit/lineprofile.test.js
       - name: Ground from a survey DXF
         run: node testing/unit/lineterrain.test.js
+      - name: Ground from a survey point list
+        run: node testing/unit/linepoints.test.js
       - name: 3D view of a line
         run: node testing/unit/line3d.test.js
       - name: TCC curves
