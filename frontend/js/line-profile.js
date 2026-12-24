@@ -161,7 +161,7 @@ const LineProfile = {
           ${this.INPUTS.map(([k, l]) => `<label>${l}<input type="number" step="any" data-in="${k}" value="${escHtml(String(this._w.inputs[k]))}"></label>`).join('')}
           <label>Ground along the line<select id="lp-place">${opts(this._w.place)}</select></label>
           <label>Vibration dampers fitted<input type="checkbox" id="lp-damped"${this._w.damped ? ' checked' : ''}></label>
-          <label>Creep allowance for stringing (°C)<input type="number" id="lp-creep" min="0" max="60" step="1" placeholder="none" value="${escHtml(String(this._w.creep_c))}"></label></div></details>
+          <label>Creep allowance for stringing (°C)<input type="number" id="lp-creep" min="0" max="60" step="1" placeholder="automatic" value="${escHtml(String(this._w.creep_c))}"></label></div></details>
         <details open><summary>Ground</summary>
           <p class="lg-help">One point on each line, in order along the line: distance and level, or X, Y and level, in metres. Paste from Excel, import a CSV file, or draw the line on a survey drawing (DXF) with contours.</p>
           <textarea id="lp-ground" rows="6" spellcheck="false" aria-label="Ground points" placeholder="0&#9;102.5&#10;25&#9;103.1">${escHtml(this._w.text)}</textarea>
@@ -505,7 +505,7 @@ const LineProfile = {
     if (Line3D.routeFits(route, g.points)) p.line_profile.route = route;
     if (w.autoUsed || (this._comp.props.line_profile || {}).auto) p.line_profile.auto = w.auto;
     if (w.damped) p.line_profile.damped = true;
-    if (w.creep_c !== '' && w.creep_c > 0) p.line_profile.creep_c = w.creep_c;
+    if (w.creep_c !== '' && w.creep_c >= 0) p.line_profile.creep_c = w.creep_c;
     if (Object.keys(w.limits).length) p.line_profile.limits = w.limits;
     for (const [k] of this.INPUTS) if (w.inputs[k] !== '') p[k] = w.inputs[k];
     return { ground: g, props: p };
@@ -555,7 +555,7 @@ const LineProfile = {
       ${r.poles.map(p => `<tr class="${p.uplift && !p.strain ? 'lp-fail' : ''}"><td>${escHtml(p.name)}${p.strain ? ' (strain)' : ''}</td><td>${escHtml(p.structure || 'none chosen')}</td><td>${n(p.angle, 1)}</td><td>${n(p.wind_span_m, 1)}</td><td>${n(p.weight_hot_m, 1)}</td><td>${n(p.weight_cold_m, 1)}</td><td>${p.uplift ? 'Yes' : 'No'}</td></tr>`).join('')}</tbody></table></div></details>
       <details class="lp-out"><summary>Strain sections</summary><div class="lp-tables"><table class="lp-table"><thead><tr><th>Section</th><th>Spans</th><th>Ruling span (m)</th><th>C (m)</th><th>Stringing (kN)</th><th>Hottest (kN)</th><th>−5 °C (kN)</th><th>−5 °C, wind (kN)</th><th>Ultimate wind (kN)</th></tr></thead><tbody>
       ${r.sections.map(s => `<tr><td>${escHtml(`${s.from} to ${s.to}`)}</td><td>${n(s.spans, 0)}</td><td>${n(s.ruling_span_m, 1)}</td><td>${n(s.c_ref_m, 0)}</td><td>${n(s.tension_ref_kn)}</td><td>${n(s.tension_hot_kn)}</td><td>${n(s.tension_cold_kn)}</td><td>${n(s.tension_mv_kn)}</td><td>${n(s.tension_wind_kn)}</td></tr>`).join('')}</tbody></table></div></details>
-      <details class="lp-out"><summary>Stringing table</summary><p class="lg-help">${escHtml(r.creep_c > 0 ? `Sag in m for new conductor, with a creep allowance of ${r.creep_c} °C.` : 'Sag in m after creep. No creep allowance is entered: new conductor must be strung tighter.')}</p>
+      <details class="lp-out"><summary>Stringing table</summary><p class="lg-help">${escHtml(`${r.creep_text} Sag in m.`)}</p>
       <div class="lp-tables"><table class="lp-table"><thead><tr><th>Span</th>${temps.map(t => `<th>${n(t, 0)} °C</th>`).join('')}</tr></thead><tbody>
       ${r.spans.map(s => `<tr><td>${escHtml(`${s.from} to ${s.to}`)}</td>${s.stringing_sag_m.map(v => `<td>${n(v)}</td>`).join('')}</tr>`).join('')}
       ${r.sections.map(s => `<tr><td>${escHtml(`Tension ${s.from} to ${s.to} (kN)`)}</td>${s.stringing.map(q => `<td>${n(q.tension_kn)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>

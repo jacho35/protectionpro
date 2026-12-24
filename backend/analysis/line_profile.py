@@ -17,6 +17,8 @@ Method
     ruling-span assumption. It is not reduced to an equivalent level span: the
     tension at another temperature is the one that keeps the section's total
     unstressed conductor length, summed over the true inclined catenaries.
+  * The aluminium of a steel-cored conductor may go slack when hot
+    (``line_sag.Slack``); the steel then carries the load.
   * Stringing condition per section: catenary constant C = H / w at a reference
     temperature. ``c`` on the pole that opens a section overrides the feeder's.
   * Vertical clearance is conductor minus ground. On a straight piece of ground
@@ -36,7 +38,7 @@ import math
 
 from .line_loads import StructureError, load_cases
 from .line_rating import _cond, _num
-from .line_sag import DEFAULT_C, DEFAULT_REF_C, G, MIN_CLEARANCE_TEMP_C, PLACES, SagError, mechanical, required_clearance
+from .line_sag import DEFAULT_C, DEFAULT_REF_C, G, MIN_CLEARANCE_TEMP_C, PLACES, SagError, creep_of, mechanical, required_clearance, slack_note, slack_of
 
 MAX_GROUND, MAX_POLES, MAX_ITEMS = 5000, 400, 200
 COLD_C, HOT_LIMIT_C = -5.0, 100.0
@@ -101,23 +103,29 @@ def _tension_ds(H, c, L, h):
     return H * (L / 2 + c / 4 * (math.sinh(2 * (L - x0) / c) + math.sinh(2 * x0 / c)))
 
 
-def _unstressed(H, spans, w, ae, beta, dt):
+def _unstressed(H, spans, w, ae, beta, dt, slack=None, t=0.0):
     c = H / w
-    return sum(_arc(c, L, h) - _tension_ds(H, c, L, h) / ae for L, h in spans) / (1 + beta * dt)
+    if slack is None:
+        return sum(_arc(c, L, h) - _tension_ds(H, c, L, h) / ae for L, h in spans) / (1 + beta * dt)
+    tot = 0.0
+    for L, h in spans:
+        arc, tds = _arc(c, L, h), _tension_ds(H, c, L, h)
+        tot += arc - tds / ae + arc * slack.strain(tds / arc, t)
+    return tot / (1 + beta * dt)
 
 
-def section_tension(h_ref, spans, w, ae, beta, dt, w2=None, spans2=None) -> float:
+def section_tension(h_ref, spans, w, ae, beta, dt, w2=None, spans2=None, slack=None, t_ref=DEFAULT_REF_C) -> float:
     """Horizontal tension (N) of a strain section ``dt`` above the stringing
     temperature, optionally under another resultant weight on swung spans."""
     if abs(dt) < 1e-12 and w2 is None:
         return h_ref
-    target = _unstressed(h_ref, spans, w, ae, beta, 0.0)
+    target = _unstressed(h_ref, spans, w, ae, beta, 0.0, slack, t_ref)
     if w2 is not None:
         spans, w = spans2, w2
     lo, hi = math.log(w * max(L for L, _h in spans) / 8), math.log(h_ref + ae * beta * abs(dt) + 20 * w * max(L for L, _h in spans) + 1)
     for _ in range(46):
         mid = (lo + hi) / 2
-        if _unstressed(math.exp(mid), spans, w, ae, beta, dt) > target:
+        if _unstressed(math.exp(mid), spans, w, ae, beta, dt, slack, t_ref + dt) > target:
             lo = mid                       # too long: the real tension is higher
         else:
             hi = mid
@@ -203,7 +211,9 @@ def line_profile(props: dict) -> dict:
             geo = [(s["L"], s["h"]) for s in spans[start:i]]
             if max(L for L, _h in geo) > 2 * c:
                 raise SagError(f"The span is too long for a catenary constant of {c:g} m.")
-            sections.append({"from": poles[start]["name"], "to": b["name"], "geo": geo, "h_ref": c * w, "c": c})
+            sections.append({"from": poles[start]["name"], "to": b["name"], "geo": geo, "h_ref": c * w, "c": c,
+                             "c15": section_tension(c * w, geo, w, ae, m["beta"], 15.0 - t_ref) / w})
+            sections[-1]["slack"] = slack_of(cond, m, sections[-1]["c15"])
             start = i
 
     # Ground pieces under each span, each with one slope and one clearance rule.
@@ -227,7 +237,13 @@ def line_profile(props: dict) -> dict:
         s["objects"] = [o for o in objects if x0 <= o["d"] < x1 or (o["d"] == x1 and s["b"] is poles[-1])]
 
     def tensions(t):
-        return [section_tension(s["h_ref"], s["geo"], w, ae, m["beta"], t - t_ref) for s in sections]
+        return [section_tension(s["h_ref"], s["geo"], w, ae, m["beta"], t - t_ref, slack=s["slack"], t_ref=t_ref) for s in sections]
+
+    def new_tension(s, t, creep, soft):
+        """New conductor: strung so that it reaches the final state after its creep.
+        It is softer, and its aluminium has not yet stretched, so it never goes slack."""
+        h15 = section_tension(s["h_ref"], s["geo"], w, ae, m["beta"], 15.0 - creep - t_ref)
+        return section_tension(h15, s["geo"], w, ae * soft, m["beta"], t - 15.0)
 
     def check(s, H):
         """Worst ground clearance and the objects of one span."""
@@ -259,6 +275,8 @@ def line_profile(props: dict) -> dict:
 
     hot, cold = tensions(t_max), tensions(min(COLD_C, t_ref))
     out_spans, length = [], 0.0
+    elastic = [section_tension(s["h_ref"], s["geo"], w, ae, m["beta"], t_max - t_ref) if s["slack"] else hot[i] for i, s in enumerate(sections)]
+    less = 0.0
     curve_hot, curve_ref = [], []
     for s in spans:
         wst, obj, c, low, y = check(s, hot[s["sec"]])
@@ -266,6 +284,10 @@ def line_profile(props: dict) -> dict:
         low_ref = _low_point(c_ref, s["L"], s["h"])
         dm = low + c * math.asinh(s["h"] / s["L"])       # slope = chord: the sag point
         dr = low_ref + c_ref * math.asinh(s["h"] / s["L"])
+        ce = elastic[s["sec"]] / w
+        le = _low_point(ce, s["L"], s["h"])
+        de = le + ce * math.asinh(s["h"] / s["L"])
+        less = max(less, _y(c, low, dm) - s["h"] * dm / s["L"] - _y(ce, le, de) + s["h"] * de / s["L"])
         n = max(12, min(40, int(s["L"] / 5)))
         for k in range(n + 1):
             x = s["L"] * k / n
@@ -283,7 +305,8 @@ def line_profile(props: dict) -> dict:
     try:
         loads = load_cases(sections=sections, spans=spans, poles=poles, cond=cond, mech=m, w=w, ae=ae, t_ref=t_ref, t_max=t_max,
                            kv=kv, prof=prof, num=_num, low_point=_low_point,
-                           solve=lambda s, dt, w2, sp2: section_tension(s["h_ref"], s["geo"], w, ae, m["beta"], dt, w2, sp2))
+                           solve=lambda s, dt, w2, sp2: section_tension(s["h_ref"], s["geo"], w, ae, m["beta"], dt, w2, sp2, s["slack"], t_ref),
+                           new_tension=new_tension, creep_of=lambda s: creep_of(cond, s["c15"]))
     except StructureError as e:
         raise SagError(str(e)) from None
     for s, o, b in zip(spans, out_spans, loads["spans"]):
@@ -315,6 +338,8 @@ def line_profile(props: dict) -> dict:
         notes.append("an object without a required clearance is shown but not judged")
     if t_line < t_max:
         notes.append(f"checked at {t_max:g} °C: SANS 10280-1 does not allow a lower temperature for clearances")
+    if less >= 0.01:
+        notes.append(slack_note(less))
     if m["derived"]:
         notes.append("mass and area are calculated from the strands")
     notes += loads["notes"]
@@ -332,7 +357,7 @@ def line_profile(props: dict) -> dict:
     return {"conductor": cond["name"], "t_ref_c": t_ref, "t_max_c": t_max, "voltage_kv": kv,
             "ok": None if not judged else not fails, "failing_spans": len(fails), "limit_temp_c": limit,
             "route_m": poles[-1]["d"] - poles[0]["d"], "conductor_m": length,
-            "all_ok": all_ok, "checks": loads["checks"], "creep_c": loads["creep_c"], "damped": loads["damped"],
+            "all_ok": all_ok, "checks": loads["checks"], "creep_c": loads["creep_c"], "creep_text": loads["creep_text"], "damped": loads["damped"],
             "poles": [{**{k: p[k] for k in ("name", "d", "h", "ground", "level", "strain", "angle")}, **q} for p, q in zip(poles, loads["poles"])],
             "sections": secs, "spans": out_spans, "curve_hot": curve_hot, "curve_ref": curve_ref,
             "clearance_line": [[x, zg + need] for s in spans for p, q, z, g, need, _pl in s["pieces"] if need is not None

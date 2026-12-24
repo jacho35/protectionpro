@@ -73,10 +73,10 @@ const LineProfileReport = {
     tbl({ startY: y + 1, head: [['Strain section', 'Ruling span (m)', ...temps.map(x => `${x} deg C`)]], body: r.sections.map(s => [t(`${s.from} to ${s.to}`), n(s.ruling_span_m, 1), ...s.stringing.map(q => n(q.tension_kn))]) });
     y = next();
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(60);
-    const lines = [r.creep_c > 0 ? `The stringing tables include a creep allowance of ${n(r.creep_c, 0)} deg C for new conductor.` : 'The stringing tables include NO creep allowance: they are the final (after creep) values. New conductor must be strung tighter.',
+    const lines = [r.creep_text,
       ...r.notes.map(x => x.charAt(0).toUpperCase() + x.slice(1) + '.'),
       'Clearances: SANS 10280-1:2017 Table E.1 and E.2. Wind and tension limits: SANS 10280-1:2017 Tables 4 and 11, and Eskom 240-75883906.',
-      'Method: inclined catenaries; one horizontal tension in each strain section; elastic and thermal change of state on the final modulus.',
+      'Method: inclined catenaries; one horizontal tension in each strain section; elastic and thermal change of state on the final modulus, with slack aluminium for 6/1 and 18/1 steel-cored conductor.',
       'Not covered: ice, wind at other angles, side slope, insulator swing, broken conductor, and pole, stay and foundation strength.'];
     for (const l of lines) for (const q of doc.splitTextToSize(t(l), W)) { if (y > PH - 14) { doc.addPage(); y = M + 6; } doc.text(q, M, y); y += 4.4; }
     const N = doc.internal.getNumberOfPages();

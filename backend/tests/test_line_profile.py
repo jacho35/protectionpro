@@ -69,13 +69,14 @@ def test_level_section_follows_the_ruling_span():
     assert sec["ruling_span_m"] == pytest.approx(rs)
     m = LS.mechanical(LS._cond("acsr_hare"))
     w = m["mass"] / 1000 * LS.G
-    h = LS.tension_at(1425 * w, w, rs, m["area"], m["e"], m["beta"], 60)
+    h = LS.tension_at(1425 * w, w, rs, m["area"], m["e"], m["beta"], 60, LS.slack_of(LS._cond("acsr_hare"), m, 1425))
     assert sec["tension_hot_kn"] * 1000 == pytest.approx(h, rel=2e-3)
     for s in r["spans"]:
         assert s["sag_hot_m"] == pytest.approx(w * s["span_m"] ** 2 / 8 / h, rel=4e-3)
 
 
-def test_inclined_section_conserves_unstressed_length():
+def test_inclined_section_conserves_unstressed_length(monkeypatch):
+    monkeypatch.setattr(LS, "_SLACK_T0", {})                 # elastic; slack aluminium: test_line_slack
     ground = [[0, 100], [120, 118], [260, 109], [400, 140]]
     r = run([(0, 11), (120, 11), (260, 12), (400, 11)], ground)
     m = LS.mechanical(LS._cond("acsr_hare"))
@@ -130,7 +131,7 @@ def test_object_crossed():
 
 def test_limit_temperature_just_meets_the_worst_span():
     g = [[0, 100], [150, 101.4], [420, 100]]
-    p = [(0, 8.9), (140, 8.9), (290, 8.9), (420, 8.9)]
+    p = [(0, 8.7), (140, 8.7), (290, 8.7), (420, 8.7)]
     r = run(p, g)
     assert r["ok"] is False and 50 < r["limit_temp_c"] < 75
     at = run(p, g, rating_conductor_c=r["limit_temp_c"])

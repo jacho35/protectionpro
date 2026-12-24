@@ -9,9 +9,13 @@ the change-of-state equation on the final modulus::
 
 Sag is the exact catenary, C (cosh(L / 2C) - 1).
 
+Slack aluminium: above some temperature the aluminium of a steel-cored conductor
+carries nothing, and the steel alone expands and stretches (``Slack``). Without it
+the hot sag is overstated, most on short spans.
+
 Clearance is checked at the hottest conductor temperature, because that is what
 limits the current rating. Not covered: ruling span of uneven spans, sloping
-ground, wind and ice loads, creep, broken conductor, structure strength. This is
+ground, wind and ice loads, broken conductor, structure strength. This is
 a check, not a line design.
 """
 
@@ -34,6 +38,18 @@ _MECH = {"acsr_squirrel": (24.48, 85.2, 8.02), "acsr_fox": (42.8, 149, 13.1), "a
          "acsr_panther": (261.54, 970, 90.8), "acsr_bear": (326.12, 1220, 112), "acsr_kingbird": (340.96, 1038, 71.32),
          "acsr_goat": (399.98, 1500, 136), "acsr_tern": (431.6, 1340, 98.7), "acsr_zebra": (484.48, 1630, 133)}
 _STEEL = {"6/1": (1, None), "6/7": (7, 1.57), "30/7": (7, None)}      # wires, diameter (None = as Al)
+
+# Slack aluminium, per construction: the temperature (C) at which the aluminium goes
+# slack at zero tension, for a final C of 1425 m at 15 C, and its change per metre of C.
+# Calibrated on PLS-CADD results (6/1: four conductors, C 1425 and 1800 m, -5 to 70 C;
+# 18/1: one conductor, C 1425 m, 70 C), then moved 4 C to the side of more sag. Best
+# fits: -44 and -36 C. A construction that is not listed stays elastic: more sag.
+_SLACK_T0 = {"6/1": (-40.0, -0.045), "18/1": (-32.0, 0.0)}
+_E_STEEL, _B_STEEL = 190000.0, 11.5e-6
+# New conductor: creep as a temperature (C) at C 1425 m, its change per metre of C, and
+# initial / final modulus. Same calibration, within about 0.02 m of sag on spans to 150 m.
+_CREEP = {"6/1": (16.0, 0.008, 0.70), "18/1": (18.0, 0.0, 0.85), "7": (16.0, 0.0, 0.80), "19": (16.0, 0.0, 0.80)}
+_CREEP_OWN = {"acsr_squirrel": (19.0, 0.0133, 0.80)}
 
 # Minimum vertical clearance (m) by nominal voltage: ground in all areas; proclaimed
 # and township roads and railways; buildings, structures and vegetation; other power
@@ -61,6 +77,34 @@ def required_clearance(kv: float, place: str) -> float | None:
     return row[PLACES[place][0]] if row else None
 
 
+class Slack:
+    """Extra shortening (strain) of a conductor whose aluminium has gone slack.
+
+    The aluminium is slack while the tension is below ``k (t - t0)``: the steel's own
+    expansion is then too small to keep it stretched."""
+
+    def __init__(self, area, e, beta, wires, slope, t0, c15):
+        ea, es = area * e, area / wires * _E_STEEL
+        b_al = (ea * beta - es * _B_STEEL) / (ea - es)
+        self.k = es * (b_al - _B_STEEL)
+        self.t0 = t0 + slope * (min(max(c15, 100.0), 1800.0) - 1425.0)
+        self.inv = 1 / es - 1 / ea
+
+    def strain(self, tension, t):
+        return max(0.0, self.k * (t - self.t0) - tension) * self.inv
+
+
+def slack_of(cond, m, c15) -> Slack | None:
+    p = _SLACK_T0.get(cond["strands"]) if cond["material"] == "ACSR" else None
+    return Slack(m["area"], m["e"], m["beta"], 1 + int(cond["strands"].split("/")[0]), p[1], p[0], c15) if p else None
+
+
+def creep_of(cond, c15):
+    """(creep as a temperature, initial / final modulus) of new conductor, or None."""
+    p = _CREEP_OWN.get(cond["id"]) or _CREEP.get(cond["strands"])
+    return (max(0.0, p[0] + p[1] * (min(c15, 1800.0) - 1425.0)), p[2]) if p else None
+
+
 def mechanical(cond) -> dict:
     if cond["material"] == "ABC":
         raise SagError("Sag of bundled conductor is not covered: use the supplier's tables.")
@@ -80,9 +124,20 @@ def catenary_sag(c: float, span: float) -> float:
     return c * (math.cosh(span / (2 * c)) - 1)
 
 
-def tension_at(h1, w, span, area, e_mpa, beta, dt) -> float:
-    """Horizontal tension (N) after a temperature change ``dt`` (C)."""
+def tension_at(h1, w, span, area, e_mpa, beta, dt, slack=None, t1=DEFAULT_REF_C) -> float:
+    """Horizontal tension (N) after a temperature change ``dt`` (C) from ``t1``."""
     ae = area * e_mpa
+    if slack is not None and abs(dt) > 1e-12:
+        q = (w * span) ** 2 / 24
+        target = q / h1 ** 2 - h1 / ae + slack.strain(h1, t1)
+        lo, hi = 1e-3, h1 + abs(ae * beta * dt) + (ae * q) ** (1 / 3) + 1
+        for _ in range(100):
+            mid = (lo + hi) / 2
+            if q / mid ** 2 - mid / ae - beta * dt + slack.strain(mid, t1 + dt) > target:
+                lo = mid
+            else:
+                hi = mid
+        return (lo + hi) / 2
     load = ae * (w * span) ** 2 / 24
     k = load / h1 ** 2 + ae * beta * dt - h1
     lo, hi = 1e-3, h1 + abs(ae * beta * dt) + load ** (1 / 3) + 1
@@ -93,6 +148,11 @@ def tension_at(h1, w, span, area, e_mpa, beta, dt) -> float:
         else:
             lo = mid
     return (lo + hi) / 2
+
+
+def slack_note(less) -> str:
+    return (f"the aluminium goes slack before the hottest temperature and the steel carries the load: the hot sag is up to "
+            f"{less:.2f} m less than for a conductor that stays fully elastic")
 
 
 def line_sag(props: dict) -> dict:
@@ -116,8 +176,11 @@ def line_sag(props: dict) -> dict:
     w = m["mass"] / 1000 * G
     h_ref = c_ref * w
 
+    mech = (w, span, m["area"], m["e"], m["beta"])
+    slack = slack_of(cond, m, tension_at(h_ref, *mech, 15.0 - t_ref) / w)
+
     def sag_at(t):
-        h = tension_at(h_ref, w, span, m["area"], m["e"], m["beta"], t - t_ref)
+        h = tension_at(h_ref, *mech, t - t_ref, slack, t_ref)
         return h, catenary_sag(h / w, span)
 
     h_max, s_max = sag_at(t_max)
@@ -134,6 +197,9 @@ def line_sag(props: dict) -> dict:
     }
     if t_line < t_max:
         out["notes"].append(f"checked at {t_max:g} °C: SANS 10280-1 does not allow a lower temperature for clearances")
+    less = catenary_sag(tension_at(h_ref, *mech, t_max - t_ref) / w, span) - s_max
+    if less >= 0.01:
+        out["notes"].append(slack_note(less))
     if m["derived"]:
         out["notes"].append("mass and area are calculated from the strands; the strength is not known")
     if out["required_m"] is None:
