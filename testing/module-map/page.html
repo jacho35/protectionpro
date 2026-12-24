@@ -20,7 +20,10 @@ input[type=search]{width:100%;font:inherit;padding:9px 11px;border:1px solid var
 .pick{max-height:calc(100vh - 210px);overflow:auto;margin-top:10px;border-top:1px solid var(--line)}.pick h4{margin:12px 0 2px;font-size:14px;color:var(--mut)}.pick button{display:block;width:100%;text-align:left;border:0;background:none;color:var(--fg);font:inherit;font-size:15px;line-height:1.35;padding:6px 8px;border-radius:5px;cursor:pointer}.pick button:hover{background:var(--side)}.pick button.on{background:var(--outbg)}.pick small{display:block;color:var(--mut);font-size:13px;overflow-wrap:anywhere}
 .flow{list-style:none;padding:0;max-width:760px}.flow>li{border:1px solid var(--line);border-radius:7px;padding:11px 15px;margin:0 0 26px;position:relative}.flow>li:not(:last-child)::after{content:"";position:absolute;left:26px;bottom:-20px;width:0;height:0;border:7px solid transparent;border-top:10px solid var(--mut);border-bottom:0}.flow>li>.mut{font-size:14px}
 table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px 14px 7px 0}th{font-weight:600}.wrap{overflow-x:auto}.bad{color:var(--bad)}
-@media(max-width:1100px){.two,.list2{grid-template-columns:minmax(0,1fr)}aside{border:0;padding:0;position:static;max-height:none}.row{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#map svg{display:none}.pick{max-height:300px}main{padding:16px}header{padding:12px 16px 0}}
+.gr{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px}.gbox{position:relative;height:calc(100vh - 135px);min-height:420px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}.gbox canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.gside{overflow:auto;max-height:calc(100vh - 135px)}.gside label{display:flex;gap:8px;align-items:center;margin:9px 0}.gside input[type=range]{flex:1}.gkey{columns:1;margin:6px 0 14px}.gkey button{display:flex;gap:9px;align-items:center;width:100%;border:0;background:none;color:var(--fg);font:inherit;font-size:15px;padding:3px 4px;border-radius:5px;cursor:pointer;text-align:left}.gkey button:hover{background:var(--side)}.gkey button.on{background:var(--outbg);font-weight:600}.gkey i{flex:none;width:12px;height:12px;border-radius:50%}
+.gzoom{position:absolute;right:12px;bottom:12px;display:flex;gap:6px}.gzoom button{min-width:38px;height:36px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
+@media(max-width:1100px){.gr{grid-template-columns:minmax(0,1fr)}.gbox{height:62vh;min-height:320px}.gside{max-height:none}.two,.list2{grid-template-columns:minmax(0,1fr)}aside{border:0;padding:0;position:static;max-height:none}.row{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#map svg{display:none}.pick{max-height:300px}main{padding:16px}header{padding:12px 16px 0}}
 </style></head><body>
 <header><h1>ProtectionPro module map</h1><small id="ver"></small><nav role="tablist"></nav></header><main></main>
 <script>
@@ -33,7 +36,7 @@ const group=(ids)=>{const g=new Map();ids.forEach(i=>{const b=M.files[i].b;if(!g
 const bb=new Map();M.links.forEach(l=>{const a=M.files[l[0]].b,b=M.files[l[1]].b;if(a!==b&&l[3-1]!==2)bb.set(a+'|'+b,(bb.get(a+'|'+b)||0)+1)});
 const ROWS=[['Draw and design on plans',['plan','rooms','build','light','wifi']],['Sites, roads and lines',['retic','road','solar','line','earth']],['The electrical network',['sld','net','fault','prot','cable']],['Results and support',['board','report','cost','account','help']],['Used by almost everything',['core','tools']]];
 const bi=id=>M.blocks.findIndex(b=>b.id===id);
-const TABS=[['map','Map'],['file','Files and impact'],['calc','Follow a calculation'],['data','Project data'],['look','Things to look at']];
+const TABS=[['map','Map'],['graph','Graph'],['file','Files and impact'],['calc','Follow a calculation'],['data','Project data'],['look','Things to look at']];
 $('#ver').textContent=`Version ${M.version}, drawn from the code on ${M.built}`;
 $('nav').innerHTML=TABS.map(([k,n])=>`<button role="tab" data-tab="${k}">${n}</button>`).join('');
 const go=(...p)=>{location.hash=p.join('/')};
@@ -59,6 +62,77 @@ function lines(s){
   svg.innerHTML='<defs>'+Object.entries(col).map(([k,c])=>`<marker id="m${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`).join('')+'</defs>'+L.map(([a,b,n])=>{const p=edge(el.get(a),el.get(b)),q=edge(el.get(b),el.get(a)),k=s<0?'n':a===s?'o':'i',mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2,dx=q[0]-p[0],dy=q[1]-p[1],d=Math.hypot(dx,dy)||1,c=Math.min(34,d*.16);return`<path d="M${p[0]} ${p[1]}Q${mx-dy/d*c} ${my+dx/d*c} ${q[0]} ${q[1]}" fill="none" stroke="${col[k]}" stroke-opacity="${s<0?.55:.85}" stroke-width="${Math.min(5,1+Math.log2(n)*.55).toFixed(1)}" marker-end="url(#m${k})"/>`}).join('');
 }
 
+// ── Graph: every file a dot, pulled together by its links ──
+const G={pos:null,sel:-1,hov:-1,blk:-1,core:false,spread:1,q:'',view:null};
+const hue=(b,dark)=>b<0||M.blocks[b].base?(dark?'#8d99a5':'#7b8793'):`hsl(${(b*137.5)%360} ${dark?62:58}% ${dark?64:42}%)`;
+const isCore=i=>M.files[i].b>=0&&M.blocks[M.files[i].b].base;
+function gLinks(){const seen=new Set(),L=[];M.links.forEach(l=>{if(l[2]===2||(!G.core&&(isCore(l[0])||isCore(l[1]))))return;const k=Math.min(l[0],l[1])+'|'+Math.max(l[0],l[1]);if(!seen.has(k)){seen.add(k);L.push([l[0],l[1]])}});return L}
+function gBuild(){
+  const ids=M.files.map((f,i)=>i).filter(i=>(G.core||!isCore(i))&&!/__init__/.test(M.files[i].f)),n=M.files.length,L=gLinks(),deg=new Array(n).fill(0),near=M.files.map(()=>new Set());
+  L.forEach(([a,b])=>{deg[a]++;deg[b]++;near[a].add(b);near[b].add(a)});
+  const old=G.pos,p=M.files.map((f,i)=>{if(old&&old[i])return old[i];const a=f.b/M.blocks.length*6.283,r=420+(i*37%120);return{x:Math.cos(a)*r+(i*53%90),y:Math.sin(a)*r+(i*71%90),vx:0,vy:0}});
+  Object.assign(G,{pos:p,ids,L,deg,near,r:deg.map(d=>3.5+Math.sqrt(d)*1.55)});
+}
+function gTick(heat){
+  const {ids,pos:p,L,r}=G,rep=1500*G.spread*G.spread,len=46*G.spread,cen=new Map();
+  for(const i of ids){const b=M.files[i].b,c=cen.get(b)||[0,0,0];c[0]+=p[i].x;c[1]+=p[i].y;c[2]++;cen.set(b,c)}
+  for(let a=0;a<ids.length;a++){const i=ids[a],A=p[i];for(let b=a+1;b<ids.length;b++){const j=ids[b],B=p[j];let dx=A.x-B.x,dy=A.y-B.y,d=dx*dx+dy*dy;if(d>360000)continue;if(d<1){dx=(i-j)%3+.5;dy=.7;d=1}const f=rep/d*(M.files[i].b===M.files[j].b?.55:1.25)/Math.sqrt(d)*(d<(r[i]+r[j]+4)**2?3:1);A.vx+=dx*f;A.vy+=dy*f;B.vx-=dx*f;B.vy-=dy*f}}
+  for(const [i,j] of L){const A=p[i],B=p[j],dx=B.x-A.x,dy=B.y-A.y,d=Math.hypot(dx,dy)||1,same=M.files[i].b===M.files[j].b,f=(d-len*(same?1:2.6))/d*(same?.05:.012);A.vx+=dx*f;A.vy+=dy*f;B.vx-=dx*f;B.vy-=dy*f}
+  for(const i of ids){const A=p[i],c=cen.get(M.files[i].b);A.vx+=(c[0]/c[2]-A.x)*.035-A.x*.006;A.vy+=(c[1]/c[2]-A.y)*.035-A.y*.008;const v=Math.hypot(A.vx,A.vy),m=v>30?30/v:1;if(i!==G.drag){A.x+=A.vx*m*heat;A.y+=A.vy*m*heat}A.vx*=.55;A.vy*=.55}
+}
+function gFit(w,h,ids=G.ids){let a=1e9,b=1e9,c=-1e9,d=-1e9;ids.forEach(i=>{const q=G.pos[i];a=Math.min(a,q.x);b=Math.min(b,q.y);c=Math.max(c,q.x);d=Math.max(d,q.y)});const k=Math.min(2.6,(w-70)/(c-a||1),(h-70)/(d-b||1));G.view={k,x:w/2-(a+c)/2*k,y:h/2-(b+d)/2*k}}
+function graph(a){
+  if(a!==undefined&&a!==''){G.sel=+a;if(isCore(G.sel))G.core=true}
+  const fresh=!G.pos;gBuild();if(fresh)for(let t=0;t<320;t++)gTick(1-t/400);
+  main.innerHTML=`<div class="gr"><div class="gbox"><canvas aria-label="Graph of the code files and their links. Use the search box to choose a file by keyboard."></canvas><div class="gzoom"><button data-z="1.35" aria-label="Zoom in">+</button><button data-z=".74" aria-label="Zoom out">−</button><button data-z="0">Fit</button></div></div>
+  <div class="gside"><input type="search" id="gq" placeholder="Find a file, e.g. sag" aria-label="Find a file" value="${esc(G.q)}"><div id="ginfo"></div></div></div>`;
+  const cv=$('canvas'),cx=cv.getContext('2d'),dark=matchMedia('(prefers-color-scheme:dark)').matches,css=getComputedStyle(document.documentElement),FG=css.getPropertyValue('--fg'),BG=css.getPropertyValue('--bg'),MUT=css.getPropertyValue('--mut');
+  let W=0,H=0,heat=0,raf=0;const col=M.blocks.map((b,i)=>hue(i,dark));
+  const size=()=>{const r=cv.getBoundingClientRect(),q=devicePixelRatio||1;W=r.width;H=r.height;cv.width=W*q;cv.height=H*q;cx.setTransform(q,0,0,q,0,0)};
+  const hits=()=>{const w=G.q.toLowerCase().split(/\s+/).filter(Boolean);return w.length?G.ids.filter(i=>{const f=M.files[i],t=(f.n+' '+f.f+' '+f.d).toLowerCase();return w.every(x=>t.includes(x))}):[]};
+  let found=new Set(hits());
+  const lit=()=>{const c=G.hov>=0?G.hov:G.sel;if(c>=0)return new Set([c,...G.near[c]]);if(found.size)return found;if(G.blk>=0)return new Set(G.ids.filter(i=>M.files[i].b===G.blk));return null};
+  function draw(){
+    const v=G.view,on=lit(),c=G.hov>=0?G.hov:G.sel,X=i=>G.pos[i].x*v.k+v.x,Y=i=>G.pos[i].y*v.k+v.y;cx.clearRect(0,0,W,H);
+    const seg=(f,style,w)=>{cx.beginPath();for(const [a,b] of G.L)if(f(a,b)){cx.moveTo(X(a),Y(a));cx.lineTo(X(b),Y(b))}cx.strokeStyle=style;cx.lineWidth=w;cx.stroke()};
+    cx.globalAlpha=on?.1:.24;seg(()=>true,MUT,.8);cx.globalAlpha=.75;
+    if(c>=0)seg((a,b)=>a===c||b===c,col[M.files[c].b]||MUT,1.6);else if(on)seg((a,b)=>on.has(a)&&on.has(b),MUT,1.1);
+    const s=Math.max(.55,Math.min(1.7,Math.sqrt(v.k)));
+    for(const i of G.ids){cx.globalAlpha=!on||on.has(i)?1:.16;cx.beginPath();cx.arc(X(i),Y(i),G.r[i]*s,0,6.284);cx.fillStyle=col[M.files[i].b]||MUT;cx.fill();if(i===c){cx.lineWidth=2.5;cx.strokeStyle=FG;cx.stroke()}}
+    cx.textAlign='center';cx.lineJoin='round';const put=(t,x,y,font,fill)=>{cx.font=font;cx.lineWidth=4;cx.strokeStyle=BG;cx.strokeText(t,x,y);cx.fillStyle=fill;cx.fillText(t,x,y)},boxes=[];
+    const free=(x,y,w,h)=>{if(boxes.some(b=>Math.abs(b[0]-x)<(b[2]+w)/2&&Math.abs(b[1]-y)<(b[3]+h)/2))return false;boxes.push([x,y,w,h]);return true};
+    cx.globalAlpha=1;
+    if(!on&&v.k<1.5){const g=new Map();G.ids.forEach(i=>{const b=M.files[i].b,q=g.get(b)||[0,0,0];q[0]+=X(i);q[1]+=Y(i);q[2]++;g.set(b,q)});const small=W<600,bf=`600 ${small?12:15}px system-ui,Arial,sans-serif`;cx.font=bf;[...g].sort((a,b)=>b[1][2]-a[1][2]).forEach(([b,q])=>{const w=cx.measureText(bname(b)).width,x=Math.max(w/2+8,Math.min(W-w/2-8,q[0]/q[2]));for(const dy of small?[0]:[0,-20,20,-40,40])if(free(x,q[1]/q[2]+dy,w+8,19)){put(bname(b),x,q[1]/q[2]+dy+5,bf,FG);break}})}
+    const names=on?[...on].filter(i=>G.near[i]):v.k>=1.5?G.ids:[];
+    names.sort((a,b)=>(b===c)-(a===c)||G.deg[b]-G.deg[a]).forEach(i=>{const x=X(i),y=Y(i)+G.r[i]*s+13;if(x<-60||y<-20||x>W+60||y>H+20)return;const t=M.files[i].n.length>38?M.files[i].n.slice(0,36)+'…':M.files[i].n,f=(i===c?'600 ':'')+'13px system-ui,Arial,sans-serif';cx.font=f;if(free(x,y-4,cx.measureText(t).width+6,16))put(t,x,y,f,FG)});
+    cx.globalAlpha=1;
+  }
+  const loop=()=>{raf=0;if(!cv.isConnected)return;if(heat>.02){gTick(heat);heat*=.965}draw();if(heat>.02||G.drag>=0)raf=requestAnimationFrame(loop)},kick=h=>{heat=Math.max(heat,h||0);if(!raf)raf=requestAnimationFrame(loop)};
+  function info(){
+    const i=G.sel,f=M.files[i],node=j=>`<li><button class="lnk" data-node="${j}">${esc(M.files[j].n)}</button></li>`;
+    if(i>=0){const u=[...new Set(uses[i].filter(l=>l[2]!==2).map(l=>l[1]))].filter(j=>G.near[i].has(j)),b=[...new Set(usedBy[i].filter(l=>l[2]!==2).map(l=>l[0]))].filter(j=>G.near[i].has(j));
+      $('#ginfo').innerHTML=`<h2 style="margin-top:14px">${esc(f.n)}</h2><p>${fcode(i)}<br><span class="mut">${esc(bname(f.b))}</span></p><p>${esc(f.d)}</p><p><button class="lnk" data-file="${i}">Open in Files and impact</button><br><button class="lnk" data-node="-1">Show all files</button></p><h3>Uses ${u.length}</h3><ul>${u.map(node).join('')||'<li class="mut">none in this view</li>'}</ul><h3>Used by ${b.length}</h3><ul>${b.map(node).join('')||'<li class="mut">none in this view</li>'}</ul>`;return}
+    if(G.q){const h=[...found];$('#ginfo').innerHTML=`<h3>${pl(h.length,'file')} found</h3><ul>${h.slice(0,60).map(node).join('')}</ul>`;return}
+    $('#ginfo').innerHTML=`<p style="margin-top:12px">Each dot is a file. A bigger dot has more links. Point at a dot to see its links, click it to keep them, and drag it to move it. Scroll to zoom.</p>
+    <label><input type="checkbox" id="gcore"${G.core?' checked':''}> Show the core files</label><p class="mut">The core links to almost everything, so it is hidden at first.</p><label>Spread <input type="range" id="gspread" min=".6" max="1.8" step=".1" value="${G.spread}"></label>
+    <h3>Blocks</h3><div class="gkey">${M.blocks.map((b,k)=>!G.core&&b.base?'':`<button data-gb="${k}" class="${k===G.blk?'on':''}" aria-pressed="${k===G.blk}"><i style="background:${col[k]}"></i>${esc(b.name)}</button>`).join('')}</div>`;
+  }
+  const pick=(i,move)=>{G.sel=i;G.hov=-1;history.replaceState(null,'','#graph'+(i>=0?'/'+i:''));if(move)gFit(W,H,i>=0?[i,...G.near[i]]:G.ids);info();$('.gside').scrollTop=0;kick()};
+  const at=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]},hit=(x,y)=>{const v=G.view,s=Math.max(.55,Math.min(1.7,Math.sqrt(v.k)));let best=-1,bd=1e9;for(const i of G.ids){const d=Math.hypot(G.pos[i].x*v.k+v.x-x,G.pos[i].y*v.k+v.y-y);if(d<Math.max(9,G.r[i]*s+4)&&d<bd){bd=d;best=i}}return best};
+  const zoom=(f,x=W/2,y=H/2)=>{const v=G.view,k=Math.max(.15,Math.min(6,v.k*f)),q=k/v.k;v.x=x-(x-v.x)*q;v.y=y-(y-v.y)*q;v.k=k;kick()};
+  const pts=new Map();let moved=0,down=-1,gap=0;G.drag=-1;
+  cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,at(e));moved=0;if(pts.size===1){down=hit(...at(e));G.drag=down}else{G.drag=down=-1;const[a,b]=[...pts.values()];gap=Math.hypot(a[0]-b[0],a[1]-b[1])}};
+  cv.onpointermove=e=>{const q=at(e),o=pts.get(e.pointerId);if(!o){const h=hit(...q);if(h!==G.hov){G.hov=h;cv.style.cursor=h>=0?'pointer':'grab';kick()}return}
+    pts.set(e.pointerId,q);const dx=q[0]-o[0],dy=q[1]-o[1];moved+=Math.abs(dx)+Math.abs(dy);
+    if(pts.size===2){const[a,b]=[...pts.values()],g=Math.hypot(a[0]-b[0],a[1]-b[1]);zoom(g/(gap||g),(a[0]+b[0])/2,(a[1]+b[1])/2);gap=g}
+    else if(G.drag>=0){if(moved>4){const p=G.pos[G.drag];p.x=(q[0]-G.view.x)/G.view.k;p.y=(q[1]-G.view.y)/G.view.k;kick(.35)}}else{G.view.x+=dx;G.view.y+=dy;kick()}};
+  cv.onpointerup=cv.onpointercancel=e=>{const was=pts.size;pts.delete(e.pointerId);G.drag=-1;if(e.type==='pointerup'&&was===1&&moved<=4){if(down>=0)pick(down);else if(G.sel>=0||G.blk>=0){G.blk=-1;pick(-1)}}};
+  cv.onpointerleave=()=>{if(!pts.size&&G.hov>=0){G.hov=-1;kick()}};cv.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*(e.deltaMode?.05:.0016)),...at(e))},{passive:false});
+  $('.gr').addEventListener('click',e=>{const b=e.target.closest('[data-z],[data-node],[data-gb]');if(!b)return;const d=b.dataset;if(d.z!==undefined){if(+d.z)zoom(+d.z);else{gFit(W,H);kick()}}else if(d.node!==undefined)pick(+d.node,true);else{G.blk=G.blk===+d.gb?-1:+d.gb;info();kick()}});
+  $('.gr').addEventListener('input',e=>{const t=e.target;if(t.id==='gq'){G.q=t.value;found=new Set(hits());if(G.sel>=0)pick(-1);info();kick()}else if(t.id==='gspread'){G.spread=+t.value;kick(1)}else if(t.id==='gcore'){G.core=t.checked;if(G.blk>=0&&M.blocks[G.blk].base)G.blk=-1;gBuild();info();kick(1)}});
+  size();if(!G.view)gFit(W,H);G.resize=()=>{size();kick()};info();if(a!==undefined&&a!=='')pick(G.sel,true);draw();
+}
+
 function picker(items,cur,ph,attr){return`<div><input type="search" id="q" placeholder="${ph}" aria-label="${ph}"><div class="pick">${items.map(([g,l])=>`<section><h4>${esc(g)}</h4>${l.map(x=>`<button data-${attr}="${x.id}" class="${String(x.id)===String(cur)?'on':''}" data-t="${esc((x.a+' '+x.b+' '+(x.c||'')).toLowerCase())}">${esc(x.a)}<small>${esc(x.b)}</small></button>`).join('')}</section>`).join('')}</div></div>`}
 function filter(){const q=$('#q');if(!q)return;q.oninput=()=>{const w=q.value.toLowerCase().split(/\s+/).filter(Boolean);document.querySelectorAll('.pick section').forEach(s=>{let n=0;s.querySelectorAll('button').forEach(b=>{b.hidden=!w.every(x=>b.dataset.t.includes(x));n+=!b.hidden});s.hidden=!n})};const on=$('.pick .on');if(on)on.scrollIntoView({block:'center'})}
 
@@ -69,7 +143,7 @@ function file(i){
   const viaCalc=M.calcs.map((c,k)=>[c,k]).filter(([c])=>c.e.some(e=>e[0]===i));
   const names=(ls)=>{const n=[...new Set(ls.flatMap(l=>l[3]))];return`<span class="mut"><code>${esc(n.slice(0,6).join(', '))}</code>${n.length>6?` and ${n.length-6} more`:''}</span>`};
   const byBlock=(ids,ls,k)=>group(ids).map(([b,l])=>`<details${ids.length<=14?' open':''}><summary><b>${esc(bname(b))}</b> <span class="mut">${pl(l.length,'file')}</span></summary><ul>${l.map(j=>`<li>${fl(j)} ${names(ls.filter(x=>x[k]===j))}</li>`).join('')}</ul></details>`).join('');
-  main.innerHTML=`<div class="list2">${picker(items,i,'Search files, e.g. sag','file')}<section><h2>${esc(f.n)}</h2><p>${fcode(i)}<br><span class="mut">${f.s?'Runs on the server':'Runs in the browser'}, in the block <button class="lnk" data-block="${M.blocks[f.b]?M.blocks[f.b].id:''}">${esc(bname(f.b))}</button>, ${f.l.toLocaleString('en-ZA')} lines${f.g?', made by a script':''}</span></p><p>${esc(f.d)}</p>
+  main.innerHTML=`<div class="list2">${picker(items,i,'Search files, e.g. sag','file')}<section><h2>${esc(f.n)}</h2><p>${fcode(i)}<br><span class="mut">${f.s?'Runs on the server':'Runs in the browser'}, in the block <button class="lnk" data-block="${M.blocks[f.b]?M.blocks[f.b].id:''}">${esc(bname(f.b))}</button>, ${f.l.toLocaleString('en-ZA')} lines${f.g?', made by a script':''}</span><br><button class="lnk" data-graph="${i}">Show in the graph</button></p><p>${esc(f.d)}</p>
   <h3>If this file changes</h3>${direct.length?`<p>${pl(direct.length,'file uses','files use')} it directly. ${second.size?`Another ${pl(second.size,'file uses','files use')} those files.`:''}</p>${byBlock(direct,usedBy[i],0)}`:'<p>No other file uses it by name. It starts by itself, or it is opened by the server.</p>'}
   ${viaCalc.length?`<h3>Calculations it takes part in directly</h3><ul>${viaCalc.map(([c,k])=>`<li><button class="lnk" data-calc="${k}">${esc(c.d)}</button></li>`).join('')}</ul>`:''}
   <h3>Tests to run</h3>${f.t.length?`<ul>${f.t.map(t=>`<li><code>${esc(t)}</code></li>`).join('')}</ul>`:'<p>No test names this file. Check it by hand in the app.</p>'}
@@ -109,7 +183,7 @@ function look(){
   ${sec('Circular links in the browser',`${p.screenLoop} browser files can reach each other in a circle. This is how the app is built: all scripts share one space. ${p.pairCount} pairs of files in different blocks use each other directly. The closest pairs:`,ul(p.pairs.map(q=>`<li>${fl(q.a)} and ${fl(q.b)} <span class="mut">${q.n} shared names</span></li>`)),p.pairs.length)}
   ${sec('Very large files','More than 2,000 lines, and written by hand. Large files are harder to change safely.',`<div class="wrap"><table style="max-width:760px"><tbody>${p.large.map(i=>`<tr><td>${fl(i)}</td><td>${fcode(i)}</td><td>${M.files[i].l.toLocaleString('en-ZA')} lines</td></tr>`).join('')}</tbody></table></div>`,p.large.length)}`;
 }
-function show(){const [t,a]=location.hash.slice(1).split('/'),k=TABS.some(x=>x[0]===t)?t:'map';document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===k));({map,file,calc,data,look})[k](a);if(k!=='map')scrollTo(0,0)}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-tab],[data-block],[data-file],[data-calc]');if(!b)return;const d=b.dataset;if(d.tab)go(d.tab);else if(d.file!==undefined)go('file',d.file);else if(d.calc!==undefined)go('calc',d.calc);else if(d.block)go('map',b.classList.contains('sel')?'':d.block);else go('map')});
-addEventListener('hashchange',show);let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if($('#map'))show()},150)});show();
+function show(){const [t,a]=location.hash.slice(1).split('/'),k=TABS.some(x=>x[0]===t)?t:'map';document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===k));({map,graph,file,calc,data,look})[k](a);if(k!=='map')scrollTo(0,0)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-tab],[data-block],[data-file],[data-calc],[data-graph]');if(!b)return;const d=b.dataset;if(d.tab)go(d.tab);else if(d.file!==undefined)go('file',d.file);else if(d.calc!==undefined)go('calc',d.calc);else if(d.graph!==undefined)go('graph',d.graph);else if(d.block)go('map',b.classList.contains('sel')?'':d.block);else go('map')});
+addEventListener('hashchange',show);let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if($('#map'))show();else if($('.gbox'))G.resize()},150)});show();
 </script></body></html>
