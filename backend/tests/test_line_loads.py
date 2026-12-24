@@ -144,13 +144,13 @@ def test_structure_limits():
 
 
 def test_stringing_table():
-    r = run([(0, 12), (80, 12), (200, 12)])
+    r = run([(0, 12), (80, 12), (200, 12)], extra={"creep_c": 0})
     st = {q["t"]: q["tension_kn"] for q in r["sections"][0]["stringing"]}
     assert st[15] == pytest.approx(1425 * W / 1000, rel=1e-9)
     assert list(st.values()) == sorted(st.values(), reverse=True)
     c = run([(0, 12), (80, 12), (200, 12)], extra={"creep_c": 10})
     st2 = {q["t"]: q["tension_kn"] for q in c["sections"][0]["stringing"]}
-    assert st2[25] == pytest.approx(st[15]) and st2[15] == pytest.approx(st[5])
+    assert st2[15] == pytest.approx(st[5]) and st[15] < st2[25] < st[10]     # softer when new: less change per degree
     sag = r["spans"][1]["stringing_sag_m"]
     H = st[30] * 1000
     assert sag[LL.STRINGING_C.index(30)] == pytest.approx(H / W * (math.cosh(120 * W / 2 / H) - 1), rel=1e-6)

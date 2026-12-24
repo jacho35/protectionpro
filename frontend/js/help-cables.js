@@ -38,7 +38,8 @@ $$\sum_i\frac{S_i(H)-\frac{1}{AE}\int T\,ds}{1+\beta\,\Delta T}=\text{constant}$
 <li><strong>Structures:</strong> wind and weight span of every pole, against the structure and pole you choose or the limits you type. For a chosen structure also the span allowed for conductor spacing, whether the pole is long enough for the attachment height, and whether the structure is made for the line angle. A structure for a straight line is accepted up to 1°.</li>
 <li><strong>Blowout:</strong> how far a 575 Pa wind moves the conductor sideways at 50 °C.</li>
 </ul>
-<p>In wind the conductor hangs in a plane swung through $\varphi=\tan^{-1}(P\,d/w)$, with the resultant weight $\sqrt{w^2+(P\,d)^2}$. The stringing C value is the final value, after creep. Enter a creep allowance as a temperature to get the tighter stringing table for new conductor.</p>
+<p>In wind the conductor hangs in a plane swung through $\varphi=\tan^{-1}(P\,d/w)$, with the resultant weight $\sqrt{w^2+(P\,d)^2}$. The stringing C value is the final value, after creep. The stringing table is for new conductor, which is strung tighter: it uses a creep allowance for the conductor type. Enter your own allowance as a temperature, or 0 for the final values. No allowance is held for 6/7, 30/7, 45/7 and 54/7 conductors.</p>
+<p><strong>Slack aluminium:</strong> when a steel-cored conductor gets hot, the aluminium goes slack and the steel carries the load. Steel expands less, so the line sags less than a fully elastic calculation shows. This is included for 6/1 conductors (such as Squirrel, Fox, Mink and Hare) and 18/1 conductors (such as Chickadee), with values set to give slightly more sag than PLS-CADD. The results say how much it changes the hot sag. Other steel-cored conductors stay fully elastic, which gives more sag.</p>
 <p>It is for preliminary design. Ice, side slope, broken conductors, and pole, stay and foundation strength are not included.</p>
 
 <h4>2 · Overload protection (LV)</h4>

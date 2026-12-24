@@ -185,7 +185,7 @@ const LineGeometry = {
         ${this.SAG.map(([k, l, mn, st, d]) => `<label>${l}<input type="number" data-k="${k}" min="${mn}" step="${st}" value="${escHtml(String(comp.props[k] ?? d))}"></label>`).join('')}
         <label>Crossing<select data-k="sag_place">${places.map(([v, l]) => `<option value="${v}"${(comp.props.sag_place || 'rural') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       </div><div id="ls-res"></div></div>
-      <p class="lg-help">One level span in still air. It does not cover uneven spans, sloping ground, wind, ice, creep or pole strength. Clearances are from SANS 10280-1:2017, at 50 °C or more.</p>
+      <p class="lg-help">One level span in still air. It does not cover uneven spans, sloping ground, wind, ice or pole strength. Clearances are from SANS 10280-1:2017, at 50 °C or more.</p>
       <div class="lg-foot"><button type="button" class="btn-small" id="ls-cancel">Cancel</button><button type="button" class="btn-primary" id="ls-ok">Save</button></div></div></div>`;
     document.body.appendChild(el);
     const vals = () => { const o = {}; el.querySelectorAll('[data-k]').forEach(i => { o[i.dataset.k] = i.tagName === 'SELECT' ? i.value : i.value === '' ? '' : Number(i.value); }); return o; };

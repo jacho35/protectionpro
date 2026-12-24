@@ -18,9 +18,9 @@ Cases and limits
              SANS 10280-1:2017 9.1.2, 9.2.4
 
 The stringing C is the FINAL (after creep) condition, as the standard defines
-everyday tension. New conductor is strung tighter: ``creep_c`` is the creep
-expressed as a temperature, entered by the user, and moves the stringing table
-only.
+everyday tension. New conductor is strung tighter: the creep, expressed as a
+temperature, and a softer modulus (``line_sag.creep_of``) move the stringing table
+only. ``creep_c`` replaces the creep of the conductor; 0 gives the final values.
 
 Not covered: ice, wind at other angles, terrain factors, insulator swing,
 broken conductor, pole, stay and foundation strength.
@@ -68,13 +68,21 @@ class StructureError(ValueError):
     """A chosen structure that may not be used; the message is for the user."""
 
 
-def load_cases(*, sections, spans, poles, cond, mech, w, ae, t_ref, t_max, kv, prof, num, low_point, solve) -> dict:
+def load_cases(*, sections, spans, poles, cond, mech, w, ae, t_ref, t_max, kv, prof, num, low_point, solve, new_tension, creep_of) -> dict:
     """``solve(section, dt, w2, spans2)`` -> horizontal tension (N) of a section
     at ``dt`` above stringing with resultant weight w2 on spans2."""
     beta_dt = lambda t: t - t_ref
     uts = mech["uts"] * 1000 if mech["uts"] else None
     damped = bool(prof.get("damped"))
-    creep = min(60.0, max(0.0, num(prof.get("creep_c"), 0) or 0))
+    typed = num(prof.get("creep_c"), None)
+    typed = None if typed is None else min(60.0, max(0.0, typed))
+
+    def stringing(s):
+        own = creep_of(s)
+        creep = typed if typed is not None else own[0] if own else 0.0
+        soft = own[1] if own else 1.0
+        return creep, [{"t": t, "tension_kn": (new_tension(s, t, creep, soft) if creep > 0 else solve(s, beta_dt(t), w, s["geo"])) / 1000}
+                       for t in STRINGING_C]
     limits = prof.get("limits") if isinstance(prof.get("limits"), dict) else {}
     checks, notes, secs = [], [], []
     picks, missing = {}, False
@@ -122,8 +130,17 @@ def load_cases(*, sections, spans, poles, cond, mech, w, ae, t_ref, t_max, kv, p
             ("with" if damped else "without") + " dampers, SANS 10280-1")
         if damped:
             add("Vibration limit C at 5 °C", where, c5, C5_DAMPED, "m", "with dampers, SANS 10280-1")
+        creep, table = stringing(s)
         secs.append({"tension_wind_kn": t_ult / 1000, "tension_mv_kn": t_mv / 1000, "c15_m": c15,
-                     "stringing": [{"t": t, "tension_kn": solve(s, beta_dt(t - creep), w, geo) / 1000} for t in STRINGING_C]})
+                     "creep_c": creep, "stringing": table})
+    used = sorted({round(s["creep_c"], 1) for s in secs})
+    span = f"{used[0]:g} °C" if len(used) == 1 else f"{used[0]:g} to {used[-1]:g} °C"
+    if used[-1] <= 0:
+        creep_text = ("The stringing table gives the final values, after creep. " + ("No creep allowance is held for this conductor: enter one." if typed is None else "No creep allowance is included.")
+                      + " New conductor must be strung tighter.")
+    else:
+        creep_text = (f"The stringing table is for new conductor, with a creep allowance of {span} "
+                      + ("for this conductor type." if typed is None else "that you entered."))
     if not uts:
         notes.append("the conductor strength is not known, so its tension limits are not checked")
 
@@ -231,5 +248,5 @@ def load_cases(*, sections, spans, poles, cond, mech, w, ae, t_ref, t_max, kv, p
         notes.append(f"{which(pulled)}: the line angle pulls sideways on the pole. That is only covered if your limits allow for it")
     if over:
         notes.append(f"{which(over)}: the structure is made for a larger line angle: check that the stays suit")
-    return {"checks": checks, "sections": secs, "poles": out_poles, "spans": blow, "creep_c": creep, "damped": damped,
+    return {"checks": checks, "sections": secs, "poles": out_poles, "spans": blow, "creep_c": used[-1], "creep_text": creep_text, "damped": damped,
             "complete": not missing, "notes": notes}

@@ -15,7 +15,8 @@ def arc(c, span):
 
 @pytest.mark.parametrize("cid,span", [("acsr_fox", 80), ("acsr_hare", 100), ("acsr_hare", 250), ("acsr_zebra", 300), ("aaac_50", 90)])
 @pytest.mark.parametrize("t", [50, 75])
-def test_unstretched_length_is_conserved(cid, span, t):
+def test_unstretched_length_is_conserved(cid, span, t, monkeypatch):
+    monkeypatch.setattr(LS, "_SLACK_T0", {})                 # elastic; slack aluminium: test_line_slack
     p = {"overhead_type": cid, "voltage_kv": 22, "sag_span_m": span, "rating_conductor_c": t}
     r = LS.line_sag(p)
     m = LS.mechanical(LS._cond(cid))
@@ -26,8 +27,9 @@ def test_unstretched_length_is_conserved(cid, span, t):
     assert l0[0] == pytest.approx(l0[1], rel=3e-6)
 
 
-def test_hand_value_from_the_audit():
+def test_hand_value_from_the_audit(monkeypatch):
     """Hare, 100 m, 7.2 kN at 15 C: 0.727 m. C = H / w."""
+    monkeypatch.setattr(LS, "_SLACK_T0", {})
     w = 0.427 * 9.81
     r = LS.line_sag({**HARE, "sag_c_m": 7200 / w})
     assert r["sag_ref_m"] == pytest.approx(w * 100 ** 2 / 8 / 7200, rel=1e-3) == pytest.approx(0.727, abs=1e-3)
@@ -76,4 +78,4 @@ def test_refused_input(bad):
 def test_clearance_is_never_checked_below_50_c():
     """SANS 10280-1 9.1.1. The line may be rated lower; its clearance may not be."""
     a, b = (LS.line_sag({**HARE, "sag_attach_m": 9, "rating_conductor_c": t}) for t in (35, 50))
-    assert a["clearance_m"] == b["clearance_m"] and any("50 °C" in n for n in a["notes"]) and not b["notes"]
+    assert a["clearance_m"] == b["clearance_m"] and any("50 °C" in n for n in a["notes"]) and not any("50 °C" in n for n in b["notes"])
