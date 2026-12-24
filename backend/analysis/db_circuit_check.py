@@ -881,6 +881,12 @@ def _check_way(way, board, board_name, v_ll, v_ph, install, z_supply, z_basis,
             coord_msg = f"Ib {ib:.1f} A ≤ In {in_a:g} A ≤ Iz {iz:.1f} A."
     if amp_status != "pass":
         messages.append(amp_msg)
+    # A single-phase board has one phase and the neutral on its busbars.
+    from .single_phase import supply_phase
+    if supply_phase(board) and (is_3p or is_ll):
+        coord_status = "fail"
+        coord_msg = ("This circuit needs more than one phase, and the board has a single-phase supply. "
+                     "Change the circuit, or the board's Supply.")
     if coord_status != "pass" and coord_msg != amp_msg:
         messages.append(coord_msg)
 

@@ -2843,6 +2843,14 @@ def run_load_flow(project: ProjectData, method: str = "newton_raphson",
     autotransformers are iterated to hold their target voltage before the final
     solve. Set False internally to break the tap-solve recursion.
     """
+    # Cables of single-phase boards at their phase + neutral equivalent
+    # (single_phase.py; the project itself when there are none, idempotent).
+    from .single_phase import refer_single_phase, true_amps
+    # Housing units at their group's demand, each cable corrected to its own
+    # number of units (housing.py; nothing without a group board).
+    from .housing import refer_housing
+    project, _housing = refer_housing(project)
+    project, _single_phase = refer_single_phase(project)
     # A node at every cable tee / joint the drawing left without a bus, so no
     # series element is shared between two chains (idempotent).
     project = insert_junction_buses(project)
@@ -4903,7 +4911,7 @@ def run_load_flow(project: ProjectData, method: str = "newton_raphson",
         bus_results, converged, iterations, solve_reason, oscillation_hint)
     voltage_warnings = solution_warnings + voltage_warnings
 
-    return LoadFlowResults(
+    return true_amps(LoadFlowResults(
         buses=bus_results,
         branches=branch_results,
         warnings=voltage_warnings,
@@ -4913,7 +4921,7 @@ def run_load_flow(project: ProjectData, method: str = "newton_raphson",
         dispatch=dispatch_results,
         svc=svc_results,
         solution_quality=solution_quality,
-    )
+    ), _single_phase, _housing)
 
 
 def _newton_raphson(Y, P_spec, Q_spec, V_mag, bus_types):

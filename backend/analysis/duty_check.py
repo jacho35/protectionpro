@@ -329,7 +329,8 @@ def run_duty_check(project: ProjectData):
         for bid in bus_ids:
             if bid in fault_results.buses:
                 bus_fault = fault_results.buses[bid]
-                ik3 = float(bus_fault.ik3 or 0)
+                # a single-phase board has no three-phase fault: its Ik1 is the duty
+                ik3 = float(bus_fault.ik3 or bus_fault.ik1 or 0)
                 if ik3 > prospective_fault_ka:
                     prospective_fault_ka = ik3
                     # [PROT-15] Breaking duty uses the symmetrical breaking

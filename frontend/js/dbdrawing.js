@@ -1541,19 +1541,21 @@ const DBDrawing = {
     const pct = v => phTot > 0 ? Math.round(v / phTot * 100) : 33;
     const a3 = vll > 0 ? (t.demandKva * 1000) / (Math.sqrt(3) * vll) : 0;
 
+    const one = typeof DBFeeders !== 'undefined' ? DBFeeders.supplyPhase(comp) : '';
+    const v1 = Math.round(vll / Math.sqrt(3)), colour = { R: 'red', W: 'white', B: 'blue' }[one];
     const chips = [
       `${t.connectedKva.toFixed(1)} kVA connected`,
       `${t.demandKva.toFixed(1)} kVA demand`,
-      `${a3.toFixed(0)} A 3φ`,
+      one ? `${(t.demandKva * 1000 / (vll / Math.sqrt(3))).toFixed(0)} A 1φ` : `${a3.toFixed(0)} A 3φ`,
       `${ways} way${ways === 1 ? '' : 's'}`,
-      `R/W/B ${pct(ph.R)}/${pct(ph.W)}/${pct(ph.B)} %`,
+      one ? `Supply on ${colour} phase` : `R/W/B ${pct(ph.R)}/${pct(ph.W)}/${pct(ph.B)} %`,
     ];
     const boxW = 226, boxX = L.w - this.PAD - boxW;
 
     return `<g>
       <text x="${x0}" y="${this.PAD + 16}" font-size="15" font-weight="700" fill="${P.ink}">${this._esc(name)}</text>
       <text x="${x0}" y="${this.PAD + 34}" font-size="10.5" fill="${P.inkSec}">${this._esc(from)}</text>
-      <text x="${x0}" y="${this.PAD + 50}" font-size="10.5" fill="${P.muted}">${this._esc(`${Math.round(vll)}/${Math.round(vll / Math.sqrt(3))} V 3φ + N`)}</text>
+      <text x="${x0}" y="${this.PAD + 50}" font-size="10.5" fill="${P.muted}">${this._esc(one ? `${v1} V 1φ + N, ${colour} phase` : `${Math.round(vll)}/${v1} V 3φ + N`)}</text>
       <rect x="${boxX}" y="${this.PAD}" width="${boxW}" height="${chips.length * 12 + 12}" rx="5" fill="${P.panel}" stroke="${P.border}"/>
       ${chips.map((c, i) => `<text x="${boxX + 10}" y="${this.PAD + 16 + i * 12}" font-size="9.5" fill="${P.inkSec}">${this._esc(c)}</text>`).join('')}
     </g>`;

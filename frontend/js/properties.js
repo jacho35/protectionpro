@@ -1463,6 +1463,10 @@ const Properties = {
       this.show(comp.id);
     }
 
+    // Supply phase and housing options change the feeder above and the ways on the board
+    if (comp.type === 'distribution_board' && ['supply_phase', 'housing_unit', 'housing_diversity'].includes(field) && typeof DBFeeders !== 'undefined') {
+      DBFeeders.applySupply(comp); DBSchedule.recompute(comp); DBFeeders.syncAll();
+    }
     // Board diversity edits change the derived lumped-load equivalents
     if (comp.type === 'distribution_board' && field === 'board_diversity' &&
         typeof DBSchedule !== 'undefined') {

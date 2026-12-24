@@ -403,6 +403,7 @@ const DBSchedule = {
     }
     this.recompute(comp);
     this._normalizeElRatings(comp);
+    if (typeof DBFeeders !== 'undefined') DBFeeders.applySupply(comp);
     // A rating / curve / length typed on a linked feeder way goes onto the
     // drawn breaker and cable.
     if (typeof DBFeeders !== 'undefined') DBFeeders.pushBoard(comp);
@@ -753,6 +754,7 @@ const DBSchedule = {
     const idnOf = (g) => (Number(ratings[g]) > 0 ? Number(ratings[g]) : 30);
     const sectioned = typeof DBSections !== 'undefined' && DBSections.has(comp);
     const secOf = (c) => (sectioned ? DBSections.of(comp, c) : null);
+    const only = typeof DBFeeders !== 'undefined' ? DBFeeders.supplyPhase(comp) : '';   // a single-phase board has one phase to use
     const oneP = new Set();
     for (const c of singles) { const g = this._elGroupOf(c); if (g && this.elPoles(comp, g) === '1P') oneP.add(g); }
 
@@ -770,7 +772,7 @@ const DBSchedule = {
       const totals = { R: 0, W: 0, B: 0 };
       const place = (list) => {
         for (const c of [...list].sort((x, y) => vaOf(y) - vaOf(x))) {
-          const ph = Object.keys(totals).reduce((min, p) => (totals[p] < totals[min] ? p : min), 'R');
+          const ph = only || Object.keys(totals).reduce((min, p) => (totals[p] < totals[min] ? p : min), 'R');
           c.phase = ph;
           if (Number(c.plan_qty) > 0) c._polesManual = true;
           totals[ph] += vaOf(c);
@@ -938,6 +940,7 @@ const DBSchedule = {
     const vll = this._boardVll(comp);
     const vph = vll / Math.sqrt(3);
     const ph = totals.phaseVa;
+    if (typeof DBFeeders !== 'undefined' && DBFeeders.supplyPhase(comp)) return `${(totals.demandKva * 1000 / vph).toFixed(1)} A @ ${Math.round(vph)} V, single phase`;
     const worstA = vph > 0 ? (Math.max(ph.R, ph.W, ph.B)) / vph : 0;
     if (this._allSinglePhase(comp)) return `${worstA.toFixed(1)} A @ ${Math.round(vph)} V`;
     const a3 = vll > 0 ? (totals.demandKva * 1000) / (Math.sqrt(3) * vll) : 0;

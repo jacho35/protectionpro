@@ -1159,7 +1159,7 @@ const PlanSync = {
       // blank way — this literal previously omitted power_factor entirely,
       // which left the board PF rollup reading a feeder as pf 0.
       c = DBSchedule.newWay(circuits.length, {
-        type: 'feeder_db', poles: '3P', phase: 'RWB', breaker_a: 63, curve: 'C',
+        type: 'feeder_db', ...DBFeeders.feederPoles(subComp), breaker_a: 63, curve: 'C',
         cable_mm2: 25, ecc_mm2: 16, cable_m: 0, feedsDbId: subComp.id,
       });
       circuits.push(c);
@@ -1169,6 +1169,7 @@ const PlanSync = {
     // plan's figures here too made the two routines undo each other on every
     // pass.
     if (c.sld && (c.sld.cable || c.sld.device)) return;
+    Object.assign(c, DBFeeders.feederPoles(subComp, c));
     c.description = 'Feeder to ' + (subComp.props.name || 'Sub-board');
     if (typeof BreakerSet !== 'undefined') BreakerSet.fillNew(dbComp, c);
     if (cableType) {
@@ -1180,9 +1181,10 @@ const PlanSync = {
     if (lenM) c.cable_m = +lenM.toFixed(2);
     // EE-9: read-only downstream demand carried by this feeder, plus a warning
     // when the sub-board's diversified demand exceeds the feeder breaker.
-    const demandKva = (Number(subComp.props.rated_kva) || 0) * demandFactorOr1(subComp.props.demand_factor);
-    c.downstream_kva = +demandKva.toFixed(2);
-    c.downstream_a = +((demandKva * 1000) / (Math.sqrt(3) * 400)).toFixed(1);
+    const d = DBFeeders._downstream(subComp);
+    c.downstream_kva = d.kva;
+    c.downstream_a = d.a;
+    if (d.phase) c.downstream_phase = d.phase; else delete c.downstream_phase;
   },
 
   // Drop "Feeder to Sub-board" ways whose feeder no longer exists on the SLD

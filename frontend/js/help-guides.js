@@ -365,6 +365,30 @@ const HELP_GUIDES = [
   related: [{ help: 'cable-dbcheck', label: 'Distribution-board circuit check (the maths)' }, { help: 'cable-raceway', label: 'Conduit fill & grouping derating' }] },
 
 // ───────────────────────────────────────────────────────────────────────────
+{ id: 'db-housing', group: 'boards', title: 'Supply apartments with single-phase boards',
+  where: 'Single-line ▸ board ▸ Properties', time: '5 min', phone: 'Open the board and use its properties',
+  intro: 'An apartment board has one phase and neutral. Set that on the board, and its feeder, circuits, drawings and studies follow. A group of apartments can also use the diversity factors of SANS 10142-1 Annex C.',
+  steps: [
+    { title: 'Set the supply of the apartment board',
+      html: 'Select the board and set <strong>Supply</strong> to single phase red, white or blue. Its single-phase circuits move to that phase, and the way that feeds it on the board above becomes single phase at 230 V. Spread the apartments evenly over the three phases. Pick a 2-core cable for the feeder on the single line.',
+      shot: { file: 'db-housing-1.png', alt: 'Three apartment boards on red, white and blue, with the supply settings of one in the properties panel',
+        setup: 'db-housing', clip: 'viewport',
+        callouts: [
+          { sel: '[data-field="supply_phase"], [name="supply_phase"], #prop-supply_phase', label: 'Supply: three phase, or one phase' },
+          { sel: '[data-field="housing_unit"], [name="housing_unit"], #prop-housing_unit', label: 'Counts as one apartment or house' },
+          { sel: '[data-field="housing_diversity"], [name="housing_diversity"], #prop-housing_diversity', label: 'Factor for the units below this board' },
+        ] } },
+    { title: 'Mark each apartment as a housing unit',
+      html: 'Set <strong>Housing Unit</strong> to Yes on every apartment board. Boards fed from it belong to the same unit.' },
+    { title: 'Switch the group factor on',
+      html: 'On the main board set <strong>Factor for Housing Units Below</strong> to <strong>SANS 10142-1 Annex C</strong>. It then applies to every apartment below. Each feeder uses the factor for its own number of units per phase: 4 per phase 0.57, 12 per phase about 0.44. Other loads keep their full demand. The Annex gives these factors as examples only; you decide if they suit the project.' },
+    { title: 'Check it',
+      html: 'Run <strong>Load Flow</strong>, <strong>Load Diversity</strong> and <strong>Check circuits</strong>. For an uneven spread also run the <strong>unbalanced load flow</strong>. A three-phase circuit on a single-phase board fails the circuit check.' },
+  ],
+  tips: ['Leave Board Diversity at 1 on boards that only feed apartments, so diversity is not taken twice.', 'A single-phase board has no three-phase fault: the results show the phase-to-neutral current, and no arc flash label is made for it.'],
+  related: [{ help: 'cable-diversity', label: 'Load diversity (the maths)' }] },
+
+// ───────────────────────────────────────────────────────────────────────────
 { id: 'db-sections', group: 'boards', title: 'Split a board into Normal, Essential and UPS sections',
   where: 'Schedules ▸ board ▸ Board settings ▸ Sections / compartments', time: '5 min', phone: 'Sections sheet from the ⋯ menu or the Sections chip',
   intro: 'One board can hold physically separate compartments, each with its own supply, incomer, busbar and N/PE bars. Ways belong to a section, and the single line, front view, circuit check and bill of quantities all follow.',
@@ -715,7 +739,7 @@ const HELP_GUIDES = [
           { sel: '#plan-props', label: 'Units and scale, move, align, layers, remove' },
         ] } },
   ],
-  tips: ['DXFs drawn on the same coordinate grid line up with each other automatically.', 'A DXF with units sets the floor scale when the floor has none.'],
+  tips: ['DXFs drawn on the same coordinate grid line up with each other automatically, also from floor to floor when the new floor is still empty.', 'A DXF with units sets the floor scale when the floor has none.'],
   related: [{ help: 'design-plan', label: 'Plan markup (site & floor plans)' }] },
 
 // ───────────────────────────────────────────────────────────────────────────

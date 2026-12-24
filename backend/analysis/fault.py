@@ -826,6 +826,12 @@ def run_fault_analysis(project: ProjectData, fault_bus_id: str = None, fault_typ
                     "Voltage-depression calculation failed — retained "
                     "voltages not available."]
 
+    # A single-phase board has no three-phase or phase-to-phase fault.
+    from .single_phase import single_phase_fault, single_phase_nodes
+    for _nid in single_phase_nodes(project):
+        if _nid in results and results[_nid].ik3:
+            single_phase_fault(results[_nid])
+
     # [PS-10/PS-11] Disclose the fixed study conventions on the result so
     # reports and compliance documents can print them as assumptions — a
     # condition of the 2026-07 verification sign-off. All are conservative

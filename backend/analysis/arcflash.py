@@ -1378,6 +1378,8 @@ def run_arc_flash(project_data, fault_results):
         freq_hz = 50.0
 
     methods_used = set()
+    from .single_phase import single_phase_nodes
+    single_phase = single_phase_nodes(project_data)
 
     for bus_id, bus in buses.items():
         voltage_kv = float(bus.props.get("voltage_kv", 0.4 if bus.type == "distribution_board" else 11))
@@ -1394,7 +1396,11 @@ def run_arc_flash(project_data, fault_results):
         # Get bolted fault current from fault results
         fault_bus = fault_results.buses.get(bus_id)
         if not fault_bus or not fault_bus.ik3:
-            if fault_bus is not None:
+            if fault_bus is not None and bus_id in single_phase and fault_bus.ik1:
+                warnings.append(
+                    f"Board '{bus_name}' is single phase: IEEE 1584 covers three-phase arcs only, "
+                    "so no arc flash label is produced for it")
+            elif fault_bus is not None:
                 # A bus with a fault result but zero current is de-energized
                 # (isolated by an open device) — no arc is possible, so no
                 # label is produced for it. Saying "run fault analysis first"
