@@ -189,7 +189,7 @@ def load_cases(*, sections, spans, poles, cond, mech, w, ae, t_ref, t_max, kv, p
         notes.append(f"the structure limits hold for a C of {min(c_max):g} m at 15 °C or less: this line is strung tighter, so they do not apply")
     if missing:
         notes.append("the structure table is not on this server, so the chosen structures are not checked")
-    out_poles, lifted, bare, pulled, over = [], [], [], [], []
+    out_poles, lifted, bare, pulled, over, worked = [], [], [], [], [], set()
     for i, p in enumerate(poles):
         left, right = (spans[i - 1] if i else None), (spans[i] if i < len(spans) else None)
         wind = ((left["L"] if left else 0) + (right["L"] if right else 0)) / 2
@@ -213,6 +213,12 @@ def load_cases(*, sections, spans, poles, cond, mech, w, ae, t_ref, t_max, kv, p
                     over.append(p["name"])
             elif p["angle"] and klass != "end":
                 pulled.append(p["name"])
+            if q["calculated"]:
+                worked.add(q["id"])
+            if l_wind is None:                # strength not known: the typed limits, or not checked
+                l_wind, l_weight, src = typed(i, "wind"), typed(i, "weight"), "limit entered for the structure"
+                if not (l_wind and l_weight):
+                    bare.append(p["name"])
         else:
             l_wind, l_weight = (0, 0) if named[i] else (typed(i, "wind"), typed(i, "weight"))
             src = "limit entered for the structure"
@@ -244,6 +250,8 @@ def load_cases(*, sections, spans, poles, cond, mech, w, ae, t_ref, t_max, kv, p
         notes.append("no wind and weight span limits are entered, so the poles are not checked for strength")
     elif bare:
         notes.append(f"{which(bare)}: no structure or no complete limits, so not fully checked for strength")
+    if worked:
+        notes.append(f"the wind and weight span limits of {', '.join(sorted(worked))} are calculated, not values from the standard: have them confirmed before construction")
     if pulled:
         notes.append(f"{which(pulled)}: the line angle pulls sideways on the pole. That is only covered if your limits allow for it")
     if over:

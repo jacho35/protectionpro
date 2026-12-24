@@ -225,8 +225,8 @@ const LineProfile = {
     const list = all.filter(s => s.kind === kind), cur = list.find(s => s.id === sid);
     const row = cur && cur.poles.find(p => String(p[0]) === len && String(p[1]) === tip), lost = sid && !row;
     if (!list.length && !sid) return '';
-    return `<select data-st="${escHtml(key)}" aria-label="${escHtml(title)}: structure">${opt('', blank, !sid)}${lost ? opt(sid, `${sid} (not usable)`, true) : ''}${list.filter(s => !(lost && s.id === sid)).map(s => opt(s.id, `${s.id.replace('D-DT ', '')}: ${s.name}`, s.id === sid)).join('')}</select>
-      ${cur ? `<select data-pole="${escHtml(key)}" aria-label="${escHtml(title)}: pole">${row ? '' : opt('', 'Choose a pole', true)}${cur.poles.map(p => opt(`${p[0]}|${p[1]}`, `${p[0]} m pole, ${p[1]} mm tip: wind ${Math.round(p[2])} m, weight ${Math.round(p[3])} m`, row === p)).join('')}</select>` : ''}`;
+    return `<select data-st="${escHtml(key)}" aria-label="${escHtml(title)}: structure">${opt('', blank, !sid)}${lost ? opt(sid, `${sid} (not usable)`, true) : ''}${list.filter(s => !(lost && s.id === sid)).map(s => opt(s.id, `${s.id.replace('D-DT ', '')}: ${s.name}${s.calculated ? ' (limits calculated, not Eskom)' : ''}`, s.id === sid)).join('')}</select>
+      ${cur ? `<select data-pole="${escHtml(key)}" aria-label="${escHtml(title)}: pole">${row ? '' : opt('', 'Choose a pole', true)}${cur.poles.map(p => opt(`${p[0]}|${p[1]}`, `${p[0]} m pole, ${p[1]} mm tip: ${p[2] == null ? 'strength not known' : `wind ${Math.round(p[2])} m, weight ${Math.round(p[3])} m${cur.calculated ? ' (calculated)' : ''}`}`, row === p)).join('')}</select>` : ''}`;
   },
 
   _structRows() {
@@ -235,7 +235,8 @@ const LineProfile = {
     const all = (this._structs && this._structs.structures) || [];
     const opt = (v, l, on) => `<option value="${escHtml(v)}"${on ? ' selected' : ''}>${escHtml(l)}</option>`;
     const classes = this.CLASSES.map(([k, title, kind]) => {
-      const typed = lim[k + '_pick'] ? '' : `<div class="lp-even">${[['wind', 'Wind span (m)'], ['weight', 'Weight span (m)']].map(([q, l]) => `<label>${l}<input type="number" min="0" step="any" data-lim="${k}_${q}" placeholder="not checked" aria-label="${escHtml(title)}: ${q} span limit" value="${escHtml(String(lim[k + '_' + q] ?? ''))}"></label>`).join('')}</div>`;
+      const [sid, len, tip] = String(lim[k + '_pick'] || '').split('|'), row = ((all.find(s => s.id === sid) || {}).poles || []).find(p => String(p[0]) === len && String(p[1]) === tip);
+      const typed = lim[k + '_pick'] && !(row && row[2] == null) ? '' : `<div class="lp-even">${[['wind', 'Wind span (m)'], ['weight', 'Weight span (m)']].map(([q, l]) => `<label>${l}<input type="number" min="0" step="any" data-lim="${k}_${q}" placeholder="not checked" aria-label="${escHtml(title)}: ${q} span limit" value="${escHtml(String(lim[k + '_' + q] ?? ''))}"></label>`).join('')}</div>`;
       return `<div class="lp-struct"><strong>${escHtml(title)}</strong>${this._pickHtml(k, title, kind, lim[k + '_pick'], 'Type the limits')}${typed}</div>`;
     }).join('');
     const list = this.ordered(this._w.poles), sel = list.find(x => String(x.i) === String(this._one));
@@ -243,7 +244,7 @@ const LineProfile = {
     const one = !list.length || (!all.length && !own.length) ? '' : `<div class="lp-struct"><strong>One pole with its own structure</strong>
       <select id="lp-one" aria-label="Pole with its own structure">${opt('', own.length ? `Choose a pole (${own.length} set: ${own.slice(0, 6).map(x => x.name).join(', ')}${own.length > 6 ? ', …' : ''})` : 'Choose a pole', !sel)}${list.map(x => opt(String(x.i), `Pole ${x.name}, ${x.p.d} m${x.p.pick ? `: ${String(x.p.pick).split('|')[0]}` : ''}`, x === sel)).join('')}</select>
       ${sel ? this._pickHtml('p' + sel.i, `Pole ${sel.name}`, cls[2], sel.p.pick, `Same as the other ${cls[1].toLowerCase()}`) : ''}</div>`;
-    box.innerHTML = classes + one + `<p class="lg-help">${escHtml(all.length ? `Limits from ${this._structs.source}. Poles that may not carry this conductor are left out. The line angle of a pole is checked against its structure.` : 'Largest wind and weight span the structure may carry, for this conductor, pole and line angle.')} End poles use the typed limits of the strain poles when they have none, but never a strain structure.</p>`;
+    box.innerHTML = classes + one + `<p class="lg-help">${escHtml(all.length ? `Limits from ${this._structs.source}.${all.some(s => s.calculated) ? ' Structures marked as calculated have limits worked out from a similar structure.' : ''}${all.some(s => s.poles.some(p => p[2] == null)) ? ' Where the strength is not known, type the wind and weight span limits.' : ''} Poles that may not carry this conductor are left out. The line angle of a pole is checked against its structure.` : 'Largest wind and weight span the structure may carry, for this conductor, pole and line angle.')} End poles use the typed limits of the strain poles when they have none, but never a strain structure.</p>`;
     this._autoRows();
   },
 

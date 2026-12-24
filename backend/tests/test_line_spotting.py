@@ -164,3 +164,34 @@ def test_a_placed_pole_given_an_angle_is_kept():
     poles[2] = {**poles[2], "angle": 1}
     r = SP.place_poles({**p, "line_profile": {**p["line_profile"], "poles": poles}})
     assert r["kept"] == 3 and poles[2] in r["poles"]
+
+
+def test_a_structure_of_unknown_strength():
+    """Poles are not placed with it; a fixed pole that has it falls back to the typed limits."""
+    import os
+    from pathlib import Path
+    t = json.loads(json.dumps(TABLE))
+    t["groups"]["h"]["I0"] = {**t["groups"]["h"]["I1"], "poles": [[12, 180, None, None]]}
+    t["groups"]["h"]["S0"] = {**t["groups"]["h"]["S1"], "poles": [[12, 180, None, None]]}
+    (Path(os.environ["PP_DXF_TEMPLATES"]) / "line_structures.json").write_text(json.dumps(t))
+    from backend.analysis import line_structures as ST
+    assert ST.resolve("acsr_hare", "I0|12|180", "int", 22)["wind"] is None
+
+    class Bare:
+        cond, kv = {"id": "acsr_hare"}, 22
+        limits = {"str_pick": "S0|12|180", "str_wind": 90}
+    pole = {"end": False, "strain": True, "pick": "", "h": 9, "level": 109}
+    st = next(c for c in vars(SP).values() if isinstance(c, type) and hasattr(c, "_fixed_state"))._fixed_state(Bare(), pole)
+    assert st["wind"] == 90 and st["weight"] == math.inf and st["span"] == 400
+
+    sizes = next(c for c in vars(SP).values() if isinstance(c, type) and hasattr(c, "_sizes"))._sizes
+    me = Bare(); one = [{"len": 12, "tip": 180}]
+    t["groups"]["h"]["I0"]["poles"].append([14, 180, None, None])
+    (Path(os.environ["PP_DXF_TEMPLATES"]) / "line_structures.json").write_text(json.dumps(t, indent=1))
+    for limits, rows, word in (({}, one, "not known"), ({"int_wind": 80}, one, "not known"),
+                               ({"int_wind": 80, "int_weight": 150}, one + [{"len": 14, "tip": 180}], "one pole size")):
+        me.limits = {"int_pick": "I0|12|180", **limits}
+        with pytest.raises(SagError, match=word):
+            sizes(me, {"drop": 1, "sizes": rows})
+    sizes(me, {"drop": 1, "sizes": one})
+    assert [(q["wind"], q["weight"], q["span"], q["h"]) for q in me.sizes] == [(80, 150, 180, 9)]

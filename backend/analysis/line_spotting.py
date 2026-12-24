@@ -114,6 +114,14 @@ class _Line:
             q = line_structures.resolve(self.cond["id"], key, "int", self.kv)
             if q is None:
                 raise SagError(f"The {name} pole of {sid} may not be used with {self.cond['name']} at {self.kv:g} kV.")
+            if q["wind"] is None:
+                # strength not known: the typed limits, which hold for one pole size only (a taller pole carries less)
+                typed = [_num(self.limits.get(k), 0) or 0 for k in ("int_wind", "int_weight")]
+                if min(typed) <= 0:
+                    raise SagError(f"The strength of {sid} is not known. Type the wind and weight span limits of the intermediate poles first.")
+                if len(rows) > 1:
+                    raise SagError(f"The limits you typed for {sid} hold for one pole size: tick only that size.")
+                q = {**q, "wind": typed[0], "weight": typed[1]}
             if not q["top"]:
                 raise SagError(f"The planting depth of a {name} pole is not known.")
             if q["top"] - drop <= 0:
@@ -188,8 +196,10 @@ class _Line:
         s = {"h": p["h"], "level": p["level"], "cost": 0.0, "wind": math.inf, "weight": math.inf, "span": math.inf, "len": 0, "pick": p["pick"]}
         q = line_structures.resolve(self.cond["id"], pick, klass, self.kv) if pick else None
         if q:
-            s.update(wind=q["wind"], weight=q["weight"], span=q["span"])
-        elif not pick:
+            s.update(span=q["span"])
+            if q["wind"] is not None:
+                s.update(wind=q["wind"], weight=q["weight"])
+        if not pick or (q and q["wind"] is None):
             own = klass != "end" or any(_num(self.limits.get(k), 0) for k in ("end_wind", "end_weight"))
             k = klass if own else "str"
             s.update(wind=_num(self.limits.get(k + "_wind"), 0) or math.inf, weight=_num(self.limits.get(k + "_weight"), 0) or math.inf)
