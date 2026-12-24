@@ -7,7 +7,7 @@ import pytest
 from backend.analysis import line_rating as LR
 from backend.analysis.cable_sizing import run_cable_sizing
 from backend.analysis.loadflow import run_load_flow
-from backend.tests.test_overhead_line_audit import BY_ID, ESKOM, line_props, net
+from backend.tests.test_overhead_line_audit import BY_ID, ESKOM, eskom_row, line_props, net
 
 LOAD = {"rated_kva": 4000, "power_factor": 0.95}
 
@@ -24,7 +24,7 @@ def test_ieee_738_drake_example():
 @pytest.mark.parametrize("name", ESKOM)
 def test_library_conditions_reproduce_eskom_rate_a(name):
     _r, a70, a80 = ESKOM[name]
-    i = LR.conductor_ampacity(BY_ID["acsr_" + name], 75, 30, 0.6, 0)
+    i = LR.conductor_ampacity(eskom_row(name), 75, 30, 0.6, 0)
     assert i == pytest.approx((a70 + a80) / 2, rel=0.065)
 
 

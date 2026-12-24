@@ -263,7 +263,7 @@ const STANDARD_CABLES = [
 ];
 
 // ─── Standard Overhead Line Conductor Library ───
-// Bare overhead conductors by codeword (ACSR) or area (AAAC), used when a
+// Bare overhead conductors by codeword (ACSR; Eskom AAAC) or area (other AAAC), used when a
 // feeder's Feeder Type is "Overhead Line". Mirrored in
 // backend/analysis/cable_sizing.py — a test fails when the two differ.
 //   • size_mm2   — ALUMINIUM area (the area the fault-withstand check needs)
@@ -297,8 +297,12 @@ const STANDARD_OVERHEAD_LINES = [
   { id: 'acsr_goat', name: 'ACSR Goat (324 mm²)', material: 'ACSR', size_mm2: 324, strands: '30/7', wire_mm: 3.71, od_mm: 25.97, r_per_km: 0.0891, x_per_km: 0.308, r0_per_km: 0.2371, x0_per_km: 1.077, rated_amps: 851 },
   { id: 'acsr_tern', name: 'ACSR Tern (404 mm²)', material: 'ACSR', size_mm2: 404, strands: '45/7', wire_mm: 3.38, od_mm: 27.0, r_per_km: 0.0718, x_per_km: 0.299, r0_per_km: 0.2198, x0_per_km: 1.049, rated_amps: 932 },
   { id: 'acsr_zebra', name: 'ACSR Zebra (429 mm²)', material: 'ACSR', size_mm2: 429, strands: '54/7', wire_mm: 3.18, od_mm: 28.62, r_per_km: 0.0674, x_per_km: 0.297, r0_per_km: 0.2154, x0_per_km: 1.04, rated_amps: 981, rate_name: 'ACSR Zebra (428 mm²)' },
+  { id: 'aaac_acacia', name: 'AAAC Acacia (24 mm²)', material: 'AAAC', size_mm2: 24, strands: '7', wire_mm: 2.08, od_mm: 6.24, r_per_km: 1.39, x_per_km: 0.397, r0_per_km: 1.538, x0_per_km: 1.3895, rated_amps: 151 },
+  { id: 'aaac_35', name: 'AAAC 35 (42 mm²)', material: 'AAAC', size_mm2: 42, strands: '7', wire_mm: 2.77, od_mm: 8.31, r_per_km: 0.785, x_per_km: 0.379, r0_per_km: 0.933, x0_per_km: 1.3265, rated_amps: 219 },
   { id: 'aaac_50', name: 'AAAC 50 mm²', material: 'AAAC', size_mm2: 50, strands: '7', wire_mm: 3.02, od_mm: 9.06, r_per_km: 0.6752, x_per_km: 0.372, r0_per_km: 0.8232, x0_per_km: 1.302, rated_amps: 220 },
+  { id: 'aaac_pine', name: 'AAAC Pine (72 mm²)', material: 'AAAC', size_mm2: 72, strands: '7', wire_mm: 3.61, od_mm: 10.83, r_per_km: 0.462, x_per_km: 0.362, r0_per_km: 0.61, x0_per_km: 1.267, rated_amps: 306 },
   { id: 'aaac_100', name: 'AAAC 100 mm²', material: 'AAAC', size_mm2: 100, strands: '19', wire_mm: 2.59, od_mm: 12.95, r_per_km: 0.3388, x_per_km: 0.351, r0_per_km: 0.4868, x0_per_km: 1.229, rated_amps: 346 },
+  { id: 'aaac_oak', name: 'AAAC Oak (119 mm²)', material: 'AAAC', size_mm2: 119, strands: '7', wire_mm: 4.65, od_mm: 13.95, r_per_km: 0.279, x_per_km: 0.346, r0_per_km: 0.427, x0_per_km: 1.211, rated_amps: 411 },
   { id: 'aaac_150', name: 'AAAC 150 mm²', material: 'AAAC', size_mm2: 150, strands: '19', wire_mm: 3.17, od_mm: 15.85, r_per_km: 0.2222, x_per_km: 0.336, r0_per_km: 0.3702, x0_per_km: 1.176, rated_amps: 454 },
   { id: 'aaac_200', name: 'AAAC 200 mm²', material: 'AAAC', size_mm2: 200, strands: '19', wire_mm: 3.66, od_mm: 18.3, r_per_km: 0.1657, x_per_km: 0.325, r0_per_km: 0.3137, x0_per_km: 1.138, rated_amps: 550 },
   // LV aerial bundled conductor, SANS 1418 supporting-core bundle, 0.6/1 kV XLPE.
