@@ -67,6 +67,24 @@ ok('a courtyard inside a building: an area drawn in it is not cut, an area round
   const site = R('Site', -5, -5, 17, 17, 'outdoor'); pm().rooms.push(site);
   near(S.netAreaPx(site) * 1e-4, 22 * 22 - (144 - 16), 1e-6, 'site keeps the courtyard');
 });
+const ringOf = (x0, y0, x1, y1) => { const c = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => ({ x: x * 100, y: y * 100 })); c.forEach((p, i) => W.addSegment(p, c[(i + 1) % 4], { t: 0.2 }, 1)); };
+ok('a building of outside walls only is cut out whole; an area inside it is not', () => {
+  ringOf(0, 0, 10, 6);
+  const yard = R('Yard', -5, -5, 20, 15, 'outdoor'), inside = R('In', 2, 2, 5, 4, 'outdoor'); pm().rooms.push(yard, inside);
+  assert.strictEqual(S.footprints()[0].inner.length, 1);
+  near(S.netAreaPx(yard) * 1e-4, 500 - 10.2 * 6.2, 1e-6, 'walls only');
+  assert(!S.inArea(yard, { x: 500, y: 300 })); assert.strictEqual(S.holesOf(inside).length, 0);
+});
+ok('a boundary wall round a building: the building is cut, the ground between stays open', () => {
+  ringOf(-10, -10, 30, 30); pm().rooms.push(R('House', 0, 0, 10, 6));
+  const site = R('Site', -20, -20, 40, 40, 'outdoor'); pm().rooms.push(site);
+  assert(S.inArea(site, { x: 2000, y: 2000 }) && !S.inArea(site, { x: 500, y: 300 }));
+});
+ok('an outline right round buildings is told from a room beside or inside one', () => {
+  pm().rooms.push(R('A', 0, 0, 4, 4), R('B', 10, 0, 14, 4));
+  const at = (...a) => S.buildingsInside(R('x', ...a).points).length;
+  assert.deepStrictEqual([at(-2, -2, 20, 8), at(-2, -2, 6, 8), at(4, 0, 8, 4), at(1, 1, 3, 3), at(2, -2, 20, 8)], [2, 1, 0, 0, 1]);
+});
 ok('WiFi counts a drawn wall once (rooms on walls no longer add their outlines); materials move from room edges', () => {
   const rooms = [R('A', 0.115, 0.115, 4.945, 4), R('B', 5.055, 0.115, 9.885, 4)];
   pm().settings.wifi = { wallMats: { 'A:1': 'brick', 'B:3': 'brick' } };    // A's right edge and B's left edge: the same wall

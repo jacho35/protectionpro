@@ -1764,6 +1764,8 @@ if (typeof PlanTools !== 'undefined') PlanTools.register({
     const f = PlanEngine.factor(), z = PlanEngine.view.zoom;
     if (Math.abs(b.x - a.x) < 4 / z || Math.abs(b.y - a.y) < 4 / z) { UI.toast('Click two opposite corners of the room.', 'info', 3000); PlanEngine.requestDraw({ fg: true }); return; }
     const pts = this._rect(a, b);
+    // right round one or more buildings: it is the ground outside them, not a room over them
+    if (typeof PlanSpace !== 'undefined' && PlanSpace.buildingsInside(pts).length) { PlanSpace.addOutdoor(pts, true); return; }
     let rm = null;
     if (PlanWalls.wallsOn() && f) {
       rm = PlanWalls.roomFromOutline(pts);

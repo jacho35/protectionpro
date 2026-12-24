@@ -210,6 +210,14 @@ const HELP_GUIDES = [
         callouts: [
           { sel: '.dn-act', label: 'What to do next' },
         ] } },
+    { title: 'Draw the ground round the buildings',
+      html: 'For a yard or car park that goes round the buildings, pick <strong>Outdoor area</strong> under <strong>Space</strong>. Press at one corner, drag to the opposite corner and let go. For another shape, click its corners and press <kbd>Enter</kbd>. The buildings inside are cut out, so the area, its lighting and its cameras count only the open ground. <strong>Draw ▸ Rectangle</strong> round buildings gives the same result. To keep a canopy or roof in the area, untick <strong>Cut out the building</strong> in its properties.',
+      shot: { file: 'site-setup-5.png', alt: 'An outdoor area drawn round two buildings, with the buildings cut out',
+        setup: 'site-yard', clip: 'viewport',
+        callouts: [
+          { sel: '.plan-pal-item[data-type="outdoor"]', label: 'Drag a rectangle, or click the corners' },
+          { sel: '[data-ps="cut"]', label: 'Buildings are cut out unless you untick this' },
+        ] } },
     { title: 'Set every use in the Spaces tab',
       html: '<strong>Spaces</strong> lists every room, outdoor area, fence and roof on every floor. Set the use and ceiling height in the row, or tick several rooms and set them together. Lighting, WiFi, CCTV and fire detection read these values. A ✎ marks a value that one of them overrides. Click a name to see the space on the plan.',
       shot: { file: 'site-setup-3.png', alt: 'The Spaces tab with the rooms of both buildings',

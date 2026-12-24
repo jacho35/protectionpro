@@ -1136,9 +1136,15 @@ PlanTools.register(makePolylineTool('trench', '#7c3aed', (pts, opts) => {
 
 // ROOM — closed-polygon zone (Enter closes; needs ≥3 points). opts.type 'outdoor'
 // makes it an outdoor area for the lighting calculation.
-PlanTools.register(makePolylineTool('room', PLAN_DEFS.room.stroke, (pts, opts) => {
+(() => {
+const roomTool = makePolylineTool('room', PLAN_DEFS.room.stroke, (pts, opts) => {
   if (pts.length < 3) { UI.toast('A room needs at least 3 points.', 'warn'); return; }
   const outdoor = !!(opts && opts.type === 'outdoor');
+  const retic = (AppState.planMarkup.settings || {}).domain === 'retic';
+  if (typeof PlanSpace !== 'undefined') {
+    if (outdoor) { PlanSpace.addOutdoor(pts); return; }
+    if (!retic && PlanSpace.buildingsInside(pts).length) { PlanSpace.addOutdoor(pts, true); return; }
+  }
   // An indoor room: the corners clicked are its inside, and its walls are built outside them (plan-walls.js).
   if (!outdoor && typeof PlanWalls !== 'undefined' && PlanWalls.wallsOn() && PlanEngine.factor()) {
     const rm = PlanWalls.roomFromOutline(pts);
@@ -1153,7 +1159,47 @@ PlanTools.register(makePolylineTool('room', PLAN_DEFS.room.stroke, (pts, opts) =
   AppState.planMarkup.rooms.push(r);
   PlanMarkup.selectOnly(r.id);
   PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps();
-}));
+});
+// Outdoor area: press, drag and let go draws a rectangle; clicks still draw any outline.
+const base = { down: roomTool.onDown, move: roomTool.onMove, over: roomTool.drawOverlay, off: roomTool.cancel, on: roomTool.onActivate };
+const rectOf = (a, b) => [{ x: a.x, y: a.y }, { x: b.x, y: a.y }, { x: b.x, y: b.y }, { x: a.x, y: b.y }];
+const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) > 8 / PlanEngine.view.zoom;
+Object.assign(roomTool, {
+  _press: null, _drag: false,
+  onActivate(opts) { base.on.call(this, opts); this._press = null; this._drag = false; },
+  cancel() { base.off.call(this); this._press = null; this._drag = false; },
+  onDown(pt, e) {
+    base.down.call(this, pt, e);
+    this._press = this._opts && this._opts.type === 'outdoor' && this._pts.length === 1 ? this._pts[0] : null;
+    this._drag = false;
+  },
+  onMove(pt, e) { base.move.call(this, pt, e); if (this._press && far(this._hover, this._press)) this._drag = true; },
+  onUp(pt) {
+    const a = this._press, drag = this._drag; this._press = null; this._drag = false;
+    if (!a || !drag || !this._pts || this._pts.length !== 1) return;
+    const b = PlanTools.snap(pt), z = PlanEngine.view.zoom;
+    if (Math.abs(b.x - a.x) < 4 / z || Math.abs(b.y - a.y) < 4 / z) return;
+    this._pts = null;
+    PlanSpace.addOutdoor(rectOf(a, b));
+  },
+  drawOverlay(ctx, zoom) {
+    if (!(this._press && this._drag && this._hover)) { base.over.call(this, ctx, zoom); return; }
+    const a = this._press, h = this._hover, f = PlanEngine.factor();
+    ctx.save();
+    ctx.beginPath(); rectOf(a, h).forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath();
+    ctx.fillStyle = 'rgba(22,163,74,0.15)'; ctx.fill(); ctx.strokeStyle = '#16a34a'; ctx.lineWidth = 2 / zoom; ctx.stroke();
+    if (f) {
+      const w = Math.abs(h.x - a.x) * f, d = Math.abs(h.y - a.y) * f;
+      ctx.font = `${12 / zoom}px system-ui, sans-serif`; ctx.fillStyle = '#0f172a'; ctx.textAlign = 'center';
+      ctx.fillText(`${w.toFixed(2)} × ${d.toFixed(2)} m`, (a.x + h.x) / 2, (a.y + h.y) / 2);
+    }
+    ctx.restore();
+    PlanTools._drawSnapRing(ctx, h.x, h.y, h.snapped, zoom);
+  },
+});
+PlanTools.register(roomTool);
+})();
+
 
 // PERIMETER — an open (or closed, in its panel) fence line for the lighting calculation
 PlanTools.register(makePolylineTool('perimeter', '#7c3aed', (pts, opts) => {

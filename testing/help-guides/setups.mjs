@@ -236,6 +236,13 @@ export const SETUPS = {
 
   'site-wizard': { run: async (page) => { await page.evaluate(() => { Workspaces.setType('building', []); switchWorkspace('plan'); }); await page.waitForTimeout(600); await page.evaluate(() => { PlanMarkup.dismissEmpty(); SiteWizard.open(); }); await page.click('[data-sw="next"]'); await page.waitForTimeout(300); } },
   'site-made': { run: async (page) => { await siteFromWizard(page); await page.evaluate(() => { PlanEngine.zoomFit(); PlanEngine.requestDraw({ all: true }); }); } },
+  'site-yard': { run: async (page) => {
+    await siteFromWizard(page);
+    await page.evaluate(() => { PlanEngine.zoomFit(); PlanTools.set('room', { type: 'outdoor' }); });
+    const [a, b] = await page.evaluate(() => { const r = PlanEngine.fg.getBoundingClientRect(); return [[110, 110], [880, 520]].map(([x, y]) => { const s = PlanEngine.worldToScreen(x, y); return [r.left + s.x, r.top + s.y]; }); });
+    await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, { steps: 5 }); await page.mouse.move(...b, { steps: 5 }); await page.mouse.up();
+    await page.evaluate(() => PlanTools.set('select')); await page.waitForTimeout(400);
+  } },
   'site-spaces': { run: async (page) => { await siteFromWizard(page); await page.evaluate(() => switchWorkspace('spaces')); await page.waitForTimeout(900); } },
   'site-card': { run: async (page) => { await siteFromWizard(page); await page.evaluate(() => { PlanEngine.zoomFit(); const r = AppState.planMarkup.rooms.find(x => !x.kind || x.kind === 'room'); SpaceCard.open(r.id, 700, 330); }); } },
 
