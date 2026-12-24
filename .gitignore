@@ -33,3 +33,6 @@ templates/
 
 # PVGIS typical-year cache (fetched at run time)
 pvgis_cache/
+
+# Local backup copies: may hold secrets, never commit
+*.backup
