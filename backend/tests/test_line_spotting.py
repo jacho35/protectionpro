@@ -183,3 +183,15 @@ def test_a_structure_of_unknown_strength():
     pole = {"end": False, "strain": True, "pick": "", "h": 9, "level": 109}
     st = next(c for c in vars(SP).values() if isinstance(c, type) and hasattr(c, "_fixed_state"))._fixed_state(Bare(), pole)
     assert st["wind"] == 90 and st["weight"] == math.inf and st["span"] == 400
+
+    sizes = next(c for c in vars(SP).values() if isinstance(c, type) and hasattr(c, "_sizes"))._sizes
+    me = Bare(); one = [{"len": 12, "tip": 180}]
+    t["groups"]["h"]["I0"]["poles"].append([14, 180, None, None])
+    (Path(os.environ["PP_DXF_TEMPLATES"]) / "line_structures.json").write_text(json.dumps(t, indent=1))
+    for limits, rows, word in (({}, one, "not known"), ({"int_wind": 80}, one, "not known"),
+                               ({"int_wind": 80, "int_weight": 150}, one + [{"len": 14, "tip": 180}], "one pole size")):
+        me.limits = {"int_pick": "I0|12|180", **limits}
+        with pytest.raises(SagError, match=word):
+            sizes(me, {"drop": 1, "sizes": rows})
+    sizes(me, {"drop": 1, "sizes": one})
+    assert [(q["wind"], q["weight"], q["span"], q["h"]) for q in me.sizes] == [(80, 150, 180, 9)]

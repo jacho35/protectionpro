@@ -115,7 +115,13 @@ class _Line:
             if q is None:
                 raise SagError(f"The {name} pole of {sid} may not be used with {self.cond['name']} at {self.kv:g} kV.")
             if q["wind"] is None:
-                raise SagError(f"The strength of {sid} is not known, so poles cannot be placed with it. Choose another structure, or type the limits.")
+                # strength not known: the typed limits, which hold for one pole size only (a taller pole carries less)
+                typed = [_num(self.limits.get(k), 0) or 0 for k in ("int_wind", "int_weight")]
+                if min(typed) <= 0:
+                    raise SagError(f"The strength of {sid} is not known. Type the wind and weight span limits of the intermediate poles first.")
+                if len(rows) > 1:
+                    raise SagError(f"The limits you typed for {sid} hold for one pole size: tick only that size.")
+                q = {**q, "wind": typed[0], "weight": typed[1]}
             if not q["top"]:
                 raise SagError(f"The planting depth of a {name} pole is not known.")
             if q["top"] - drop <= 0:
