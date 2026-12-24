@@ -55,6 +55,8 @@ jobs:
         run: node testing/unit/mobile-menu-coverage.test.js
       - name: Plan Measure area (area, perimeter, label)
         run: node testing/unit/measurearea.test.js
+      - name: Help links, articles and pictures
+        run: node testing/unit/helplinks.test.js
       - name: Solar roofs in 3D (geometry)
         run: node testing/unit/roof3d.test.js
       - name: Solar library validation
