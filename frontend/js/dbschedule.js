@@ -2141,7 +2141,7 @@ Magnetic trip: If ${row.ief_a >= row.ia_a ? '≥' : '<'} Ia  →  disconnection 
     Conduit.syncGroups(circuits);
     this.render();
     this._notifyEdited();
-    const stPaste = this.elStraddles(comp);
+    const stPaste = this.elStraddles(AppState.components.get(this.currentId));
     if (stPaste.length && typeof UI !== 'undefined' && UI.toast) UI.toast(this._straddleText(stPaste[0]) + ' Fix it in the Earth leakage panel.', 'warning');
     this._status(`Pasted ${lines.length} row(s) into the schedule.` + (bad ? ` ${bad} value(s) were not numbers and were skipped.` : ''));
   },
