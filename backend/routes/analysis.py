@@ -712,6 +712,8 @@ class ReticMvDesignRequest(BaseModel):
     supply: dict
     subs: List[dict] = []
     network: List[List[List[float]]] = []
+    legs: List[dict] = []
+    order: List[str] = []
     cables: List[dict] = []
     limits: dict = {}
     laying: dict = {}

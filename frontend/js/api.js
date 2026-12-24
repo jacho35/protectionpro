@@ -556,6 +556,11 @@ const API = {
     return this.request('/analysis/retic-lv-design', 'POST', body);
   },
 
+  // The Auto layout's MV network: ring or radial between the mini-subs, the smallest cable that passes every check
+  async runReticMvDesign(body) {
+    return this.request('/analysis/retic-mv-design', 'POST', body);
+  },
+
   // Street lighting circuits (Reticulation › Street lighting)
   async runStreetLighting(body) {
     return this.request('/analysis/street-lighting', 'POST', body);

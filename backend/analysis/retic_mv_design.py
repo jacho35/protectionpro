@@ -13,8 +13,13 @@ from the supplied ladder that passes **all three** checks:
 
 A ring is checked with every single section out of service in turn (the open
 point moves, each half then feeds the whole ring), and the normal open point is
-the section whose opening gives the lowest worst volt drop. One cable size is
-used for the whole network (a ring half must carry the whole ring).
+the section between two mini-subs whose opening gives the lowest worst volt drop
+(never a section at the supply: both supply cables stay in use). One cable size
+is used for the whole network (a ring half must carry the whole ring). The open
+section is laid too, so it counts in the total length.
+
+The supply impedance is Z = c·U²/S″k (IEC 60909-0 §6.2, as in fault.py), so the
+fault level at the supply is exactly the one typed.
 
 Lengths are metres, power kVA, voltage kV, impedances ohm/km. Pure: no I/O.
 """
@@ -39,6 +44,15 @@ def _legs(points, graph):
         else:
             r = connect(graph, points[a], points[b])
         legs[(a, b)] = legs[(b, a)] = r
+    return legs
+
+
+def _given_legs(rows):
+    """Route lengths measured by the caller (the plan's own corridors): [{a, b, length_m}]."""
+    legs = {}
+    for r in rows:
+        leg = {"length": float(r["length_m"]), "points": None}
+        legs[(r["a"], r["b"])] = legs[(r["b"], r["a"])] = leg
     return legs
 
 
@@ -109,7 +123,7 @@ def _evaluate(tree, kva, cable, cfg):
     u = cfg["u_kv"] * 1000.0
     sin = math.sqrt(max(0.0, 1 - cfg["pf"] ** 2))
     r, x = cable["r_ohm_km"], cable["x_ohm_km"]
-    xs = u * u / (cfg["fault_mva"] * 1e6)
+    xs = cfg["c"] * u * u / (cfg["fault_mva"] * 1e6)
     parent = {s: p for s, (p, _, _) in tree.items()}
     down = {s: kva[s] for s in tree}
     for s in sorted(tree, key=lambda s: -_depth(s, parent)):     # leaves first
@@ -191,8 +205,11 @@ def design_mv(req):
         pts[s["id"]] = (float(s["x"]), float(s["y"]))
         kva[s["id"]] = float(s.get("kva") or 0)
     names = [s["id"] for s in subs_in]
-    graph = PathGraph(req["network"]) if req.get("network") else None
-    legs = _legs(pts, graph)
+    label = {SUPPLY: "the supply", **{s["id"]: s.get("name") or s["id"] for s in subs_in}}
+    if req.get("legs"):
+        legs = _given_legs(req["legs"])
+    else:
+        legs = _legs(pts, PathGraph(req["network"]) if req.get("network") else None)
     checks = []
 
     def check(sev, code, text, **kw):
@@ -212,7 +229,13 @@ def design_mv(req):
         order = None
         trees = {0: {s: (p, d, i) for i, (s, (p, d)) in enumerate(tree.items())}}
     else:
-        order = _tour(names, legs)
+        given = req.get("order")                     # the caller's own tour (its legs laid apart from each other)
+        if given and sorted(given) == sorted(names):
+            order = [SUPPLY, *given]
+            if any(_len(legs, order[i], order[(i + 1) % len(order)]) == INF for i in range(len(order))):
+                order = None
+        else:
+            order = _tour(names, legs)
         if order is None:
             check("fail", "unreachable", "A mini-sub cannot be reached along the streets.")
             return {"topology": topology, "cable": None, "sections": [], "checks": checks}
@@ -238,14 +261,18 @@ def design_mv(req):
     open_point = None
     if topology == "ring":
         drops = {k: _evaluate(trees[k], kva, cable, cfg)["vd"][1] for k in trees}
-        open_point = min(drops, key=drops.get)
+        open_point = min((k for k in drops if 0 < k < len(order) - 1), key=drops.get)
         normal_tree = trees[open_point]
     else:
         normal_tree = trees[0]
     ev = _evaluate(normal_tree, kva, cable, cfg)
 
-    ring_names = None
+    ring_names, open_at = None, None
     if order:
+        # the mini-sub that holds the open switch: the end of the open section fewer sections from the supply
+        # (the plan's walk from the supply then reaches both ends the way they are fed)
+        a, b = open_point, open_point + 1
+        open_at = order[b] if len(order) - b <= a else order[a]
         n = len(order)
         ring_names = [{"section": k, "from": order[k], "to": order[(k + 1) % n],
                        "length_m": round(_len(legs, order[k], order[(k + 1) % n]), 1)} for k in range(n)]
@@ -255,7 +282,7 @@ def design_mv(req):
         sections.append({"from": s["from"], "to": s["to"], "length_m": round(s["length_m"], 1),
                          "current_a": round(s["current_a"], 1), "kva": round(s["kva"], 1),
                          "ik_send_ka": round(s["ik_send_a"] / 1000, 2),
-                         "route": [list(p) for p in leg["points"]] if leg else None})
+                         "route": [list(p) for p in leg["points"]] if leg and leg["points"] else None})
 
     w = v["worst"]
     lims = {"volt_drop": cfg["vd_pct"]}
@@ -264,14 +291,14 @@ def design_mv(req):
                                   + (" with any one section out." if topology == "ring" else "."))
     for f in v["fails"]:
         if f == "volt_drop":
-            where = f" at {w['vd'][0]}" + (f" with section {w['vd'][2]} out" if topology == "ring" else "")
+            where = f" at {label[w['vd'][0]]}" + _out(order, w["vd"][2], label)
             check("fail", f, f"Volt drop {w['vd'][1]:.2f} %{where}, over {cfg['vd_pct']:.2f} %.", fix=_next(ladder, cable))
         elif f == "fault_level":
             check("fail", f, f"Fault current {w['ik'] / 1000:.1f} kA against {v['i_allow_a'] / 1000:.1f} kA "
                              f"withstand for {cfg['clearing_s']} s.", fix=_next(ladder, cable))
         elif f == "cable_rating":
             check("fail", f, f"Section current {w['i'][0]:.0f} A against an installed rating of {v['rating_a']:.0f} A"
-                             + (f" with section {w['i'][1]} out." if topology == "ring" else "."), fix=_next(ladder, cable))
+                             + _out(order, w["i"][1], label) + ".", fix=_next(ladder, cable))
         else:
             check("fail", f, f"Fault current {w['ik'] / 1000:.1f} kA exceeds the switchgear rating "
                              f"{cfg['switchgear_ka']} kA.")
@@ -281,15 +308,23 @@ def design_mv(req):
         "tried_largest": cable if v["fails"] else None,
         "governed_by": governing,
         "open_point": open_point,
+        "open_at": open_at,
         "ring_sections": ring_names,
         "sections": sections,
         "worst": {"vd_pct": round(w["vd"][1], 3), "vd_at": w["vd"][0], "vd_scenario": w["vd"][2],
                   "current_a": round(w["i"][0], 1), "ik_ka": round(w["ik"] / 1000, 2),
                   "withstand_ka": round(v["i_allow_a"] / 1000, 2), "rating_a": round(v["rating_a"], 1)},
         "normal": {"vd_pct": round(ev["vd"][1], 3), "vd_at": ev["vd"][0]},
-        "total_length_m": round(sum(s["length_m"] for s in sections), 1),
+        "total_length_m": round(sum(s["length_m"] for s in (ring_names or sections)), 1),
         "limits": lims, "checks": checks,
     }
+
+
+def _out(order, k, label):
+    """" with the A to B section out" for a ring, nothing for a radial."""
+    if not order:
+        return ""
+    return f" with the section from {label[order[k]]} to {label[order[(k + 1) % len(order)]]} out"
 
 
 def _next(ladder, cable):

@@ -439,9 +439,14 @@ Automation.ACTIONS = {
   },
   'layout.run': {
     help: 'Auto layout (reticulation cables, trenches, kiosks): solve, and with commit=true write it to the plan (save to keep).',
-    args: { part: 'all | lv | fibre', commit: 'true to write the solved layout to the plan', confirm: 'answer OK to the app\'s questions' },
+    args: { part: 'all | lv | fibre | mv (the MV network between the mini-subs)', commit: 'true to write the solved layout to the plan', confirm: 'answer OK to the app\'s questions' },
     async run(a) {
       if (a.part && PlanLayoutUI.setPart) PlanLayoutUI.setPart(a.part);
+      if (PlanLayoutUI.part() === 'mv') {                                              // its supply and limits are set in its panel
+        await PlanMvDesign.run(); const r = PlanMvDesign.result; if (!r) throw new Error(PlanMvDesign.err || 'The MV network could not be worked out.');
+        const checks = PlanMvDesign.checks(), ok = !!(a.commit && r.res.cable); if (ok) PlanMvDesign.create();
+        return { committed: ok, part: 'mv', checks, result: { cable: r.res.cable && r.res.cable.name, topology: r.res.topology, worst: r.res.worst, sections: r.secs.length } };
+      }
       PlanLayoutUI.run();
       if (PlanLayoutUI.err) throw new Error(PlanLayoutUI.err);
       const res = PlanLayoutUI.result;
