@@ -1243,6 +1243,7 @@ const StreetLight = {
     const issue = ctx.issue || (() => {}), notice = ctx.notice || (() => {});
     const before = this._fingerprint();
     const removed = [];
+    if (typeof SLLayoutUI !== 'undefined') SLLayoutUI.applyMoved();                    // kiosks Auto layout made again
     this._spanSrc = {};
     const poles = AppState.planMarkup && AppState.planAllElements().some(e => e.type === 'pole');
     if (typeof PlanSync !== 'undefined' && AppState.planMarkup && (poles || this.circuits.some(c => c.planKey))) {
@@ -1250,6 +1251,7 @@ const StreetLight = {
         if (poles) issue('sl-plan-uncalibrated', 'Site plan not calibrated — street-lighting spans are measured on it. Calibrate the plan to make circuits from its poles.');
       } else {
         const r = this._planCore({ prune: true, value: ctx.value });
+        if (typeof SLLayoutUI !== 'undefined') this.circuits.forEach(c => { if (c.slAuto && c.planKey && /^SL-.+-\d\d$/.test(c.name || '')) SLLayoutUI.nameFor(c); });
         removed.push(...r.removed);
         if (r.skipped) issue('sl-plan-unfed', `${r.skipped} streetlight pole${r.skipped === 1 ? ' is' : 's are'} not connected to a kiosk or minisub on the site plan, so ${r.skipped === 1 ? 'it is' : 'they are'} in no circuit.`);
       }

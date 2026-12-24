@@ -366,9 +366,10 @@ const RoadSitePlan = {
   // so the site plan's Street lighting layout can cable it. A road goes to the floor of the street it follows, else (a road of its
   // own) to the floor the Road plan's background comes from; a road with neither is skipped. A pole sent before carries
   // `rpPoleId` / `rpRoadId` (`auto: 'rp'`) and is moved, not added again; one whose Road plan pole is gone is removed unless a cable
-  // is drawn to it. Returns { made, moved, gone, kept, skipped: [road names] }.
+  // is drawn to it. Poles the Street lighting layout placed along the same street (`auto: 'slp'`) go too, so a road never has both;
+  // with a cable on them they stay and are counted in `both`. Returns { made, moved, gone, kept, both, skipped: [road names] }.
   sendPoles() {
-    const RP = RoadPlan, fls = this._floors(), out = { made: 0, moved: 0, gone: 0, kept: 0, skipped: [] };
+    const RP = RoadPlan, fls = this._floors(), out = { made: 0, moved: 0, gone: 0, kept: 0, both: 0, skipped: [] };
     if (!fls.length) return null;
     const streetFloor = new Map(); for (const fl of fls) for (const r of fl.data.routes || []) if (r.type === 'street') streetFloor.set(r.id, fl);
     const bgFl = RP.rp.bg && RP.rp.bg.fromPlan ? this._bgFloor() : null;
@@ -387,11 +388,13 @@ const RoadSitePlan = {
         else { els.push({ id: AppState.planGenId('pmel'), type: 'pole', x, y, rotation: 0, name: PlanMarkup.nextName('pole'), reticId: null, props: PLAN_DEFS.defaults('pole'), rpPoleId: p.id, rpRoadId: road.id, auto: 'rp' }); out.made++; }
       }
     }
-    const roads = new Set(RP.roads.map(r => r.id));
+    const roads = new Set(RP.roads.map(r => r.id)), sent = new Set(RP.roads.filter(r => done.has(r.id)).flatMap(r => (r.plan && !r.plan.unlinked && r.plan.ids) || []));
     for (const fl of fls) {
       const els = fl.data.elements || [], wired = new Set(); for (const r of fl.data.routes || []) { if (r.fromId) wired.add(r.fromId); if (r.toId) wired.add(r.toId); }
       for (let i = els.length - 1; i >= 0; i--) {
-        const e = els[i]; if (e.type !== 'pole' || e.auto !== 'rp' || seen.has(e.rpPoleId) || (roads.has(e.rpRoadId) && !done.has(e.rpRoadId))) continue;
+        const e = els[i];
+        if (e.type === 'pole' && e.auto === 'slp' && sent.has(e.roadId)) { if (wired.has(e.id)) out.both++; else { els.splice(i, 1); out.gone++; } continue; }
+        if (e.type !== 'pole' || e.auto !== 'rp' || seen.has(e.rpPoleId) || (roads.has(e.rpRoadId) && !done.has(e.rpRoadId))) continue;
         if (wired.has(e.id)) { out.kept++; continue; }
         els.splice(i, 1); out.gone++;
       }

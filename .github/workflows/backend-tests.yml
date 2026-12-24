@@ -121,6 +121,8 @@ jobs:
         run: node testing/unit/roadsections.test.js
       - name: Street lighting layout (pole strings, feeds, corridors)
         run: node testing/unit/sl-layout.test.js
+      - name: Street lights when the kiosks are made again
+        run: node testing/unit/slrelink.test.js
       - name: Plan DXF layers and layout sheets
         run: node testing/unit/plandxf.test.js
       - name: Line profile
