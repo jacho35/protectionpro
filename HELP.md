@@ -66,7 +66,7 @@ Change the type or its tabs under **File ▸ Project Type & Workspaces…**. A t
 
 ### Overhead lines
 
-Set a cable's construction to overhead line and pick a bare conductor (ACSR or AAAC) or low-voltage bundled conductor (ABC).
+Set the Feeder Type of a cable to Overhead Line and pick a bare conductor (ACSR or AAAC) or low-voltage bundled conductor (ABC).
 
 - **Impedance and capacitance** from the library, a typical structure or your own conductor positions.
 - **Rating** at a 75 °C conductor and 30 °C ambient, or calculated for the line with the IEEE 738 heat balance.

@@ -122,11 +122,11 @@ const HELP_GUIDES = [
 
 // ───────────────────────────────────────────────────────────────────────────
 { id: 'overhead-line', group: 'lines', title: 'Check an overhead line on its ground profile',
-  where: 'Single-line ▸ select a cable ▸ Construction: overhead line ▸ Line profile…', time: '15 min', phone: 'Use a wider screen',
+  where: 'Single-line ▸ select a cable ▸ Feeder Type: Overhead Line ▸ Line profile…', time: '15 min', phone: 'Use a wider screen',
   intro: 'The line profile checks a whole overhead line on real ground: sag and clearance in every span, conductor tension, and the wind and weight span of every pole. It is for preliminary design and checking. Do the final design in a line design program.',
   steps: [
     { title: 'Choose the conductor',
-      html: 'Select the cable on the single line and set <strong>Construction</strong> to overhead line. Pick the conductor from the list: steel-cored (ACSR), alloy (AAAC) or, at low voltage, bundled conductor (ABC). For a bare conductor, choose how the impedance is found: the library value, a typical structure, or your own conductor positions. <strong>Check one span…</strong> gives the sag of one level span. <strong>Line profile…</strong> opens the whole line. Bundled conductor has no sag check.',
+      html: 'Select the cable on the single line and set <strong>Feeder Type</strong> to Overhead Line. Pick the <strong>Conductor</strong> from the list: steel-cored (ACSR), alloy (AAAC) or, at low voltage, bundled conductor (ABC). For a bare conductor, choose how the impedance is found: the library value, a typical structure, or your own conductor positions. <strong>Check one span…</strong> gives the sag of one level span. <strong>Line profile…</strong> opens the whole line. Bundled conductor has no sag check.',
       shot: { file: 'overhead-line-1.png', alt: 'The properties of an overhead line with the Check one span and Line profile buttons',
         setup: 'ohl-props', clip: 'viewport',
         callouts: [
