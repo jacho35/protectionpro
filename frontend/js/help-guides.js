@@ -574,6 +574,25 @@ const HELP_GUIDES = [
   related: [{ help: 'prot-earth-grid', label: 'Earth grids of any shape (the method)' }, { help: 'prot-grounding', label: 'Substation grounding' }, { help: 'prot-en50522', label: 'Touch voltage to EN 50522' }] },
 
 // ───────────────────────────────────────────────────────────────────────────
+{ id: 'deliverables', group: 'output', title: 'Build the whole project as one PDF',
+  where: 'Output ▸ Build deliverables', time: '5 min', phone: 'Works on a phone; the PDF is best read on a larger screen',
+  intro: 'One PDF with the design report, floor plans, board drawings, single line, schedules and bill of quantities, with a cover, contents and page numbers.',
+  steps: [
+    { title: 'Pick the sections',
+      html: 'Open <strong>Output ▸ Build deliverables</strong> and untick what you do not want. A grey section says why it cannot be made. Under <strong>Bill of quantities</strong>, choose if prices are printed: it starts at <strong>Quantities only</strong>.',
+      shot: { file: 'deliverables-1.png', alt: 'The Build deliverables screen with the sections ticked and a revision',
+        setup: 'deliverables', clip: '.dlv-modal .modal-content',
+        callouts: [
+          { sel: '.dlv-modal [data-dlv="revadd"]', label: 'Add a revision' },
+          { sel: '.dlv-modal [data-dlv="build"]', label: 'Build the PDF' },
+        ] } },
+    { title: 'Add the revision',
+      html: 'Press <strong>Add</strong> next to <strong>Revisions</strong> and type what this issue is for. It prints on the cover and on the floor plans. The client, project number and names come from Project details.' },
+    { title: 'Build and check it',
+      html: 'Press <strong>Build PDF</strong>. The app calculates first, and asks you before it goes on if something fails. When it is done, read any note at the bottom of the screen: it names a section that could not be made. Then page through the PDF before you send it.' },
+  ],
+  related: [{ help: 'wf-deliverables', label: 'Build deliverables' }, { help: 'wf-drawing-set', label: 'Drawing sets' }] },
+
 { id: 'dxf-export', group: 'output', title: 'Export drawings to CAD (DXF)',
   where: 'Output ▸ Drawing ▸ Diagram (DXF) and the DXF button on each drawing page', time: '3 min', phone: 'Use a wider screen',
   intro: 'Every drawing page exports a DXF in millimetres: symbols are blocks, their labels are visible attributes, and ratings and other data ride along as hidden attributes. Open it in any CAD package and the data is there to read or extract.',

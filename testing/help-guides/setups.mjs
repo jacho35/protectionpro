@@ -509,6 +509,14 @@ export const SETUPS = {
     });
     await page.waitForTimeout(600);
   } },
+  'deliverables': { run: async (page) => {
+    await page.evaluate(async () => {
+      const d = await (await fetch('samples/building.json')).json(); AppState.fromJSON(d); AppState.dirty = false;
+      AppState.deliverables = { off: {}, price: 'none', revisions: [{ rev: 'A', date: '2026-12-01', desc: 'Issued for comment', by: 'AB' }] };
+      await new Promise(r => setTimeout(r, 800)); Deliverables.open(); document.querySelectorAll('.toast').forEach(t => t.remove());
+    });
+    await page.waitForTimeout(500);
+  } },
   'plan-layout-checks': { run: async (page) => {
     await seedNeighbourhood(page);
     await page.evaluate(() => {

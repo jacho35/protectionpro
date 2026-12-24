@@ -70,6 +70,8 @@ Output › Build deliverables: one PDF for the project.
 
 A dialog lists the sections with ticks and remembers the choice per project. Before building it runs Calculate all; if anything fails or is out of date it says so and lets the user build anyway (a warning, not a block — the open findings are in the report). Built from the existing report generators; no result is recomputed differently for the pack.
 
+**Built 2026-12-24** (`deliverables.js`). Decided then: floor plans are one A3 sheet per floor and layer at a true standard scale, as pictures for now; the bill prints quantities only unless prices are chosen; one revision list for the pack, kept with the project.
+
 ## 6. Reticulation MV design and street lights (BACKLOG 119)
 
 **MV part built 2026-12-24** (`plan-mv-design.js`). Decided then: the volt drop limit starts at 2 %, not Demand's LV feeder limit; the fault level and clearing time start empty and must be typed; one cable family is picked and the smallest size that passes is used. Street lights: the Street lighting layout tool, opened from Lay out.

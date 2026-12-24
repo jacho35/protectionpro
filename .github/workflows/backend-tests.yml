@@ -123,6 +123,8 @@ jobs:
         run: node testing/unit/sl-layout.test.js
       - name: Street lights when the kiosks are made again
         run: node testing/unit/slrelink.test.js
+      - name: Build deliverables
+        run: node testing/unit/deliverables.test.js
       - name: Plan DXF layers and layout sheets
         run: node testing/unit/plandxf.test.js
       - name: Line profile

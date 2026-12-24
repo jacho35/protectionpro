@@ -177,6 +177,8 @@ const AppState = {
   // Drawing sets (drawingset.js): named sheet sets of the single line, each for one
   // diagram tab — sheets of buses or saved views, set options, revisions.
   drawingSets: [],
+  // Build deliverables (deliverables.js): { off: {section id: true}, price, calc, revisions: [{rev, date, desc, by}] }
+  deliverables: null,
   // Saved views of the single line: {id, name, pageId, kind:'parts'|'window', parts, window}
   sldViews: [],
   // Information-only annotation shapes on the single line (shapes.js): rectangles, ellipses, notes
@@ -1378,6 +1380,7 @@ const AppState = {
     this.quoteLog = [];
     this.raceways = [];
     this.drawingSets = [];
+    this.deliverables = null;
     this.sldViews = [];
     this.sldShapes = [];
     // Clear annotation drag offsets + hidden result boxes
@@ -1672,6 +1675,7 @@ const AppState = {
       quoteLog: this.quoteLog.length ? this.quoteLog : undefined,
       raceways: this.raceways.length ? this.raceways : undefined,
       drawingSets: this.drawingSets.length ? this.drawingSets : undefined,
+      deliverables: this.deliverables || undefined,
       sldViews: this.sldViews.length ? this.sldViews : undefined,
       sldShapes: this.sldShapes.length ? this.sldShapes : undefined,
     };
@@ -2057,6 +2061,7 @@ const AppState = {
     // Cable rate keys come from library ids now; move name-keyed rates once.
     if (this.rateLibrary && typeof Rates !== 'undefined' && Rates._migrateKeys) Rates._migrateKeys(this.rateLibrary);
     this.raceways = Array.isArray(data.raceways) ? data.raceways : [];
+    this.deliverables = data.deliverables && typeof data.deliverables === 'object' && !Array.isArray(data.deliverables) ? data.deliverables : null;
     this.drawingSets = Array.isArray(data.drawingSets) ? data.drawingSets.filter(d => d && d.id && Array.isArray(d.sheets)) : [];
     this.sldViews = Array.isArray(data.sldViews) ? data.sldViews.filter(v => v && typeof v.id === 'string').map(v => {
       // geometry goes into SVG markup: numbers only
