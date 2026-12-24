@@ -17,7 +17,10 @@ File::
 
 ``angle_deg`` is the line angle the structure is made for, null for a terminal.
 A pole that is missing, or whose wind or weight span is 0 or less, may not be
-used: it is never offered and a saved choice of it is refused.
+used: it is never offered and a saved choice of it is refused. A pole with null for
+BOTH spans may be used, but its strength is not known: the user types the limits.
+A structure may have its own ``source``, and ``"calculated": true`` when its limits
+are worked out and not taken from the standard: the results then say so.
 """
 
 from __future__ import annotations
@@ -56,8 +59,10 @@ def table() -> dict | None:
 
 
 def _usable(row) -> bool:
-    return (isinstance(row, list) and len(row) == 4 and all(isinstance(x, (int, float)) and not isinstance(x, bool)
-            and math.isfinite(x) and x > 0 for x in row))
+    if not (isinstance(row, list) and len(row) == 4):
+        return False
+    known = row[:2] if row[2] is None and row[3] is None else row
+    return all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x > 0 for x in known)
 
 
 def angle_range(s) -> list | None:
@@ -76,7 +81,8 @@ def options(conductor: str) -> dict:
         poles = [r for r in s.get("poles", []) if _usable(r)]
         if poles:
             out["structures"].append({"id": sid, "name": s["name"], "kind": s["kind"], "poles": poles,
-                                      "span33_m": s.get("span33_m"), "span22_m": s.get("span22_m"), "angle_deg": angle_range(s)})
+                                      "span33_m": s.get("span33_m"), "span22_m": s.get("span22_m"), "angle_deg": angle_range(s),
+                                      "source": s.get("source") or "", "calculated": bool(s.get("calculated"))})
     return out
 
 
@@ -99,4 +105,5 @@ def resolve(conductor: str, pick: str, klass: str, kv: float) -> dict | None:
         return None
     depth = (t.get("planting_m") or {}).get(f"{length:g}")
     return {"id": sid, "wind": row[2], "weight": row[3], "span": span, "length": length, "tip": tip, "angle": angle_range(s),
-            "top": length - depth if depth else None, "c_max": t.get("c_max_m"), "source": t.get("source") or "structure table"}
+            "top": length - depth if depth else None, "c_max": t.get("c_max_m"), "source": s.get("source") or t.get("source") or "structure table",
+            "calculated": bool(s.get("calculated"))}

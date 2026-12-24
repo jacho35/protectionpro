@@ -158,3 +158,33 @@ def test_a_strain_structure_is_never_used_for_an_end_pole():
     r = bent({}, picks={"str_pick": "S1|11|160"})
     assert set(named(r, "Wind span")) == {"pole 3"}
     assert any("poles 1, 2, 4" in n for n in r["notes"])
+
+
+# ── Strength not known, or calculated ──
+def extended(folder):
+    t = json.loads(json.dumps(TABLE))
+    t["groups"]["h"].update({
+        "A1": {"name": "A int", "kind": "int", "span33_m": None, "span22_m": 145, "angle_deg": [0, 0], "source": "worked out", "calculated": True, "poles": [[11, 160, 115, 170]]},
+        "A3": {"name": "A angle", "kind": "strain", "span33_m": None, "span22_m": 130, "angle_deg": [1, 60], "source": "drawing", "poles": [[11, 160, None, None], [12, 160, None, 90], [12, 180, 90, None]]}})
+    (folder / "line_structures.json").write_text(json.dumps(t))
+
+
+def test_calculated_limits_are_marked(folder):
+    extended(folder)
+    r = line({**ALL, "int_pick": "A1|11|160"})
+    c = named(r, "Wind span")["pole 2"]
+    assert c["limit"] == 115 and "worked out" in c["source"] and "Test table" not in c["source"]
+    assert any("A1 are calculated" in n for n in r["notes"]) and not any("calculated, not" in n for n in line(ALL)["notes"])
+    with pytest.raises(SagError):
+        line({**ALL, "int_pick": "A1|11|160"}, voltage_kv=33)      # no span for spacing at that voltage
+
+
+def test_unknown_strength_is_never_a_pass(folder):
+    extended(folder)
+    assert {x["id"]: x["poles"] for x in ST.options("acsr_hare")["structures"]}["A3"] == [[11, 160, None, None]]   # half a row is unusable
+    picks = {**ALL, "str_pick": "A3|11|160"}
+    r = line(picks)
+    assert "pole 3" not in named(r, "Wind span") and any("pole 3" in n and "not fully checked" in n for n in r["notes"])
+    assert named(r, "Span for conductor spacing")["3 to 4"]["limit"] == 130
+    w = named(line({**picks, "str_wind": 80, "str_weight": 300}), "Wind span")["pole 3"]
+    assert w["limit"] == 80 and not w["ok"] and "entered" in w["source"]

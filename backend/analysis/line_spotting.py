@@ -114,6 +114,8 @@ class _Line:
             q = line_structures.resolve(self.cond["id"], key, "int", self.kv)
             if q is None:
                 raise SagError(f"The {name} pole of {sid} may not be used with {self.cond['name']} at {self.kv:g} kV.")
+            if q["wind"] is None:
+                raise SagError(f"The strength of {sid} is not known, so poles cannot be placed with it. Choose another structure, or type the limits.")
             if not q["top"]:
                 raise SagError(f"The planting depth of a {name} pole is not known.")
             if q["top"] - drop <= 0:
@@ -188,8 +190,10 @@ class _Line:
         s = {"h": p["h"], "level": p["level"], "cost": 0.0, "wind": math.inf, "weight": math.inf, "span": math.inf, "len": 0, "pick": p["pick"]}
         q = line_structures.resolve(self.cond["id"], pick, klass, self.kv) if pick else None
         if q:
-            s.update(wind=q["wind"], weight=q["weight"], span=q["span"])
-        elif not pick:
+            s.update(span=q["span"])
+            if q["wind"] is not None:
+                s.update(wind=q["wind"], weight=q["weight"])
+        if not pick or (q and q["wind"] is None):
             own = klass != "end" or any(_num(self.limits.get(k), 0) for k in ("end_wind", "end_weight"))
             k = klass if own else "str"
             s.update(wind=_num(self.limits.get(k + "_wind"), 0) or math.inf, weight=_num(self.limits.get(k + "_weight"), 0) or math.inf)
