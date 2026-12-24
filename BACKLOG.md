@@ -911,6 +911,10 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 - **IEC option.** Results modal ▸ Limits: IEEE 519-2014, or IEC (IEC 61000-3-6 planning levels at MV/HV, IEC 61000-2-4 Class 2 at LV, per order), saved as `harmonicsLimits`. Filter sizing stays on IEEE 519.
 - No saved project has a VFD. +15 tests in `test_harmonics_review_fixes.py`. Cache-bust `3.5.152 → 3.5.153`.
 
+### Line profile: ground from a survey point list
+- `line-points.js`: CSV point list, Delaunay surface, profile through `line-terrain.js`.
+- Not done: break lines, roads and crossings from the survey codes, LiDAR grids.
+
 ### Line profile, stage 3 part 4: 3D view (2026-12-23)
 - `line-3d.js` on the shared View3D; true path saved as `line_profile.route`; warns about a bend without a pole.
 - Not done: ground beside the line from the contours, dragging poles in 3D, the picture in the PDF report.
