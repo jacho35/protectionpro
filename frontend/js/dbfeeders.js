@@ -103,24 +103,94 @@ const DBFeeders = {
     return p.standard_type ? (CableLib.byId(p.standard_type) || CableLib.byName(p.standard_type)) : null;
   },
 
+  // 'R' / 'W' / 'B' for a single-phase board (an apartment), else ''.
+  supplyPhase(board) {
+    const p = board && board.type === 'distribution_board' ? String(board.props.supply_phase || '') : '';
+    return ['R', 'W', 'B'].includes(p) ? p : '';
+  },
+
+  // The poles and phase of the way that feeds `sub`. L + N on a two-pole breaker stays as typed.
+  feederPoles(sub, way) {
+    const p = this.supplyPhase(sub);
+    return p ? { poles: way && way.poles === '2P' ? '2P' : '1P', phase: p } : { poles: '3P', phase: 'RWB' };
+  },
+
+  // A single-phase board: its single-phase ways, and the boards it feeds, are on its own phase. Three-phase and
+  // line-to-line ways are left as typed; the circuit check reports them. Returns true when something changed.
+  applySupply(board) {
+    const p = this.supplyPhase(board);
+    if (!p) return false;
+    let any = false;
+    for (const w of board.props.circuits || []) {
+      const sub = w.type === 'feeder_db' && w.feedsDbId ? AppState.components.get(w.feedsDbId) : null;
+      if (sub && sub.id !== board.id && sub.type === 'distribution_board' && sub.props.supply_phase !== p) { sub.props.supply_phase = p; any = true; }
+      if (!sub && (wayIs3(w) || wayIsLL(w))) continue;
+      if (w.phase !== p) { w.phase = p; any = true; }
+      if (sub && wayIs3(w)) { w.poles = '1P'; any = true; }
+    }
+    return any;
+  },
+
+  // SANS 10142-1 Annex C, C.3 b: factor for n housing units per phase (twin of backend/analysis/housing.py).
+  ANNEX_C: [[1, 1], [2, .72], [3, .62], [4, .57], [5, .53], [6, .5], [7, .48], [8, .47], [9, .46], [10, .45], [15, .42], [20, .4], [30, .38], [40, .37], [50, .36], [100, .34]],
+  annexC(n) {
+    if (n <= 1) return 1;
+    const t = this.ANNEX_C;
+    for (let i = 1; i < t.length; i++) if (n <= t[i][0]) return t[i - 1][1] + (t[i][1] - t[i - 1][1]) * (n - t[i - 1][0]) / (t[i][0] - t[i - 1][0]);
+    return t[t.length - 1][1];
+  },
+  _isUnit: (b) => b.props.housing_unit === 'yes',
+  // The factor is on for `board`: set on it, or on a board above it.
+  _grouped(board) {
+    const seen = new Set();
+    for (let b = board; b && !seen.has(b.id);) {
+      seen.add(b.id);
+      if (b.props.housing_diversity === 'annex_c') return true;
+      const up = this.parentOf(b.id); b = up && up.board;
+    }
+    return false;
+  },
+
   // Demand the feeder carries: the sub-board's own diversified demand plus
   // whatever it feeds on in turn (its own feeder ways), cycle-guarded.
-  _downstream(sub, seen) {
-    seen = seen || new Set();
-    seen.add(sub.id);
-    let dkva = (Number(sub.props.rated_kva) || 0) * demandFactorOr1(sub.props.demand_factor);
-    // A board whose schedule was never committed has stale derived props:
-    // read its ways directly (without writing anything).
-    if (Array.isArray(sub.props.circuits) && sub.props.circuits.length && typeof DBDrawing !== 'undefined') {
-      dkva = DBDrawing._totals(sub).demandKva;
-    }
-    for (const w of sub.props.circuits || []) {
-      if (w.type !== 'feeder_db' || !w.feedsDbId || seen.has(w.feedsDbId)) continue;
-      const child = AppState.components.get(w.feedsDbId);
-      if (child && child.type === 'distribution_board') dkva += this._downstream(child, seen).kva;
+  // With a single-phase board in it, the current is that of the most loaded phase. Housing units take the Annex C
+  // factor for their number per phase when a board above asks for it.
+  _downstream(sub) {
+    const units = [], other = { kva: 0, R: 0, W: 0, B: 0 }, seen = new Set();
+    let single = false;
+    const add = (o, kva, ph) => { o.kva += kva; if (ph) o[ph] += kva; else for (const p of ['R', 'W', 'B']) o[p] += kva / 3; };
+    const own = (b) => {
+      // A board whose schedule was never committed has stale derived props: read its ways directly (without writing anything).
+      if (Array.isArray(b.props.circuits) && b.props.circuits.length && typeof DBDrawing !== 'undefined') return DBDrawing._totals(b).demandKva;
+      return (Number(b.props.rated_kva) || 0) * demandFactorOr1(b.props.demand_factor);
+    };
+    const walk = (b, into, phase) => {
+      seen.add(b.id);
+      const ph = this.supplyPhase(b) || phase;
+      if (ph) single = true;
+      if (into === other && this._isUnit(b)) { into = { kva: 0, R: 0, W: 0, B: 0, ph }; units.push(into); }
+      add(into, own(b), ph);
+      for (const w of b.props.circuits || []) {
+        if (w.type !== 'feeder_db' || !w.feedsDbId || seen.has(w.feedsDbId)) continue;
+        const child = AppState.components.get(w.feedsDbId);
+        if (child && child.type === 'distribution_board') walk(child, into, ph);
+      }
+    };
+    walk(sub, other, '');
+    const n = { R: 0, W: 0, B: 0 };
+    for (const u of units) for (const p of u.ph ? [u.ph] : ['R', 'W', 'B']) n[p]++;
+    const on = units.length > 1 && this._grouped(sub);
+    const sum = { ...other };
+    for (const u of units) {
+      const k = !on ? 1 : u.ph ? this.annexC(n[u.ph]) : (this.annexC(n.R) + this.annexC(n.W) + this.annexC(n.B)) / 3;
+      for (const q of ['kva', 'R', 'W', 'B']) sum[q] += u[q] * k;
     }
     const v = (Number(sub.props.voltage_kv) || 0.4) * 1000;
-    return { kva: +dkva.toFixed(2), a: +((dkva * 1000) / (Math.sqrt(3) * v)).toFixed(1) };
+    const a = single ? Math.max(sum.R, sum.W, sum.B) * 1000 / (v / Math.sqrt(3)) : (sum.kva * 1000) / (Math.sqrt(3) * v);
+    const out = { kva: +sum.kva.toFixed(2), a: +a.toFixed(1) };
+    if (single) out.phase = { R: +sum.R.toFixed(2), W: +sum.W.toFixed(2), B: +sum.B.toFixed(2) };
+    if (on) out.units = units.length;
+    return out;
   },
 
   _set(obj, key, val, changed) {
@@ -133,7 +203,7 @@ const DBFeeders = {
     if (!board || board.type !== 'distribution_board') return false;
     if (!Array.isArray(board.props.circuits)) board.props.circuits = [];
     const circuits = board.props.circuits;
-    const changed = { v: false };
+    const changed = { v: this.applySupply(board) };
     const found = this.feeds(board, adj);
     const keep = new Set();
 
@@ -143,7 +213,7 @@ const DBFeeders = {
       let way = circuits.find(w => w.type === 'feeder_db' && w.feedsDbId === target.id);
       if (!way) {
         way = DBSchedule.newWay(circuits.length, {
-          type: 'feeder_db', poles: '3P', phase: 'RWB', breaker_a: 63, curve: 'C',
+          type: 'feeder_db', ...this.feederPoles(target), breaker_a: 63, curve: 'C',
           cable_mm2: 25, ecc_mm2: null, cable_m: 0, feedsDbId: target.id,
         });
         // After the last numbered way.
@@ -156,8 +226,9 @@ const DBFeeders = {
       const name = target.props.name || 'Sub-board';
       if (!String(way.description || '').trim() || /^Feeder to /.test(way.description)) this._set(way, 'description', 'Feeder to ' + name, changed);
       this._set(way, 'sld', { device: dev ? dev.id : null, cable: cables.length ? cables[0].id : null }, changed);
-      this._set(way, 'poles', '3P', changed);
-      this._set(way, 'phase', 'RWB', changed);
+      const fp = this.feederPoles(target, way);
+      this._set(way, 'poles', fp.poles, changed);
+      this._set(way, 'phase', fp.phase, changed);
       if (dev) {
         const a = Components._deviceRatingA(dev);
         if (a) this._set(way, 'breaker_a', a, changed);
@@ -175,6 +246,7 @@ const DBFeeders = {
       const d = this._downstream(target);
       this._set(way, 'downstream_kva', d.kva, changed);
       this._set(way, 'downstream_a', d.a, changed);
+      if (d.phase || way.downstream_phase) this._set(way, 'downstream_phase', d.phase || null, changed);
     }
 
     // A linked way whose feed is no longer drawn goes with it.
@@ -235,7 +307,7 @@ const DBFeeders = {
     const dev = way.sld.device ? AppState.components.get(way.sld.device) : null;
     const cab = way.sld.cable ? AppState.components.get(way.sld.cable) : null;
     const nm = (c) => c.props.name || c.id;
-    if (key === 'poles' || key === 'phase') return 'A sub-board feeder is three-phase.';
+    if (key === 'poles' || key === 'phase') return wayIs3(way) ? 'Follows the sub-board: a three-phase supply. Change Supply on the sub-board.' : 'Follows the sub-board: a single-phase supply. Change Supply on the sub-board.';
     if (dev && (key === 'breaker_a' || key === 'curve' || key === 'device') && (key === 'device' || !this.deviceEditable(dev))) {
       return `Set on the single line — ${nm(dev)}${dev.props.standard_type ? ' is a library breaker' : ''}.`;
     }

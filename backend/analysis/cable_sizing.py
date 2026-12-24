@@ -951,6 +951,8 @@ def run_cable_sizing(project: ProjectData, ambient_temp_c: float = 30,
     results = []
     warnings = []
 
+    from .single_phase import single_phase_cables
+    single_phase = single_phase_cables(project)
     for cable in cables:
         cp = _get_cable_props(cable)
         cable_name = cable.props.get("name", cable.id)
@@ -1138,6 +1140,8 @@ def run_cable_sizing(project: ProjectData, ambient_temp_c: float = 30,
         if system_kv > 0 and length_km > 0:
             v_phase = system_kv * 1000 / math.sqrt(3)
             vdrop_v = load_current * length_km * (r_per_km * cos_phi + x_per_km * sin_phi)
+            if cable.id in single_phase:      # out on the phase, back on the neutral
+                vdrop_v *= 2
             voltage_drop_pct = (vdrop_v / v_phase) * 100 if v_phase > 0 else 0
         else:
             voltage_drop_pct = 0

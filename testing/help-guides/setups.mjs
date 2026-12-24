@@ -659,6 +659,28 @@ export const SETUPS = {
     await page.click('.db-schedule-grid tbody tr:nth-child(3) td.db-coord'); await page.waitForTimeout(1000);
   } },
 
+  'db-housing': { run: async (page) => {
+    await page.evaluate(() => {
+      Workspaces.setType('network');
+      const P = (t) => COMPONENT_DEFS[t].ports.map(q => q.id);
+      const A = (t, x, y, o) => { const c = AppState.addComponent(t, x, y); Object.assign(c.props, o); return c; }, W = (a, ap, c, cp) => AppState.addWire(a.id, ap, c.id, cp, true);
+      const u = A('utility', 450, 80, { name: 'Supply', voltage_kv: 0.4, fault_mva: 10 }), m = A('distribution_board', 450, 200, { name: 'Floor board', housing_diversity: 'annex_c' });
+      W(u, P('utility')[0], m, 'in');
+      let first;
+      ['R', 'W', 'B'].forEach((ph, i) => {
+        const x = 280 + i * 170, cb = A('cb', x, 310, { name: `CB 10${i + 1}`, cb_type: 'mcb', rated_current_a: 60, trip_rating_a: 60, rated_voltage_kv: 0.4 });
+        const k = A('cable', x, 400, { name: `Feeder 10${i + 1}`, length_km: 0.02, voltage_kv: 0.4, r_per_km: 1.15, x_per_km: 0.08, rated_amps: 80 });
+        const d = A('distribution_board', x, 500, { name: `Apartment 10${i + 1}`, housing_unit: 'yes', supply_phase: ph });
+        W(m, 'out', cb, P('cb')[0]); W(cb, P('cb')[1], k, P('cable')[0]); W(k, P('cable')[1], d, 'in');
+        d.props.circuits = [['Lights', 400, 10, 1.5], ['Socket outlets', 4000, 20, 4], ['Geyser', 3000, 20, 4], ['Hob and oven', 9000, 40, 10]]
+          .map(([n, va, a, mm], j) => DBSchedule.newWay(j, { description: n, load_va: va, breaker_a: a, cable_mm2: mm, cable_m: 10, demand_factor: n === 'Geyser' ? 1 : 0.5, poles: '1P', phase: ph }));
+        DBSchedule.recompute(d); first = first || d;
+      });
+      DBFeeders.syncAll(); AppState.selectedIds?.clear?.(); AppState.selectedIds?.add?.(first.id); Canvas.render(); Properties.show(first.id);
+    });
+    await page.waitForTimeout(800);
+  } },
+
   'lib-import': { run: async (page) => { await openLibs(page); await page.click('[data-lview="export"]'); await page.waitForTimeout(500);
     const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-act="import-json"]')]);
     await fc.setFiles(new URL('../vendor-libraries/cbi_breakers.json', import.meta.url).pathname);

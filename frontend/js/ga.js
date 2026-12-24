@@ -208,10 +208,13 @@ const GA = {
       if (incA == null) {
         incA = this._stdAmps(Math.max(40, demandOf(ways) * 1.25)); basis = 'estimated';
       }
-      const incDev = incA > 63
+      const one = typeof DBFeeders !== 'undefined' && !!DBFeeders.supplyPhase(comp);
+      const incDev = one && incA <= 125
+        ? { form: 'din', kind: 'mcb', modules: 2, heat: this._mcbLoss(incA) * 0.5, poles: 2 }
+        : incA > 63
         ? Object.assign(this._breaker(incA, 3, 'mccb', incA * 0.7), { w: this._frame(incA).w * 1.33 })
         : { form: 'din', kind: 'mcb', modules: 4, heat: this._mcbLoss(incA) * 3 * 0.5, poles: 4 };
-      out.push(Object.assign(incDev, { key: 'inc', label: 'Incomer', sub: `${incA} A 4P`, role: 'incomer', basis }));
+      out.push(Object.assign(incDev, { key: 'inc', label: 'Incomer', sub: `${incA} A ${one ? '2P' : '4P'}`, role: 'incomer', basis }));
     } else {
       // One incomer per section: its declared rating, else estimated from its own demand.
       for (const sec of DBSections.list(comp)) {

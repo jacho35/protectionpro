@@ -372,6 +372,17 @@ const PlanDxfImport = {
       desc.offX = o.x; desc.offY = o.y;
       return (note ? note + ' ' : '') + `Placed in the same coordinates as "${sib.name}" — use Move / Align if it doesn't line up.`;
     }
+    // Then a DXF on another floor, so the storeys of a building stand above each other: same drawing coordinates, same place in metres.
+    // Only on a floor with nothing on it yet; what is drawn already sets the place there.
+    const far = !(opts && opts.centre) && !(PlanEngine._contentBBox && PlanEngine._contentBBox()) && this._otherFloorDxf(desc);
+    if (far) {
+      const u = desc.unitM / far.d.unitM, turn = far.d.rotation || 0;
+      desc.rotation = turn;
+      desc.scaleAdj = (far.d.scaleAdj || 1) * (far.d.k * far.f / far.d.unitM) / (desc.k * f / desc.unitM);
+      const o = this.worldOf(far.d, desc.origin[0] * u - far.d.origin[0], desc.origin[1] * u - far.d.origin[1]);
+      desc.offX = o.x * far.f / f; desc.offY = o.y * far.f / f;
+      return (note ? note + ' ' : '') + `Placed in line with "${far.d.name}" on ${far.floor} (same drawing coordinates).`;
+    }
     // Otherwise centre it on the existing content (or the origin).
     let cx = 0, cy = 0;
     const box = PlanEngine._contentBBox && PlanEngine._contentBBox();
@@ -379,6 +390,18 @@ const PlanDxfImport = {
     desc.offX = cx - (bx0 + bx1) / 2 * desc.k;
     desc.offY = cy + (by0 + by1) / 2 * desc.k;
     return note;
+  },
+
+  // The DXF of the nearest other floor on the same coordinates as `desc`: { d, f = that floor's metres per px, floor } or null.
+  _otherFloorDxf(desc) {
+    const pm = AppState.planMarkup, here = AppState.planActiveFloor(); if (!here || !desc.unitM || !desc.origin || !desc.bbox) return null;
+    const out = [];
+    for (const fl of pm.floors || []) {
+      if (fl.id === here.id || !fl.data) continue; const f = fl.data.scale && fl.data.scale.factor; if (!(f > 0)) continue;
+      const d = (fl.data.dxfs || []).find(q => q.unitM && q.origin && q.bbox && q.k && this._sameGrid(q, desc));
+      if (d) out.push({ d, f, floor: fl.name || 'another floor', gap: Math.abs((fl.level || 0) - (here.level || 0)) });
+    }
+    return out.sort((a, b) => a.gap - b.gap)[0] || null;
   },
 
   // Do two DXFs sit on the same coordinate grid? Their real-world extents

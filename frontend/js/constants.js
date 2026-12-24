@@ -3969,7 +3969,10 @@ const COMPONENT_DEFS = {
       { key: 'voltage_kv', label: 'Voltage', type: 'number', unit: 'kV' },
       // power_factor is derived per-circuit → shown read-only in Calculated
       // Values (see properties.js), not edited here.
+      { key: 'supply_phase', label: 'Supply', type: 'select', options: [{ value: '', label: 'Three phase' }, { value: 'R', label: 'Single phase, red' }, { value: 'W', label: 'Single phase, white' }, { value: 'B', label: 'Single phase, blue' }] },
       { key: 'board_diversity', label: 'Board Diversity', type: 'number', min: 0.1, max: 1, step: 0.05, section: 'loadflow' },
+      { key: 'housing_unit', label: 'Housing Unit', type: 'select', options: [{ value: '', label: 'No' }, { value: 'yes', label: 'Yes' }], section: 'loadflow' },
+      { key: 'housing_diversity', label: 'Factor for Housing Units Below', type: 'select', options: [{ value: '', label: 'None' }, { value: 'annex_c', label: 'SANS 10142-1 Annex C' }], section: 'loadflow' },
       { key: 'ze_ohm', label: 'External Loop Ze', type: 'number', unit: 'Ω', min: 0, step: 0.01, section: 'cable_sizing' },
       { key: 'essential', label: 'Essential (Backup) Load', type: 'select', options: ['yes', 'no'], section: 'loadflow' },
       { key: 'motor_fraction', label: 'Motor Fraction (0 = none)', type: 'number', min: 0, max: 1, step: 0.05, section: 'fault' },

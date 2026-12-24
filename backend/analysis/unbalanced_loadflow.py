@@ -283,6 +283,11 @@ def run_unbalanced_load_flow(
     project = _expand_three_winding(project)
     project, grid_warnings = _insert_grid_source_impedance(project)
     project = tag_transformer_hv_ports(project)
+    # Housing units at their group's demand (housing.py; nothing without a group board)
+    from .housing import refer_housing
+    project, _housing = refer_housing(project)
+    from .single_phase import SINGLE, single_phase_nodes
+    _SUPPLY_PH = {n: "1P-" + SINGLE[p] for n, p in single_phase_nodes(project).items()}
     oltc_warnings: list = []
     _oltc_units = [c for c in project.components
                    if c.type in ("transformer", "autotransformer")
@@ -703,7 +708,8 @@ def run_unbalanced_load_flow(
                 total_p = rated * pf * df / base_mva
                 total_q = rated * math.sqrt(max(0, 1 - pf ** 2)) * df / base_mva
                 bus_load_p_mw[i] += total_p * base_mva
-                phase_conn = comp.props.get("phase_connection", "3P")
+                # a single-phase board loads its own phase, whatever its derived props say
+                phase_conn = _SUPPLY_PH.get(comp.id) or comp.props.get("phase_connection", "3P")
 
                 if phase_conn in ("2P-AB", "2P-BC", "2P-CA", "1P-A", "1P-B", "1P-C"):
                     # Non-3P load: track separately for proper sequence injection.
@@ -1147,6 +1153,9 @@ def run_unbalanced_load_flow(
         end_b = _end_amps(bus_b, I0_b, I1_b, I2_b) if hv_bus is not None else end_a
 
         def _row(elem_id, name, amps, loading):
+            _k = _housing.get(elem_id, 1.0)      # a cable's own number of housing units
+            if _k != 1.0:
+                amps = {k: (v * _k if k != "v_kv" else v) for k, v in amps.items()}
             return UnbalancedLoadFlowBranch(
                 elementId=elem_id, element_name=name,
                 from_bus=bus_a, to_bus=bus_b,

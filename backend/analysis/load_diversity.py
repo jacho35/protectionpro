@@ -397,6 +397,28 @@ def run_load_diversity(project: ProjectData):
         cap = sum(_cap_kvar(comp_map[x]) for x in b["caps"])
         return s * k, kw * k, p * k, q * k, cap * k
 
+    # [LD8] Housing units below a board with the SANS 10142-1 Annex C factor on
+    # (housing.py): the factor replaces Ks for them, on their own number of
+    # units per phase at every board, so the two never multiply.
+    from .housing import Tree
+    tree = Tree(project)
+    grouped = tree.below(tree.groups) if tree.active else set()
+
+    def _housing(nid):
+        """(P, Q undiversified, P, Q with the factor, units, factor) of the housing units below a board."""
+        if nid not in grouped or nid in tree.units:
+            return None
+        us = tree.top_units(tree.below([nid]) - {nid})
+        if not us or any(nid in tree.below([u]) for u in us):
+            return None
+        counts = tree.per_phase(us)
+        p0 = sum(node_res[u]["_p"] for u in us)
+        q0 = sum(node_res[u]["_q"] for u in us)
+        fs = {u: tree.factor(u, counts) for u in us}
+        p1 = sum(fs[u] * node_res[u]["_p"] for u in us)
+        q1 = sum(fs[u] * node_res[u]["_q"] for u in us)
+        return p0, q0, p1, q1, len(us), (p1 / p0 if p0 else 1.0)
+
     # ── Roll demand up from the far end (deepest nodes first).
     for nid in sorted(nodes, key=lambda n: (-depth.get(n, -1), n)):
         node = comp_map[nid]
@@ -445,9 +467,23 @@ def run_load_diversity(project: ProjectData):
         kv = _node_kv(node)
         ks = coincidence_factor(len(circuits)) if kv <= 1.0 else 1.0
         p_div, q_div = ks * p_sum, ks * q_sum - cap
+        hu = _housing(nid)
+        if hu:
+            # What each circuit carries besides its units: the units below it
+            # leave the sum with the factor they came up with.
+            up = [node_res[c]["_hu"] if node_res[c].get("_hu") else
+                  (None, None, node_res[c]["_p"], node_res[c]["_q"]) if c in tree.units else None
+                  for ci in circuits for c in ci.get("children", [])]
+            p_oth = p_sum - sum(u[2] for u in up if u)
+            q_oth = q_sum - sum(u[3] for u in up if u)
+            n_oth = sum(1 for ci in circuits
+                        if not all(node_res[c].get("_hu") or c in tree.units for c in ci.get("children", []))
+                        or not ci.get("children"))
+            ks = coincidence_factor(n_oth) if kv <= 1.0 and n_oth else 1.0
+            p_div, q_div = hu[2] + ks * p_oth, hu[3] + ks * q_oth - cap
         node_res[nid] = {"_s_inst": s_inst, "_kw_inst": kw_inst, "_p": p_div, "_q": q_div,
                          "_p0": p_sum, "_q0": q_sum, "_cap": cap,
-                         "_ks": ks, "_circuits": circuits}
+                         "_ks": ks, "_circuits": circuits, "_hu": hu}
 
     # ── Board rows.
     bus_results = []
@@ -494,6 +530,8 @@ def run_load_diversity(project: ProjectData):
             "voltage_kv": kv,
             "fed_from": [_name(comp_map[p]) for p in parents],
             "num_loads": len(loads),
+            "housing_units": r["_hu"][4] if r.get("_hu") else 0,
+            "housing_factor": round(r["_hu"][5], 3) if r.get("_hu") else None,
             "num_circuits": len(r["_circuits"]),
             "circuits": [{"kind": c["kind"], "id": c["id"], "name": c["name"],
                           "installed_kva": round(c["installed_kva"], 2),
