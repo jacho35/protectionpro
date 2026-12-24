@@ -29,7 +29,7 @@ import math
 import numpy as np
 
 from .earth_grid import analyse, conductor_diameter_m
-from .grounding_system import (
+from .grounding_formulas import (
     CONDUCTOR_MATERIALS, DEFAULT_PARAMS, _compute_K_i, _compute_K_ii, _compute_K_m,
     _compute_K_s, _compute_L_M, _compute_conductor_size, _compute_decrement_factor,
     _compute_grid_resistance, _compute_mesh_voltage, _compute_n, _compute_step_voltage,

@@ -30,7 +30,7 @@ import math
 
 import numpy as np
 
-from .grounding_system import (
+from .grounding_formulas import (
     _MOM_SCALE, _mom_images, _mom_prefactor, _segment_integral,
 )
 
@@ -973,7 +973,7 @@ def _conductor_impedance(grid, radius, rho1, freq):
     """Series impedance per metre of a buried conductor with earth return
     (Carson, simplified): R + ω·μ0/8 + jω·μ0/(2π)·ln(De / a), with the
     equivalent return depth De = 658.87·√(ρ/f)."""
-    from .grounding_system import CONDUCTOR_MATERIALS
+    from .grounding_formulas import CONDUCTOR_MATERIALS
     cond = grid.get("conductor") or {}
     mat = CONDUCTOR_MATERIALS.get(cond.get("material", "copper_hard"), CONDUCTOR_MATERIALS["copper_hard"])
     rho_m = mat["rho_r"] * 1e-8                      # μΩ·cm → Ω·m

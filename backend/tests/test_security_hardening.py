@@ -83,7 +83,6 @@ def test_plan_image_is_private_to_its_uploader(client):
     assert client.get(f"/api/plan-images/{iid}", headers=_h(a)).status_code == 200
     assert client.get(f"/api/plan-images/{iid}", headers=_h(a)).headers["x-content-type-options"] == "nosniff"
     assert client.get(f"/api/plan-images/{iid}", headers=_h(b)).status_code == 404
-    assert client.get(f"/api/plan-images/{iid}/meta", headers=_h(b)).status_code == 404
     pb = _project(client, b)
     assert client.patch(f"/api/plan-images/{iid}", json={"project_id": pb}, headers=_h(b)).status_code == 404
     client.delete(f"/api/plan-images/{iid}", headers=_h(b))

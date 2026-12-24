@@ -13,7 +13,7 @@ from .ct_model import ct_saturation_params, ct_time_to_saturation, x_r_from_kapp
 from .pt_model import pt_burden_adequacy, pt_voltage_adequacy, parse_pt_accuracy_limits
 
 # Transparent types that do not form a bus boundary
-TRANSPARENT_TYPES = {"cb", "switch", "fuse", "ct", "pt", "surge_arrester", "bus_duct"}
+from .network_parts import TRANSPARENT_TYPES  # noqa: E402
 
 
 # [PT2] IEC 61869-3: measuring accuracy 80-120 % of rated voltage; 1.2 x

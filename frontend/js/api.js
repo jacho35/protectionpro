@@ -863,11 +863,6 @@ const API = {
     return this.requestBlob(`/projects/${id}/export/csv`, { errorLabel: 'CSV export failed' });
   },
 
-  // Export report as PDF
-  async exportPDF(id) {
-    return this.requestBlob(`/projects/${id}/export/pdf`, { errorLabel: 'PDF export failed' });
-  },
-
   // Server-side PDF report generation (from current app state)
   async generateReport(sections = null, diagramImage = null, dbDiagrams = null) {
     const body = {

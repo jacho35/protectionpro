@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 
-from .loadflow import _is_transparent_and_closed
+from .network_parts import _is_transparent_and_closed
 
 _NODES = ("bus", "distribution_board")
 

@@ -93,11 +93,15 @@ for (const f of S.files) for (const u of f.urls) {
     ? S.files.flatMap(g => [...(g.apiMethods.get(u.fn.slice(4)) || [])].map(fn => [g, fn])).filter(([g]) => g !== f) : [[f, u.fn]];
   for (const c of hit) for (const [g, fn] of ends) if (!c.from.some(q => q.file === g.file && q.fn === fn)) c.from.push({ file: g.file, fn, api: u.fn.startsWith('API.') ? u.fn : '', starts: starts(key(g, fn)) });
 }
+// programs of our own that sign in from outside (clients/), and pages other than index.html
+const texts = (d, re) => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? texts(path.join(d, e.name), re) : re.test(e.name) ? [fs.readFileSync(path.join(d, e.name), 'utf8')] : []));
+const clients = texts(path.join(ROOT, 'clients'), /\.py$/).join('\n'), pages = texts(path.join(ROOT, 'frontend'), /\.html$/).join('\n');
 const mcp = fs.readFileSync(path.join(ROOT, 'backend/mcp_server.py'), 'utf8') + fs.readFileSync(path.join(ROOT, 'backend/mcp_catalog.json'), 'utf8');
 for (const c of calcs) {
   c.engines = Object.entries(c.uses).filter(([f, n]) => f.startsWith('backend/analysis/') && n.some(x => !/Error$/.test(x))).map(([f, n]) => ({ file: f, names: n.filter(x => !/Error$/.test(x)) }));
   for (const q of c.from) for (const e of c.engines) link(at.get(q.file), at.get(e.file), [`${c.method} ${c.path}`], 'calc');
-  c.tool = mcp.includes(c.path.replace(/\{.*$/, ''));
+  c.tool = mcp.includes(c.path.replace(/\{.*$/, '')) || clients.includes(`"/api${c.path}"`);
+  c.note = (cfg.planned || {})[c.path] || (cfg.kept || {})[`${c.method} ${c.path}`] || '';
 }
 
 // ── project data ───────────────────────────────────────────────────
@@ -154,9 +158,11 @@ const problems = {
   unplaced: files.map((f, i) => i).filter(i => files[i].block < 0),
   unused: files.map((f, i) => i).filter(i => !usedBy.has(i) && !/__init__|main\.py$/.test(files[i].file) && !(files[i].side === 'screen' && files[i].src.startup)),
   selfStart: files.map((f, i) => i).filter(i => !usedBy.has(i) && files[i].side === 'screen' && files[i].src.startup).length,
-  notLoaded: S.files.filter(f => f.order === null).map(f => at.get(f.file)),
+  notLoaded: S.files.filter(f => f.order === null && !pages.includes(`js/${f.name}"`)).map(f => at.get(f.file)),
   unknown, lost: lost.map(l => ({ ...l, file: at.get(l.file) })),
-  uncalled: calcs.map((c, i) => i).filter(i => !calcs[i].from.length && !calcs[i].tool && calcs[i].method !== 'WEBSOCKET' && !/oauth|\.well-known|automation|^\/mcp/.test(calcs[i].path)),
+  planned: calcs.map((c, i) => [i, c.note]).filter(([i, n]) => n && !calcs[i].from.length && (cfg.planned || {})[calcs[i].path]),
+  kept: calcs.map((c, i) => [i, c.note]).filter(([i, n]) => n && !calcs[i].from.length && !(cfg.planned || {})[calcs[i].path]),
+  uncalled: calcs.map((c, i) => i).filter(i => !calcs[i].from.length && !calcs[i].note && !calcs[i].tool && calcs[i].method !== 'WEBSOCKET' && !/oauth|\.well-known|automation|^\/mcp/.test(calcs[i].path)),
   loops: loops(l => server(l) && !l.late), lateLoops: loops(server), screenLoop: (loops(l => l.kind === 'use' && files[l.a].side === 'screen')[0] || []).length,
   pairs: pairs.slice(0, 15), pairCount: pairs.length,
   large: files.map((f, i) => i).filter(i => files[i].lines > 2000 && !files[i].generated).sort((a, b) => files[b].lines - files[a].lines),
@@ -186,7 +192,7 @@ cfg.blocks.forEach((b, bi) => {
     md.push(`| ${base(i)} | ${cell(f.name)} | ${new Set(L.filter(l => l.b === i).map(l => l.a)).size} files | ${out.slice(0, 8).map(base).join(', ')}${out.length > 8 ? ` and ${out.length - 8} more` : ''} |`); });
   md.push('');
 });
-md.push('## Server addresses', '', '| Address | Engine | Called from |', '|---|---|---|', ...calcs.map(c => `| \`${c.method} /api${c.path}\` | ${c.engines.map(e => base(at.get(e.file))).join(', ')} | ${[...new Set(c.from.map(q => base(at.get(q.file))))].join(', ') || (c.tool ? 'MCP tools' : 'no screen')} |`), '');
+md.push('## Server addresses', '', '| Address | Engine | Called from |', '|---|---|---|', ...calcs.map(c => `| \`${c.method} /api${c.path}\` | ${c.engines.map(e => base(at.get(e.file))).join(', ')} | ${[...new Set(c.from.map(q => base(at.get(q.file))))].join(', ') || (c.tool ? 'MCP tools' : c.note || 'no screen')} |`), '');
 fs.writeFileSync(path.join(ROOT, 'docs/MODULE_MAP.md'), md.join('\n'));
 const p = process.argv.indexOf('--page');
 if (p > 0) {

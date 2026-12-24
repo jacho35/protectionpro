@@ -9,20 +9,20 @@ The browser scripts share one global scope, so a link means "this file uses a na
 | Block | Files | Uses (links) | Used by (links) |
 |---|---|---|---|
 | Help | 10 | Distribution boards (2), Plan drawing (2), Street and road lighting (1), Quantities and prices (1) | Single line diagram (1), Results, issues and reports (1) |
-| Overhead lines | 16 | Single line diagram (4), Cables (3), Plan drawing (2), WiFi and CCTV (1), Network studies (1) | Network studies (7), Faults and arc flash (3), Single line diagram (2), Cables (1), Plan drawing (1) |
+| Overhead lines | 17 | Single line diagram (4), Plan drawing (2), WiFi and CCTV (1), Network studies (1), Cables (1) | Network studies (7), Faults and arc flash (3), Single line diagram (2), Cables (2), Plan drawing (1) |
 | Solar and batteries | 19 | Plan drawing (24), Site, rooms and walls (5), Results, issues and reports (3), Network studies (3), Single line diagram (1) | Plan drawing (16), Site, rooms and walls (6), Results, issues and reports (5), Quantities and prices (4) |
 | Street and road lighting | 19 | Plan drawing (20), Reticulation and auto layout (10), Cables (4), Indoor, area and sports lighting (3), Results, issues and reports (1) | Plan drawing (13), Indoor, area and sports lighting (9), Results, issues and reports (8), Reticulation and auto layout (4), Quantities and prices (2), Accounts, sharing and libraries (2), Cables (1), Help (1) |
 | Indoor, area and sports lighting | 22 | Plan drawing (38), Street and road lighting (9), Site, rooms and walls (8), Results, issues and reports (1), Single line diagram (1) | Plan drawing (11), Site, rooms and walls (7), Results, issues and reports (5), WiFi and CCTV (3), Street and road lighting (3), Accounts, sharing and libraries (1), Building services design (1) |
 | WiFi and CCTV | 8 | Plan drawing (10), Site, rooms and walls (6), Indoor, area and sports lighting (3) | Plan drawing (10), Site, rooms and walls (7), Quantities and prices (1), Overhead lines (1) |
-| Earthing and lightning | 7 | Single line diagram (1), Faults and arc flash (1) | Network studies (2), Single line diagram (1), Results, issues and reports (1) |
-| Protection and curves | 34 | Single line diagram (6), Results, issues and reports (1), Faults and arc flash (1), Network studies (1) | Single line diagram (5), Results, issues and reports (4), Faults and arc flash (3), Network studies (3), Distribution boards (2), Cables (1), Reticulation and auto layout (1), Accounts, sharing and libraries (1) |
-| Cables | 11 | Single line diagram (5), Faults and arc flash (2), Protection and curves (1), Reticulation and auto layout (1), Quantities and prices (1), Street and road lighting (1), Distribution boards (1), Overhead lines (1), Network studies (1) | Single line diagram (9), Reticulation and auto layout (8), Distribution boards (6), Quantities and prices (4), Street and road lighting (4), Overhead lines (3), Network studies (3), Plan drawing (2), Results, issues and reports (2), Accounts, sharing and libraries (2), Faults and arc flash (2) |
+| Earthing and lightning | 8 | Single line diagram (1), Faults and arc flash (1) | Network studies (2), Single line diagram (1), Results, issues and reports (1) |
+| Protection and curves | 34 | Single line diagram (6), Network studies (2), Results, issues and reports (1), Faults and arc flash (1) | Single line diagram (5), Results, issues and reports (4), Faults and arc flash (3), Network studies (3), Distribution boards (2), Cables (1), Reticulation and auto layout (1), Accounts, sharing and libraries (1) |
+| Cables | 11 | Single line diagram (5), Faults and arc flash (2), Overhead lines (2), Network studies (2), Protection and curves (1), Reticulation and auto layout (1), Quantities and prices (1), Street and road lighting (1), Distribution boards (1) | Single line diagram (9), Reticulation and auto layout (8), Distribution boards (6), Quantities and prices (4), Street and road lighting (4), Network studies (3), Plan drawing (2), Results, issues and reports (2), Accounts, sharing and libraries (2), Faults and arc flash (2), Overhead lines (1) |
 | Distribution boards | 15 | Single line diagram (11), Cables (6), Protection and curves (2), Results, issues and reports (2), Plan drawing (2), Network studies (2), Quantities and prices (1), Building services design (1), Faults and arc flash (1) | Results, issues and reports (7), Quantities and prices (5), Single line diagram (5), Building services design (3), Reticulation and auto layout (3), Help (2), Network studies (2), Cables (1), Plan drawing (1) |
 | Reticulation and auto layout | 26 | Plan drawing (42), Cables (8), Street and road lighting (4), Distribution boards (3), Single line diagram (3), Results, issues and reports (2), Quantities and prices (1), Site, rooms and walls (1), Building services design (1), Protection and curves (1), Faults and arc flash (1), Network studies (1) | Plan drawing (36), Street and road lighting (10), Results, issues and reports (6), Quantities and prices (2), Building services design (2), Cables (1), Accounts, sharing and libraries (1), Site, rooms and walls (1) |
 | Building services design | 8 | Plan drawing (10), Site, rooms and walls (6), Distribution boards (3), Reticulation and auto layout (2), Indoor, area and sports lighting (1), Single line diagram (1) | Plan drawing (13), Quantities and prices (1), Distribution boards (1), Reticulation and auto layout (1), Site, rooms and walls (1) |
 | Site, rooms and walls | 11 | Plan drawing (34), Indoor, area and sports lighting (7), WiFi and CCTV (7), Solar and batteries (6), Results, issues and reports (2), Reticulation and auto layout (1), Building services design (1) | Plan drawing (18), Indoor, area and sports lighting (8), WiFi and CCTV (6), Building services design (6), Solar and batteries (5), Reticulation and auto layout (1) |
 | Plan drawing | 22 | Reticulation and auto layout (36), Site, rooms and walls (18), Solar and batteries (16), Street and road lighting (13), Building services design (13), Indoor, area and sports lighting (11), WiFi and CCTV (10), Accounts, sharing and libraries (3), Single line diagram (3), Cables (2), Quantities and prices (1), Distribution boards (1), Overhead lines (1) | Reticulation and auto layout (42), Indoor, area and sports lighting (38), Site, rooms and walls (34), Solar and batteries (24), Street and road lighting (20), WiFi and CCTV (10), Building services design (10), Accounts, sharing and libraries (5), Quantities and prices (4), Results, issues and reports (3), Distribution boards (2), Help (2), Overhead lines (2) |
-| Network studies | 41 | Faults and arc flash (16), Results, issues and reports (15), Overhead lines (7), Single line diagram (6), Protection and curves (3), Cables (3), Earthing and lightning (2), Distribution boards (2) | Results, issues and reports (17), Single line diagram (5), Faults and arc flash (4), Solar and batteries (3), Distribution boards (2), Accounts, sharing and libraries (1), Cables (1), Protection and curves (1), Overhead lines (1), Reticulation and auto layout (1) |
+| Network studies | 42 | Faults and arc flash (16), Results, issues and reports (15), Overhead lines (7), Single line diagram (6), Protection and curves (3), Cables (3), Earthing and lightning (2), Distribution boards (2) | Results, issues and reports (17), Single line diagram (5), Faults and arc flash (4), Solar and batteries (3), Cables (2), Distribution boards (2), Protection and curves (2), Accounts, sharing and libraries (1), Overhead lines (1), Reticulation and auto layout (1) |
 | Faults and arc flash | 5 | Network studies (4), Protection and curves (3), Overhead lines (3), Cables (2) | Network studies (16), Cables (2), Distribution boards (1), Protection and curves (1), Earthing and lightning (1), Results, issues and reports (1), Reticulation and auto layout (1), Single line diagram (1) |
 | Single line diagram | 20 | Cables (9), Results, issues and reports (5), Network studies (5), Distribution boards (5), Protection and curves (5), Overhead lines (2), Help (1), Earthing and lightning (1), Faults and arc flash (1) | Distribution boards (11), Network studies (6), Results, issues and reports (6), Protection and curves (6), Cables (5), Accounts, sharing and libraries (5), Overhead lines (4), Plan drawing (3), Reticulation and auto layout (3), Earthing and lightning (1), Building services design (1), Indoor, area and sports lighting (1), Solar and batteries (1) |
 | Quantities and prices | 4 | Distribution boards (5), Plan drawing (4), Solar and batteries (4), Cables (4), Accounts, sharing and libraries (4), Street and road lighting (2), Reticulation and auto layout (2), Building services design (1), WiFi and CCTV (1) | Results, issues and reports (4), Accounts, sharing and libraries (3), Cables (1), Distribution boards (1), Help (1), Plan drawing (1), Reticulation and auto layout (1) |
@@ -60,16 +60,17 @@ Line impedance, rating, sag, line profile, pole placing, 3D line view.
 | `line-profile-report.js` | Line profile report | 1 files | `cctv-report.js`, `line-profile.js` |
 | `line-profile.js` | Line profile | 5 files | `line-3d.js`, `line-terrain.js`, `line-points.js`, `line-profile-report.js`, `line-geometry.js`, `canvas.js`, `properties.js`, `analysis/line_spotting.py` and 2 more |
 | `line-terrain.js` | Ground from a survey (DXF, or a CSV point list by line-points.js) | 2 files | `line-points.js`, `line-profile.js`, `analysis/dxf_worker.py` |
-| `analysis/line_charging.py` | Line capacitance in the studies | 5 files | `analysis/loadflow.py` |
+| `analysis/line_charging.py` | Line capacitance in the studies | 5 files | `analysis/network_parts.py` |
 | `analysis/line_coupling.py` | Zero-sequence mutual coupling between parallel overhead circuits | 2 files |  |
-| `analysis/line_geometry.py` | Overhead line constants from pole-top geometry | 6 files | `analysis/cable_sizing.py` |
+| `analysis/line_geometry.py` | Overhead line constants from pole-top geometry | 6 files | `analysis/overhead_library.py` |
 | `analysis/line_loads.py` | Load cases of an overhead line on its profile | 2 files | `analysis/line_structures.py` |
 | `analysis/line_profile.py` | Overhead line on a ground profile | 3 files | `analysis/line_loads.py`, `analysis/line_rating.py`, `analysis/line_sag.py` |
-| `analysis/line_rating.py` | Current rating of a bare overhead conductor from its heat balance | 7 files | `analysis/cable_sizing.py`, `analysis/conductor_temp.py` |
+| `analysis/line_rating.py` | Current rating of a bare overhead conductor from its heat balance | 7 files | `analysis/conductor_temp.py`, `analysis/overhead_library.py` |
 | `analysis/line_sag.py` | Single-span sag, tension and ground clearance of an overhead line | 4 files | `analysis/line_rating.py` |
 | `analysis/line_spotting.py` | Automatic placing of the intermediate poles of a line profile | 2 files | `analysis/line_loads.py`, `analysis/line_profile.py`, `analysis/line_rating.py`, `analysis/line_sag.py`, `analysis/line_structures.py` |
 | `analysis/line_structures.py` | Structure strength limits for the line profile (wind span, weight span, span for conductor… | 4 files |  |
 | `analysis/line_terrain.py` | Levels in a survey DXF | 1 files | `analysis/plan_dxf.py` |
+| `analysis/overhead_library.py` | Overhead conductor library | 3 files |  |
 
 ## Solar and batteries
 
@@ -175,9 +176,10 @@ Earth grids, touch and step voltage, lightning risk.
 |---|---|---|---|
 | `earthgrid.js` | Earth grids of any shape (project level) | 4 files | `properties.js`, `analysis/earth_grid.py`, `analysis/earth_grid_study.py` |
 | `lightning.js` | Lightning risk assessment dialog (IEC 62305-2) | 1 files |  |
-| `analysis/earth_grid.py` | Earth grid of any shape | 3 files | `analysis/grounding_system.py` |
-| `analysis/earth_grid_study.py` | Grounding study for a bus that uses an earth-grid object | 3 files | `analysis/earth_grid.py`, `analysis/grounding_system.py` |
-| `analysis/grounding_system.py` | Grounding System Analysis | 6 files | `analysis/earth_grid_study.py`, `analysis/fault.py` |
+| `analysis/earth_grid.py` | Earth grid of any shape | 3 files | `analysis/grounding_formulas.py` |
+| `analysis/earth_grid_study.py` | Grounding study for a bus that uses an earth-grid object | 3 files | `analysis/earth_grid.py`, `analysis/grounding_formulas.py` |
+| `analysis/grounding_formulas.py` | Formulas and tables of the grounding study (IEEE 80, EN 50522), and the two-layer soil solve | 3 files |  |
+| `analysis/grounding_system.py` | Grounding System Analysis | 4 files | `analysis/earth_grid_study.py`, `analysis/fault.py`, `analysis/grounding_formulas.py` |
 | `analysis/lightning_risk.py` | Lightning risk, IEC 62305-2:2010 | 2 files | `analysis/lightning_risk_2024.py` |
 | `analysis/lightning_risk_2024.py` | Lightning risk, IEC 62305-2:2024 | 1 files |  |
 
@@ -219,7 +221,7 @@ Time-current curves, breaker settings, cascading, equipment duty, interlocking.
 | `analysis/cascading_data.py` | Back-up protection tables: Schneider | 1 files |  |
 | `analysis/cb_settings.py` | Breaker trip-unit settings shared by the clearing-time and duty engines | 3 files |  |
 | `analysis/ct_model.py` | Current-transformer saturation model | 2 files |  |
-| `analysis/duty_check.py` | Equipment duty check | 6 files | `analysis/cascading.py`, `analysis/cb_settings.py`, `analysis/ct_model.py`, `analysis/fault.py`, `analysis/loadflow.py`, `analysis/pt_model.py` |
+| `analysis/duty_check.py` | Equipment duty check | 6 files | `analysis/cascading.py`, `analysis/cb_settings.py`, `analysis/ct_model.py`, `analysis/fault.py`, `analysis/loadflow.py`, `analysis/network_parts.py`, `analysis/pt_model.py` |
 | `analysis/pt_model.py` | Potential-transformer (PT / voltage transformer) burden-and-accuracy model: the voltage-side… | 1 files |  |
 
 ## Cables
@@ -234,7 +236,7 @@ Cable library, cable sizing, conduit and raceway fill.
 | `cableschedules.js` | Cable schedules | 3 files | `retic.js`, `rates.js`, `streetlight.js`, `cablelib.js`, `dbschedule.js` |
 | `conduit.js` | Conduit / trunking fill for DB schedule ways | 2 files |  |
 | `iec-60364-data.js` | Cable rating tables (IEC 60364) | 5 files |  |
-| `analysis/cable_sizing.py` | Cable Sizing Calculator | 9 files | `analysis/arcflash.py`, `analysis/conductor_temp.py`, `analysis/fault.py`, `analysis/iec_60364_tables.py`, `analysis/line_rating.py`, `analysis/loadflow.py` |
+| `analysis/cable_sizing.py` | Cable Sizing Calculator | 7 files | `analysis/arcflash.py`, `analysis/conductor_temp.py`, `analysis/fault.py`, `analysis/iec_60364_tables.py`, `analysis/line_rating.py`, `analysis/loadflow.py`, `analysis/network_parts.py`, `analysis/overhead_library.py` |
 | `analysis/conductor_temp.py` | Conductor operating temperature → positive/zero-sequence resistance | 7 files |  |
 | `analysis/iec_60364_data.py` | Cable rating tables (IEC 60364) | 2 files |  |
 | `analysis/iec_60364_tables.py` | IEC 60364-5-52 installed-ampacity tables | 4 files | `analysis/iec_60364_data.py` |
@@ -386,15 +388,16 @@ Load flow, stability, motors, harmonics and planning studies.
 | `analysis/changeover.py` | Changeover switch: rewrite into two-terminal devices before analysis | 2 files |  |
 | `analysis/contingency.py` | Contingency Analysis (N-1 / N-2): security assessment | 2 files | `analysis/loadflow.py` |
 | `analysis/dc_loadflow.py` | DC Load Flow: resistive nodal power-flow solver for DC networks | 5 files |  |
-| `analysis/dynamic_motor_starting.py` | Dynamic Motor Starting (time-domain acceleration) analysis | 5 files | `analysis/fault.py`, `analysis/loadflow.py`, `analysis/motor_starting.py`, `analysis/network_reduction.py` |
+| `analysis/dynamic_motor_starting.py` | Dynamic Motor Starting (time-domain acceleration) analysis | 5 files | `analysis/fault.py`, `analysis/loadflow.py`, `analysis/network_parts.py`, `analysis/network_reduction.py` |
 | `analysis/filter_sizing.py` | Passive harmonic filter sizing | 2 files | `analysis/harmonics.py`, `analysis/loadflow.py` |
 | `analysis/flicker.py` | Voltage flicker assessment (IEC 61000-3-3 / IEC 61000-4-15) | 2 files | `analysis/loadflow.py`, `analysis/motor_starting.py` |
 | `analysis/frequency_scan.py` | Frequency scan | 2 files | `analysis/harmonics.py`, `analysis/line_charging.py`, `analysis/loadflow.py` |
 | `analysis/harmonics.py` | Harmonic analysis | 4 files | `analysis/fault.py`, `analysis/line_charging.py`, `analysis/loadflow.py` |
 | `analysis/hosting_capacity.py` | Feeder hosting capacity | 2 files | `analysis/duty_check.py`, `analysis/fault.py`, `analysis/loadflow.py`, `analysis/optimal_powerflow.py` |
-| `analysis/loadflow.py` | Load flow | 31 files | `analysis/conductor_temp.py`, `analysis/line_charging.py`, `analysis/line_geometry.py` |
+| `analysis/loadflow.py` | Load flow | 30 files | `analysis/conductor_temp.py`, `analysis/line_charging.py`, `analysis/line_geometry.py`, `analysis/network_parts.py` |
 | `analysis/loadflow_cases.py` | Load Flow Study Manager | 2 files | `analysis/loadflow.py` |
-| `analysis/motor_starting.py` | Motor Starting Voltage Dip Analysis | 7 files | `analysis/dynamic_motor_starting.py`, `analysis/fault.py`, `analysis/loadflow.py` |
+| `analysis/motor_starting.py` | Motor Starting Voltage Dip Analysis | 6 files | `analysis/dynamic_motor_starting.py`, `analysis/fault.py`, `analysis/loadflow.py`, `analysis/network_parts.py` |
+| `analysis/network_parts.py` | Parts that pass current straight through (breakers, switches, fuses, CTs and the like) | 6 files |  |
 | `analysis/network_reduction.py` | Positive-sequence network reduction to a multi-port Thevenin equivalent | 2 files | `analysis/fault.py`, `analysis/loadflow.py` |
 | `analysis/offpage.py` | Off-page connectors: join linked pairs into one node before analysis | 2 files |  |
 | `analysis/optimal_powerflow.py` | Optimal power flow: economic dispatch + Volt/VAR optimization | 4 files | `analysis/loadflow.py` |
@@ -606,7 +609,7 @@ Messages, editable tables, search boxes and the 3D viewer.
 | `POST /api/analysis/building-circuits` | `analysis/building_circuits.py` | `plan-bdauto.js` |
 | `POST /api/analysis/fixes` | `analysis/fixes.py` | `fixes.js` |
 | `POST /api/analysis/fix-all` | `analysis/fixes.py` | `fixes.js` |
-| `POST /api/analysis/retic-mv-design` | `analysis/retic_mv_design.py` | no screen |
+| `POST /api/analysis/retic-mv-design` | `analysis/retic_mv_design.py` | The engine and its tests are ready. The Auto layout screen for it is not built yet (backlog 119). |
 | `POST /api/analysis/motor-starting` | `analysis/motor_starting.py` | `app.js`, `stale-results.js` |
 | `POST /api/analysis/dynamic-motor-starting` | `analysis/dynamic_motor_starting.py` | `dynmotor.js` |
 | `POST /api/analysis/transient-stability` | `analysis/transient_stability.py` | `transient.js` |
@@ -669,8 +672,8 @@ Messages, editable tables, search boxes and the 3D viewer.
 | `POST /api/auth/forgot` |  | `auth.js` |
 | `POST /api/auth/users/{user_id}/reset-link` |  | `auth.js` |
 | `POST /api/auth/reset` |  | `auth.js` |
-| `POST /api/auth/device/start` |  | no screen |
-| `POST /api/auth/device/poll` |  | no screen |
+| `POST /api/auth/device/start` |  | MCP tools |
+| `POST /api/auth/device/poll` |  | MCP tools |
 | `GET /api/auth/device/{user_code}` |  | `auth.js` |
 | `POST /api/auth/device/{user_code}/approve` |  | `auth.js` |
 | `POST /api/auth/device/{user_code}/deny` |  | `auth.js` |
@@ -714,9 +717,8 @@ Messages, editable tables, search boxes and the 3D viewer.
 | `POST /api/plan/dxf-terrain` | `analysis/dxf_worker.py` | `line-terrain.js` |
 | `POST /api/plan-images` |  | `plan-dxf-import.js`, `plan-images.js` |
 | `GET /api/plan-images/{image_id}` |  | `plan-dxf-import.js`, `plan-images.js`, `roadplan-siteplan.js`, `roadplan.js` |
-| `GET /api/plan-images/{image_id}/meta` |  | no screen |
 | `PATCH /api/plan-images/{image_id}` |  | `plan-images.js` |
-| `DELETE /api/plan-images/{image_id}` |  | no screen |
+| `DELETE /api/plan-images/{image_id}` |  | The only way to erase one stored plan image. |
 | `POST /api/plan-images/cleanup` |  | `plan-ui.js` |
 | `GET /api/projects/folders` |  | `project.js` |
 | `POST /api/projects/folders` |  | `project.js` |
@@ -744,7 +746,7 @@ Messages, editable tables, search boxes and the 3D viewer.
 | `POST /api/reports/calculations` | `analysis/pdf_reports.py` | `reports.js` |
 | `POST /api/reports/arcflash-labels` | `analysis/pdf_reports.py` | `reports.js` |
 | `GET /api/projects/{project_id}/export/csv` | `analysis/changeover.py`, `analysis/fault.py`, `analysis/loadflow.py`, `analysis/offpage.py` | MCP tools |
-| `POST /api/reports/deliverables` | `analysis/deliverables_pack.py` | no screen |
+| `POST /api/reports/deliverables` | `analysis/deliverables_pack.py` | The engine and its tests are ready. The dialog that makes the parts is not built yet (backlog 118). |
 | `GET /api/shared-libraries` |  | `standard-data.js` |
 | `POST /api/shared-libraries` |  | `shared-libs.js` |
 | `PATCH /api/shared-libraries/{library_id}` |  | `shared-libs.js` |
@@ -767,4 +769,4 @@ Messages, editable tables, search boxes and the 3D viewer.
 | `DELETE /api/user-libraries` |  | MCP tools |
 | `GET /api/user-libraries/default-rates` |  | `rates.js` |
 | `PUT /api/user-libraries/default-rates` |  | `rates.js` |
-| `DELETE /api/user-libraries/default-rates` |  | no screen |
+| `DELETE /api/user-libraries/default-rates` |  | The only way to erase a user's saved default rates. |
