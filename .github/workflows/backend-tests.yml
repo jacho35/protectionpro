@@ -57,6 +57,8 @@ jobs:
         run: node testing/unit/measurearea.test.js
       - name: Help links, articles and pictures
         run: node testing/unit/helplinks.test.js
+      - name: Plan Fit includes solar roofs
+        run: node testing/unit/planfit.test.js
       - name: Solar roofs in 3D (geometry)
         run: node testing/unit/roof3d.test.js
       - name: Solar library validation

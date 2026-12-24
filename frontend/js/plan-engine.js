@@ -144,7 +144,7 @@ const PlanEngine = {
   // Fit the union of visible plan extents, else the geometry bbox, else reset.
   zoomFit() {
     this.viewSet = true;
-    const box = this._contentBBox();
+    const box = this._fitBBox();
     if (!box) { this.view = { zoom: 0.5, panX: 0, panY: 0 }; this.requestDraw({ all: true }); return; }
     const pad = 40;
     const w = Math.max(1, box.maxX - box.minX), h = Math.max(1, box.maxY - box.minY);
@@ -170,6 +170,18 @@ const PlanEngine = {
     this.view.panX = -((minX + maxX) / 2) * z;
     this.view.panY = -((minY + maxY) / 2) * z;
     this.requestDraw({ all: true });
+  },
+
+  // What Fit shows: the content, with the solar roofs and ground arrays on the Solar tab or when nothing else is drawn.
+  // Exports and DXF placing keep _contentBBox.
+  _fitBBox() {
+    const b = this._contentBBox(), st = AppState.planMarkup.settings, roofs = (st && st.solar && st.solar.roofs) || [];
+    if (b && !(typeof PlanMarkup !== 'undefined' && PlanMarkup.mode === 'solar')) return b;
+    const pts = roofs.flatMap(r => r.points || []);
+    if (!pts.length) return b;
+    const o = b || { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    for (const p of pts) { o.minX = Math.min(o.minX, p.x); o.minY = Math.min(o.minY, p.y); o.maxX = Math.max(o.maxX, p.x); o.maxY = Math.max(o.maxY, p.y); }
+    return o;
   },
 
   _contentBBox() {
