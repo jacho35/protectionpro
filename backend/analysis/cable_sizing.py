@@ -121,7 +121,7 @@ STANDARD_CABLES = [
 # [P4] Backend mirror of frontend/js/constants.js STANDARD_OVERHEAD_LINES —
 # codeword ACSR/AAAC bare conductors. STANDARD_CABLES above has no BARE/
 # overhead entries (it's all insulated cable), so the recommend-on-fail
-# search (_find_minimum_size / _find_recommended_cable) previously could
+# search (_find_minimum_size) previously could
 # never suggest an overhead conductor for a failing overhead line; this
 # table lets it search the right catalogue. r_per_km/x_per_km/r0_per_km/
 # x0_per_km are at 20°C per the codeword-conductor convention (BS 215 /
@@ -147,8 +147,12 @@ STANDARD_OVERHEAD_LINES = [
     {"id": "acsr_goat", "name": "ACSR Goat (324 mm²)", "material": "ACSR", "size_mm2": 324, "strands": "30/7", "wire_mm": 3.71, "od_mm": 25.97, "r_per_km": 0.0891, "x_per_km": 0.308, "rated_amps": 851},
     {"id": "acsr_tern", "name": "ACSR Tern (404 mm²)", "material": "ACSR", "size_mm2": 404, "strands": "45/7", "wire_mm": 3.38, "od_mm": 27.0, "r_per_km": 0.0718, "x_per_km": 0.299, "rated_amps": 932},
     {"id": "acsr_zebra", "name": "ACSR Zebra (429 mm²)", "material": "ACSR", "size_mm2": 429, "strands": "54/7", "wire_mm": 3.18, "od_mm": 28.62, "r_per_km": 0.0674, "x_per_km": 0.297, "rated_amps": 981},
+    {"id": "aaac_acacia", "name": "AAAC Acacia (24 mm²)", "material": "AAAC", "size_mm2": 24, "strands": "7", "wire_mm": 2.08, "od_mm": 6.24, "r_per_km": 1.39, "x_per_km": 0.397, "rated_amps": 151},
+    {"id": "aaac_35", "name": "AAAC 35 (42 mm²)", "material": "AAAC", "size_mm2": 42, "strands": "7", "wire_mm": 2.77, "od_mm": 8.31, "r_per_km": 0.785, "x_per_km": 0.379, "rated_amps": 219},
     {"id": "aaac_50", "name": "AAAC 50 mm²", "material": "AAAC", "size_mm2": 50, "strands": "7", "wire_mm": 3.02, "od_mm": 9.06, "r_per_km": 0.6752, "x_per_km": 0.372, "rated_amps": 220},
+    {"id": "aaac_pine", "name": "AAAC Pine (72 mm²)", "material": "AAAC", "size_mm2": 72, "strands": "7", "wire_mm": 3.61, "od_mm": 10.83, "r_per_km": 0.462, "x_per_km": 0.362, "rated_amps": 306},
     {"id": "aaac_100", "name": "AAAC 100 mm²", "material": "AAAC", "size_mm2": 100, "strands": "19", "wire_mm": 2.59, "od_mm": 12.95, "r_per_km": 0.3388, "x_per_km": 0.351, "rated_amps": 346},
+    {"id": "aaac_oak", "name": "AAAC Oak (119 mm²)", "material": "AAAC", "size_mm2": 119, "strands": "7", "wire_mm": 4.65, "od_mm": 13.95, "r_per_km": 0.279, "x_per_km": 0.346, "rated_amps": 411},
     {"id": "aaac_150", "name": "AAAC 150 mm²", "material": "AAAC", "size_mm2": 150, "strands": "19", "wire_mm": 3.17, "od_mm": 15.85, "r_per_km": 0.2222, "x_per_km": 0.336, "rated_amps": 454},
     {"id": "aaac_200", "name": "AAAC 200 mm²", "material": "AAAC", "size_mm2": 200, "strands": "19", "wire_mm": 3.66, "od_mm": 18.3, "r_per_km": 0.1657, "x_per_km": 0.325, "rated_amps": 550},
     # LV aerial bundled conductor (SANS 1418), insulated: see is_abc()
@@ -1362,9 +1366,9 @@ def run_cable_sizing(project: ProjectData, ambient_temp_c: float = 30,
                                      "consider parallel cables, a shorter route, a "
                                      "higher voltage level, or faster fault clearing")
             else:
-                min_size_mm2 = found_size
-                rec = _find_recommended_cable(cp["conductor"], cp["insulation"], class_kv,
-                                              min_size_mm2, overhead=cp["overhead"])
+                min_size_mm2 = found_size["size_mm2"] if cp["overhead"] else found_size
+                rec = found_size if cp["overhead"] else _find_recommended_cable(
+                    cp["conductor"], cp["insulation"], class_kv, min_size_mm2)
                 if rec:
                     recommended_cable = (rec["name"] if cp["overhead"] else
                                          f"{rec['size_mm2']:.0f}mm² {rec['conductor']} "
@@ -1424,7 +1428,8 @@ def _find_minimum_size(cp, load_current, num_parallel, length_km, system_kv, cla
     protection does not clear within 5 s — no size fixes that.
     ``other_drop_pct``: drop from the origin up to this cable ([CS4]).
     ``overload``: (In, I2/In, label) when §433.1 applies ([CS3]).
-    Returns None when no standard size passes.
+    Returns None when no standard size passes; for an overhead line the
+    library row, not only its size.
     """
     if not math.isfinite(s_req_fault):
         return None
@@ -1448,7 +1453,9 @@ def _find_minimum_size(cp, load_current, num_parallel, length_km, system_kv, cla
     if cp["overhead"]:
         from .conductor_temp import resistance_at, DEFAULT_OVERHEAD_TEMP_C
         from .line_rating import overhead_rating_at
-        for ov in sorted(STANDARD_OVERHEAD_LINES, key=lambda x: x["size_mm2"]):
+        own = next((o["material"] for o in STANDARD_OVERHEAD_LINES if o["id"] == cp["props"].get("overhead_type")), "ACSR")
+        # The line's own kind of conductor first: ACSR and AAAC are chosen for corrosion, not by size.
+        for ov in sorted(STANDARD_OVERHEAD_LINES, key=lambda x: (x["material"] != own, x["size_mm2"])):
             if (ov["material"] == "ABC") != (cp["insulation"] == "ABC"):
                 continue          # never swap a bare line for a bundle, or the reverse
             if cp["insulation"] == "ABC":
@@ -1467,7 +1474,7 @@ def _find_minimum_size(cp, load_current, num_parallel, length_km, system_kv, cla
                 continue
             if overload is not None and not _overload_ok(derated):
                 continue
-            return ov["size_mm2"]
+            return ov
         return None
 
     conductor = cp["conductor"]
@@ -1503,23 +1510,8 @@ def _find_minimum_size(cp, load_current, num_parallel, length_km, system_kv, cla
     return None
 
 
-def _find_recommended_cable(conductor, insulation, voltage_kv, min_size_mm2, overhead=False):
-    """Find the smallest standard cable matching conductor/insulation/voltage that meets min size.
-
-    [P4] `overhead=True` searches STANDARD_OVERHEAD_LINES instead — voltage
-    isn't a selector there (an overhead codeword conductor isn't rated to a
-    specific kV the way an insulated cable's voltage class is).
-    """
-    if overhead:
-        candidates = [ov for ov in STANDARD_OVERHEAD_LINES
-                      if ov["size_mm2"] >= min_size_mm2
-                      and (ov["material"] == "ABC") == (insulation == "ABC")]
-        if not candidates:
-            return None
-        candidates.sort(key=lambda c: c["size_mm2"])
-        best = candidates[0]
-        return {"size_mm2": best["size_mm2"], "conductor": best["material"],
-                "insulation": insulation, "name": best["name"]}
+def _find_recommended_cable(conductor, insulation, voltage_kv, min_size_mm2):
+    """Find the smallest standard cable matching conductor/insulation/voltage that meets min size."""
     candidates = [
         sc for sc in STANDARD_CABLES
         if sc["conductor"] == conductor

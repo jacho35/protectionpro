@@ -224,12 +224,6 @@ class TestOverheadLineSizing:
         assert "no standard cable found" not in c["recommended_cable"]
         assert c["recommended_cable"] and "mm²" in c["recommended_cable"]
 
-    def test_find_recommended_cable_overhead_names_codeword(self):
-        from backend.analysis.cable_sizing import _find_recommended_cable
-        rec = _find_recommended_cable("Al", "BARE", 11, 101, overhead=True)
-        assert rec is not None
-        assert rec["size_mm2"] == 105  # Dog's aluminium area, 6/4.72 mm ([O7])
-        assert rec["name"] == "ACSR Dog (105 mm²)"
 
 
 # ── #6 PV-bus generator solved reactive ──────────────────────────────────

@@ -36,7 +36,9 @@ _ELASTIC = {"6/1": (80400, 19.31e-6), "6/7": (80400, 19.31e-6), "30/7": (83400, 
 _MECH = {"acsr_squirrel": (24.48, 85.2, 8.02), "acsr_fox": (42.8, 149, 13.1), "acsr_mink": (73.65, 257, 21.9),
          "acsr_hare": (122.48, 427, 36.0), "acsr_wolf": (194.94, 730, 69.2), "acsr_chickadee": (212.09, 643, 44.9),
          "acsr_panther": (261.54, 970, 90.8), "acsr_bear": (326.12, 1220, 112), "acsr_kingbird": (340.96, 1038, 71.32),
-         "acsr_goat": (399.98, 1500, 136), "acsr_tern": (431.6, 1340, 98.7), "acsr_zebra": (484.48, 1630, 133)}
+         "acsr_goat": (399.98, 1500, 136), "acsr_tern": (431.6, 1340, 98.7), "acsr_zebra": (484.48, 1630, 133),
+         "aaac_acacia": (23.79, 65, 6.69), "aaac_35": (42.18, 115, 11.86), "aaac_pine": (71.65, 196, 20.2),
+         "aaac_oak": (118.9, 325, 33.33)}
 _STEEL = {"6/1": (1, None), "6/7": (7, 1.57), "30/7": (7, None)}      # wires, diameter (None = as Al)
 
 # Slack aluminium, per construction: the temperature (C) at which the aluminium goes
