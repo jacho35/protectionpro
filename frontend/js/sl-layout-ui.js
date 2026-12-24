@@ -299,6 +299,7 @@ const SLLayoutUI = {
       if (!c.pass) out.push({ sev: 'fail', text: `${c.name}: ${c.to - c.from} pole${c.to - c.from === 1 ? '' : 's'} cannot pass (${(c.fails || []).map(x => StreetLight.FAIL_TEXT[x] || x).join(', ')}) on the largest cable allowed. Place a kiosk nearer, or allow larger cables.` });
       else if (c.worstVdPct >= 0.9 * lim) out.push({ sev: 'near', text: `${c.name} is at ${(+c.worstVdPct).toFixed(1)} % of ${lim} % volt drop.` });
     }
+    { const n = this._doubles().length; if (n) out.push({ sev: 'warn', text: `${n} pole${n === 1 ? '' : 's'} placed here stand${n === 1 ? 's' : ''} on roads that also have Road plan poles. Remove one set in Poles.` }); }
     const why = new Map(); for (const u of R.unassigned) why.set(u.reason, (why.get(u.reason) || 0) + 1);
     for (const [t, n] of why) out.push({ sev: 'warn', text: `${n} pole${n === 1 ? '' : 's'}: ${t}.` });
     for (const [id, n] of R.per || []) if (R.cap && n > R.cap) { const fd = this._feeds().find(q => q.id === id); out.push({ sev: 'fail', text: `${fd ? fd.name : 'A feed'} feeds ${n} circuits, more than ${R.cap}: tick or place another kiosk near its poles, or raise Most circuits from one kiosk.` }); }
@@ -327,7 +328,7 @@ const SLLayoutUI = {
       : this.step === 2 ? `<button type="button" class="plan-btn" data-sll="step" data-n="3" style="width:100%;min-height:40px;font-weight:600">Next: Rules</button>`
       : this.step === 3 || !this.result || this.result.stale ? `<button type="button" class="plan-btn" data-sll="run" style="width:100%;min-height:40px;font-weight:600;background:var(--accent,#2563eb);color:#fff"${this.busy ? ' disabled' : ''}>${this.busy ? 'Running…' : this.result ? 'Run again' : 'Run layout'}</button>`
       : `<button type="button" class="plan-btn" data-sll="create" style="width:100%;min-height:40px;font-weight:600;background:var(--accent,#2563eb);color:#fff">Create on plan</button>`;
-    el.innerHTML = `<div class="sll" style="display:flex;flex-direction:column;gap:10px;font-size:13px">${head}${body}<div style="position:sticky;bottom:0;background:var(--bg-panel,#fff);padding-top:6px">${next}</div></div>`;
+    el.innerHTML = `<div class="sll" style="display:flex;flex-direction:column;gap:10px;font-size:13px">${head}${body}<div style="position:sticky;bottom:0;background:var(--bg-panel,#fff);padding-top:6px">${PlanLayoutUI.partBarHtml('sl')}<div style="height:6px"></div>${next}</div></div>`;
     el.onclick = ev => this._click(ev); el.onchange = ev => this._change(ev);
     if (typeof PlanMarkup !== 'undefined') PlanMarkup._toolMsg = this.hint();
   },
@@ -347,7 +348,24 @@ const SLLayoutUI = {
       <button type="button" class="plan-btn" data-sll="place" style="font-weight:600;min-height:36px"${n ? '' : ' disabled'}>Place ${n} pole${n === 1 ? '' : 's'}</button></div>`;
   },
   _polesHtml(P) {
-    return this._polesInfo(P) + this._placeHtml();
+    return this._polesInfo(P) + this._placeHtml() + this._lightHtml();
+  },
+  // poles placed here, with no cable yet, along a road that also has the Road plan's own
+  _doubles() {
+    if (typeof RoadPlan === 'undefined') return []; const all = this.allPoles(), on = new Set(all.filter(e => e.rpPoleId).map(e => e.rpPoleId)), w = this._wired();
+    const roads = new Set(RoadPlan.roads.filter(r => r.plan && !r.plan.unlinked && (r.poles || []).some(p => on.has(p.id))).flatMap(r => r.plan.ids || []));
+    return all.filter(e => e.auto === 'slp' && roads.has(e.roadId) && !w.has(e.id));
+  },
+  // The tool checks cables, not light: say where the poles' spacing comes from, and open the Road plan, which checks it
+  _lightHtml() {
+    const all = this.allPoles(), rp = all.filter(e => e.rpPoleId).length, own = all.length - rp, both = this._doubles().length;
+    const t = !all.length ? 'The spacing here is a typed value. It is not checked for light.'
+      : own ? `${rp ? `${own} of ${all.length} poles were` : 'These poles were'} not placed by the Road plan, so their light on the road is not checked.`
+        : `The Road plan placed ${rp === 1 ? 'this pole' : `these ${rp} poles`}. It shows if the light on each road passes.`;
+    return `<div style="border-left:4px solid ${own || !all.length ? '#b45309' : '#16a34a'};padding:4px 8px;display:flex;flex-direction:column;gap:6px"><span>${this.esc(t)}</span>
+      ${own || !all.length ? '<small style="color:var(--text-muted)">In the Road plan, lay the poles out for the checks, then press Send poles to the site plan. They replace the poles placed here that have no cable yet.</small>' : ''}
+      ${both ? `<span><b>${both} pole${both === 1 ? '' : 's'} placed here stand${both === 1 ? 's' : ''} on roads that also have Road plan poles.</b> Keep one set.</span><button type="button" class="plan-btn" data-sll="undouble" style="align-self:flex-start;font-weight:600">Remove the ${both} placed here</button>` : ''}
+      <button type="button" class="plan-btn" data-sll="light" style="align-self:flex-start">Open the Road plan</button></div>`;
   },
   _polesInfo(P) {
     const n = this.poleEls().length, roads = this.streetRoutes().length;
@@ -415,11 +433,14 @@ const SLLayoutUI = {
         <small style="color:var(--text-muted)">A Create replaces what the last one made; circuits and routes drawn by hand stay.</small></div>`;
   },
   _click(ev) {
+    const p = ev.target.closest('[data-act="part"]'); if (p) { if (p.dataset.k !== 'sl') { PlanTools.set('layout'); PlanLayoutUI.setPart(p.dataset.k); PlanMarkup.refreshProps(); } return; }
     const b = ev.target.closest('[data-sll]'); if (!b) return;
     const a = b.dataset.sll, c = this.cfg();
     if (a === 'step') { this.step = +b.dataset.n; PlanMarkup.refreshProps(); PlanMarkup._toolMsg = this.hint(); PlanEngine.requestDraw({ fg: true }); return; }
     if (a === 'run') { this.run(); return; }
     if (a === 'place') { this.placePoles(); return; }
+    if (a === 'undouble') { const ids = new Set(this._doubles().map(e => e.id)), els = this.pm().elements; for (let i = els.length - 1; i >= 0; i--) if (ids.has(els[i].id)) els.splice(i, 1); PlanMarkup.snapshot(); this.touched(); return; }
+    if (a === 'light') { switchWorkspace('streetlight'); StreetLight.setView('plan'); return; }
     if (a === 'create') { this.commit(); return; }
     if (a === 'all') { c.feeds = null; this.touched(); return; }
     if (a === 'none') { c.feeds = []; this.touched(); return; }
@@ -438,6 +459,53 @@ const SLLayoutUI = {
       if (k === 'maxFeedM' && !(+c.maxFeedM > 0)) c.maxFeedM = 500;
       this.touched();
     }
+  },
+
+  // ───────── the LV network made again (Auto layout's Create) ─────────
+  // Create replaces its kiosks and mini-subs. `feedsOf` = the ones that feed street lights: { id, name, reticId, x, y, circuits }.
+  JOIN_M: 60,         // the furthest a new kiosk may stand from the one it takes over from
+  SAME_M: 3,          // nearer than this it stands in the same place
+  feedsOf(els) {
+    const pm = this.pm(), C = typeof StreetLight !== 'undefined' ? StreetLight.circuits : [], RP = typeof RoadPlan !== 'undefined' ? RoadPlan.roads : [];
+    return els.map(e => {
+      const kind = e.type, src = s => !!(s && e.reticId && s.kind === kind && s.id === e.reticId);
+      const n = C.filter(c => src(c.source) || (c.planKey || '').startsWith(e.id + '>')).length, routes = pm.routes.filter(r => r.type === 'sl' && (r.fromId === e.id || r.toId === e.id)).length;
+      return { id: e.id, kind, name: e.name || '', reticId: e.reticId || null, x: e.x, y: e.y, circuits: Math.max(n, routes), used: n > 0 || routes > 0 || RP.some(r => r.feed && src(r.feed.source)) };
+    }).filter(q => q.used);
+  },
+  // the feeds with nothing of their kind standing near them afterwards (`now` = [{ kind, x, y }], plan points)
+  homeless(old, now) { const f = this.f(); return old.filter(o => !now.some(q => q.kind === o.kind && Math.hypot(q.x - o.x, q.y - o.y) * f <= this.JOIN_M)); },
+  // The cables, circuits and Road plan feed points of each old feed go to the nearest new one. One that stands elsewhere gets a straight
+  // piece from it to the old cable: long enough, but to be laid again. Returns how many circuits start with such a piece.
+  relink(old, els) {
+    let moved = 0; if (!old.length) return 0; const pm = this.pm(), f = this.f(), c = this.cfg();
+    for (const o of old) {
+      const e = els.filter(q => q.type === o.kind).map(q => ({ q, d: Math.hypot(q.x - o.x, q.y - o.y) * f })).filter(x => x.d <= this.JOIN_M).sort((a, b) => a.d - b.d).map(x => x.q)[0]; if (!e) continue;
+      const away = Math.hypot(e.x - o.x, e.y - o.y) * f > this.SAME_M, at = { x: e.x, y: e.y }; if (away) moved += o.circuits;
+      for (const r of pm.routes) { if (r.type !== 'sl' || !r.points || !r.points.length) continue;
+        if (r.fromId === o.id) { r.fromId = e.id; if (away) r.points.unshift(at); else r.points[0] = at; }
+        if (r.toId === o.id) { r.toId = e.id; if (away) r.points.push(at); else r.points[r.points.length - 1] = at; } }
+      if (Array.isArray(c.feeds)) c.feeds = c.feeds.map(id => (id === o.id ? e.id : id));
+      if (typeof StreetLight !== 'undefined') for (const q of StreetLight.circuits) {
+        if ((q.planKey || '').startsWith(o.id + '>')) q.planKey = e.id + q.planKey.slice(o.id.length);
+      }
+      if (o.reticId) this._moved.push({ kind: o.kind, from: o.reticId, el: e.id });
+    }
+    return moved;
+  },
+  nameFor(sc) {
+    const base = 'SL-' + StreetLight._sourceName(sc.source).replace(/\s+/g, '') + '-';
+    if (!/^SL-/.test(sc.name || '') || sc.name.startsWith(base)) return;
+    let k = 1; while (StreetLight.circuits.some(x => x !== sc && x.name === base + String(k).padStart(2, '0'))) k++; sc.name = base + String(k).padStart(2, '0');
+  },
+  // The new feed gets its Demand row in the sync pass: from then on the circuits take their supply from it (StreetLight.syncAll).
+  _moved: [],
+  applyMoved() {
+    if (!this._moved.length) return; const at = new Map(AppState.planAllElements().map(e => [e.id, e]));
+    this._moved = this._moved.filter(m => { const e = at.get(m.el); if (!e) return false; if (!e.reticId) return true;
+      const move = s => { if (s && s.kind === m.kind && s.id === m.from) s.id = e.reticId; };
+      StreetLight.circuits.forEach(c => move(c.source)); if (typeof RoadPlan !== 'undefined') RoadPlan.roads.forEach(r => move(r.feed && r.feed.source));
+      return false; });
   },
 
   // ───────── Create ─────────
@@ -496,8 +564,7 @@ const SLLayoutUI = {
         Object.assign(sc, { system: c.system, cable: cc.cable || sc.cable, switching: c.switching, poleCutout: !!c.cutout, poleEarth: !!c.earth, slAuto: true });
         if (cc.breaker) sc.protection = cc.breaker;
         // a circuit reused from an earlier one (same first pole) keeps its name: give it its source's if that changed
-        const base = 'SL-' + StreetLight._sourceName(sc.source).replace(/\s+/g, '') + '-';
-        if (/^SL-/.test(sc.name || '') && !sc.name.startsWith(base)) { let k = 1; while (StreetLight.circuits.some(x => x !== sc && x.name === base + String(k).padStart(2, '0'))) k++; sc.name = base + String(k).padStart(2, '0'); }
+        this.nameFor(sc);
         if (c.system === '1ph') sc.singlePhase = cc.singlePhase; else sc.phaseStart = 'R';
         set++;
       }

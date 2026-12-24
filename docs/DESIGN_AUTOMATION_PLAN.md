@@ -72,7 +72,7 @@ A dialog lists the sections with ticks and remembers the choice per project. Bef
 
 ## 6. Reticulation MV design and street lights (BACKLOG 119)
 
-**MV part built 2026-12-24** (`plan-mv-design.js`). Decided then: the volt drop limit starts at 2 %, not Demand's LV feeder limit; the fault level and clearing time start empty and must be typed; one cable family is picked and the smallest size that passes is used. Street lights are still open.
+**MV part built 2026-12-24** (`plan-mv-design.js`). Decided then: the volt drop limit starts at 2 %, not Demand's LV feeder limit; the fault level and clearing time start empty and must be typed; one cable family is picked and the smallest size that passes is used. Street lights: the Street lighting layout tool, opened from Lay out.
 
 - **Input:** the placed mini-subs, one or more MV supply points, the street network.
 - **Topology:** *radial* (a tree from the supply) or *ring* (a loop through every mini-sub with a normally-open point, each half able to carry the whole ring). Routes along the street verges, sharing trenches and crossings with LV through the existing `PlanLayout.trenches`.

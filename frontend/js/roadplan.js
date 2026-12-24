@@ -1956,7 +1956,7 @@ const RoadPlan = {
         const o = typeof RoadSitePlan !== 'undefined' ? RoadSitePlan.sendPoles() : null;
         if (!o) { UI.toast('Calibrate the site plan first: the poles go there in metres.', 'warn', 5000); break; }
         const parts = [o.made && `${o.made} new`, o.moved && `${o.moved} moved`, o.gone && `${o.gone} removed`].filter(Boolean);
-        UI.toast(`Site plan poles: ${parts.join(', ') || 'already up to date'}.${o.kept ? ` ${o.kept} no longer in the Road plan kept: a cable is drawn to ${o.kept === 1 ? 'it' : 'them'}.` : ''}${o.skipped.length ? ` Not sent (not on the site plan): ${o.skipped.join(', ')}.` : ''} Cable them with Site plan › Detect › Street lighting layout.`, o.skipped.length ? 'warn' : 'success', 8000);
+        UI.toast(`Site plan poles: ${parts.join(', ') || 'already up to date'}.${o.kept ? ` ${o.kept} no longer in the Road plan kept: a cable is drawn to ${o.kept === 1 ? 'it' : 'them'}.` : ''}${o.both ? ` ${o.both} pole${o.both === 1 ? '' : 's'} placed along these roads before ${o.both === 1 ? 'has' : 'have'} a cable and stay${o.both === 1 ? 's' : ''}: delete ${o.both === 1 ? 'it' : 'them'}, or these roads have both sets.` : ''}${o.skipped.length ? ` Not sent (not on the site plan): ${o.skipped.join(', ')}.` : ''} Cable them with Site plan › Detect › Street lighting layout.`, o.skipped.length || o.both ? 'warn' : 'success', 8000);
         break;
       }
       case 'feed-clear': this._feedClear(); break;
