@@ -1,0 +1,8 @@
+{
+  "name": "protectionpro-module-map",
+  "private": true,
+  "type": "module",
+  "description": "Draws the module map from the source (docs/MODULE_MAP.md and a visual page)",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": { "acorn": "8.14.0" }
+}
