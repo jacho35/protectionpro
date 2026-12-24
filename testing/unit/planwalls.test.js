@@ -348,6 +348,9 @@ ok('fromRooms: an L-shaped hall round a bathroom keeps its walls', () => {
   W.fromRooms(pm().rooms.slice(), { tExt: 0.23, tInt: 0.11, fin: 0 });
   assert.strictEqual(pm().rooms.length, 12);
   for (const r of pm().rooms) near(m2(r), area.get(r.name), 0.06, r.name);
+  // the dividing wall runs past the end of the two halls (y 2.49 to 3.49 m), not only past the rooms beside them
+  const mid = pm().walls.some(w => { const p = W.node(w.a), q = W.node(w.b); return Math.abs(p.x - 931.5) < 2 && Math.abs(q.x - 931.5) < 2 && Math.min(p.y, q.y) < 299 && Math.max(p.y, q.y) > 299; });
+  assert(mid, 'no wall between the two halls');
 });
 
 console.log(`${n} passed`);
