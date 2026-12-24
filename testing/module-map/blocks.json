@@ -52,6 +52,7 @@
     "plan-defs.js": "List of everything that can be drawn on a plan",
     "plan-layout.js": "Auto layout: calculation",
     "plan-layout-ui.js": "Auto layout: screen",
+    "plan-mv-design.js": "Auto layout: MV network",
     "dbbreakers.js": "Set manufacturer for a whole board",
     "emergcalc.js": "Emergency lighting",
     "roomcalc.js": "Room lighting calculation",
@@ -103,7 +104,6 @@
     "mcp_server.py": "Tools for AI assistants (MCP)"
   },
   "planned": {
-    "/analysis/retic-mv-design": "The engine and its tests are ready. The Auto layout screen for it is not built yet (backlog 119).",
     "/reports/deliverables": "The engine and its tests are ready. The dialog that makes the parts is not built yet (backlog 118)."
   },
   "kept": {

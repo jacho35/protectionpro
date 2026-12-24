@@ -72,7 +72,7 @@ A dialog lists the sections with ticks and remembers the choice per project. Bef
 
 ## 6. Reticulation MV design and street lights (BACKLOG 119)
 
-Auto layout designs no MV today; the mini-subs are fed from outside the layout.
+**MV part built 2026-12-24** (`plan-mv-design.js`). Decided then: the volt drop limit starts at 2 %, not Demand's LV feeder limit; the fault level and clearing time start empty and must be typed; one cable family is picked and the smallest size that passes is used. Street lights are still open.
 
 - **Input:** the placed mini-subs, one or more MV supply points, the street network.
 - **Topology:** *radial* (a tree from the supply) or *ring* (a loop through every mini-sub with a normally-open point, each half able to carry the whole ring). Routes along the street verges, sharing trenches and crossings with LV through the existing `PlanLayout.trenches`.
@@ -82,8 +82,6 @@ Auto layout designs no MV today; the mini-subs are fed from outside the layout.
   - **Cable rating:** the load current against the cable's installed rating (laying, depth, grouping), with the ring's open-end case as the governing load.
   - Every limit is a project setting shown in the Rules step with its source; a size that fails any one of them is reported with the check that governs it, and a *Fix* offers the next size.
 - **Street lights:** pole placement from the Road plan design and `RoadCircuits.plan` run from the layout, so a Create gives poles and circuits fed from the nearest kiosk or mini-sub.
-
-Open: the default values of the fault-level inputs (supply fault level, protection clearing time) and the cable laying conditions; these come from the project, not from the engine.
 
 ## 7. Single line (BACKLOG 120)
 

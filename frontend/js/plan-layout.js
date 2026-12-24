@@ -1601,18 +1601,22 @@ const PlanLayout = (() => {
   // Each stretch of at least 15 m on the side away from the civil services with no erf within 6 m of the reserve edge (12 m clear of every
   // junction) gets a thin strip, 2 m deep, along the reserve edge: an obstacle like an unserviced erf, whose corridor is then that verge.
   // (A side set by hand with no civil side keeps its own rules: kiosks and manholes off the corridors, `ownSide`, `sameVerge`.)
-  function sideStrips(input, erven, streets) {
-    const out = [], want = st => { const c = input.civ && input.civ[st.id]; return c === 1 || c === -1 ? -c : 0; };
+  // `open` (the MV cables, which follow a road whether or not erven face it): every open stretch on both sides of every street, clear of
+  // the other streets' reserves, in pieces of at most 30 m so a strip round a bend is never taken for one on the other side.
+  function sideStrips(input, erven, streets, open) {
+    const out = [], want = st => { const c = input.civ && input.civ[st.id]; return open ? [1, -1] : c === 1 || c === -1 ? [-c] : []; };
     const polys = (input.erven || []).filter(e => e.poly && e.poly.length >= 3).map(e => e.poly);
     const pipA = (x, y, p) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const a = p[i], b = p[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
-    for (const st of streets) {
-      const v = want(st); if (!v || st.len < 20) continue;
-      const jS = (st.jids || []).map(id => st.nodeSt[id]), half = st.w / 2, step = 2;
+    for (const st of streets) for (const v of want(st)) {
+      if (st.len < 20) continue;
+      // (open: the straight side of a T has no road to stop for, so its verge runs on)
+      const joins = id => !open || streets.some(o => o !== st && o.nodeSt[id] != null && [-15, 15].some(d => { const s = o.nodeSt[id] + d; if (s < 0 || s > o.len) return false; const p = ptAt(o, s, 0), pr = project(st, p[0], p[1]); return pr.d > 3 && pr.side === v; }));
+      const jS = (st.jids || []).filter(joins).map(id => st.nodeSt[id]), half = st.w / 2, step = 2;
       const free = s => { if (jS.some(q => Math.abs(q - s) < 12)) return false;
-        for (const off of [half + 1, half + 3.5, half + 6]) { const p = ptAt(st, s, v * off); if (polys.some(P => pipA(p[0], p[1], P))) return false; } return true; };
+        for (const off of [half + 1, half + 3.5, half + 6]) { const p = ptAt(st, s, v * off); if (polys.some(P => pipA(p[0], p[1], P))) return false; if (open && streets.some(o => o !== st && project(o, p[0], p[1]).d < o.w / 2)) return false; } return true; };
       let a = null;
-      const close = b => { if (a != null && b - a >= 15) { const n = Math.max(2, Math.ceil((b - a) / 2.5)), inner = [], outer = [];
-        for (let i = 0; i <= n; i++) { const q = a + (b - a) * i / n; inner.push(ptAt(st, q, v * half).slice(0, 2)); outer.push(ptAt(st, q, v * (half + 2)).slice(0, 2)); }
+      const close = b => { if (a != null && b - a >= 15) for (let k = 0, m = open ? Math.ceil((b - a) / 30) : 1; k < m; k++) { const a0 = a + (b - a) * k / m, b0 = a + (b - a) * (k + 1) / m, n = Math.max(2, Math.ceil((b0 - a0) / 2.5)), inner = [], outer = [];
+        for (let i = 0; i <= n; i++) { const q = a0 + (b0 - a0) * i / n; inner.push(ptAt(st, q, v * half).slice(0, 2)); outer.push(ptAt(st, q, v * (half + 2)).slice(0, 2)); }
         out.push({ id: `strip:${st.id}:${out.length}`, poly: inner.concat(outer.reverse()), unserviced: true }); } a = null; };
       for (let q = 0; q <= st.len + 1e-9; q += step) { if (free(Math.min(q, st.len))) { if (a == null) a = q; } else close(q - step); }
       close(st.len);
@@ -1874,6 +1878,73 @@ const PlanLayout = (() => {
     { const bad = i => [G, GF].every(g => g.warns.some(w => w.user === i)); r.xUnused = (input.crossings || []).map((c, i) => i).filter(bad); }
     if (jBad.length) r.warns.push(`${jBad.length} junction leg${jBad.length === 1 ? '' : 's'} got no road crossing (${jBad.slice(0, 3).map(([, t]) => t).join('; ')}): cables there go round to the next crossing.`);
     return true;
+  }
+
+  // ── MV cables between mini-subs (plan-mv-design.js) ──
+  // The corridors of the layout (PlanBlocks: along the erf boundaries, over the road only at a crossing) with the MV cable's own offset,
+  // and the verges of the open roads between them (`sideStrips`).
+  // `sites` = [{ id, x, y }] in metres. Returns { legs: [{ a, b, len, pts, sites }], apart(pairs), lay(pairs) }: `lay` takes the pairs that are built
+  // and gives their crossings, trench lines (a stretch two cables share is one trench) and how many metres they share.
+  function mvRoutes(input, Pin, sites) {
+    const PB = blocksLib(), P = Object.assign({}, DEFAULTS, Pin || {}), streets = (input.streets || []).filter(s => s.pts && s.pts.length >= 2).map(prepStreet);
+    const all = (input.erven || []).filter(e => e.poly && e.poly.length >= 3).map(e => ({ id: e.id, poly: e.poly.map(p => [p[0], p[1]]) }));
+    if (!PB || !all.length || !streets.length) return null;
+    findJunctions(streets);                                                          // where the open strips stop short
+    const S = input.sections, sec = S && S.on !== false && Array.isArray(S.list) && S.list.length ? (S.list.find(x => x.id === S.def) || S.list[0]) : null;
+    const lvOff = Math.max(0.3, P.kd != null ? +P.kd : 2), kd = sec && sec.items && sec.items.mv ? Math.max(0.3, +sec.items.mv.off) : lvOff + 0.7;
+    const xin = (input.crossings || []).filter(c => c && Array.isArray(c.a) && Array.isArray(c.b)).map(c => ({ a: c.a.slice(0, 2), b: c.b.slice(0, 2), hand: !!c.hand }));
+    const M = PB.model({ erven: all.concat(sideStrips(input, [], streets, true)), lines: streets.map(s => s.pts), classes: { m: kd }, crossings: xin },
+      { gap: +P.gapTol, gapFace: +P.gapFace, setback: +P.setback, rule: P.xrule, xpen: +P.xroute, xshare: 0 });
+    civMark(M, streets, input, P);
+    const G = M.cls.m, at = new Map(sites.map(s => [s.id, G.attach([s.x, s.y])])), same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.02;
+    // simplified, with both ends of every crossing kept
+    const simp = (pts, xs) => { const ends = xs.flatMap(x => [x.a, x.b]), out = []; let from = 0;
+      for (let i = 1; i < pts.length; i++) if (i === pts.length - 1 || ends.some(q => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]) < 0.3)) { const piece = PB.rdp(pts.slice(from, i + 1), 0.03); out.push(...(out.length ? piece.slice(1) : piece)); from = i; }
+      return out; };
+    const mkLeg = (A, B, rt) => { const full = [[A.x, A.y], ...rt.pts, [B.x, B.y]].filter((p, k, a) => !k || !same(p, a[k - 1]));
+      return full.length < 2 ? null : { a: A.id, b: B.id, len: plen(full), pts: simp(full, rt.sites), full, sites: rt.sites, commit: rt.commit }; };
+    const legs = [];
+    for (let i = 0; i < sites.length; i++) for (let j = i + 1; j < sites.length; j++) {
+      const A = sites[i], B = sites[j], rt = G.route(at.get(A.id), at.get(B.id)); if (!rt) continue;
+      const l = mkLeg(A, B, rt); if (l) legs.push(l);
+    }
+    // how far each site stands from the corridor its cables join
+    const off = new Map(sites.map(s => { const n = at.get(s.id); return [s.id, n == null ? Infinity : Math.hypot(G.nodes[n].p[0] - s.x, G.nodes[n].p[1] - s.y)]; }));
+    // The sections of a ring laid one after another, a road already used (both its verges: everything within `near` m of the cable) costing
+    // `K` times its length, so the two sides of the ring take different roads where there are any, and never just the other verge.
+    // Kept only when it saves at least a quarter of the shared trench. Replaces those legs (a longer cable, never a missing one); returns the new lengths.
+    function apart(pairs, K = 3, near = 20) {
+      const civ = G.civ, C = civ ? Float32Array.from(civ) : new Float32Array(G.nodes.length).fill(1), used = new Uint8Array(G.nodes.length);
+      const cell = p => Math.floor(p[0] / near) + ',' + Math.floor(p[1] / near), grid = new Map(); G.nodes.forEach((n, i) => { const k = cell(n.p); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
+      const byId = new Map(sites.map(s => [s.id, s])); const was = legs.slice(), shared0 = lay(pairs, true).shared; G.resetUse(); G.civ = C;
+      for (const [a, b] of pairs) {
+        const i = legs.findIndex(l => (l.a === a && l.b === b) || (l.a === b && l.b === a)), rt = G.route(at.get(a), at.get(b)); if (i < 0 || !rt) continue;
+        for (const p of rt.pts) { const x = Math.floor(p[0] / near), y = Math.floor(p[1] / near);
+          for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const k of grid.get((x + dx) + ',' + (y + dy)) || []) { const q = G.nodes[k].p; if (!used[k] && (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 <= near * near) { used[k] = 1; C[k] *= K; } } }
+        legs[i] = mkLeg(byId.get(a), byId.get(b), rt) || legs[i];
+      }
+      G.civ = civ; if (lay(pairs, true).shared > shared0 * 0.75) was.forEach((l, i) => { legs[i] = l; });
+      return legs;
+    }
+    function lay(pairs, xTrench) {
+      G.resetUse(); const used = pairs.map(([a, b]) => legs.find(l => (l.a === a && l.b === b) || (l.a === b && l.b === a))).filter(Boolean);
+      used.forEach(l => l.commit('mv'));
+      const key = p => Math.round(p[0] * 50) + ',' + Math.round(p[1] * 50), seen = new Set(), trenches = []; let shared = 0;
+      const close = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.4;                 // a crossing's end and the corridor point it joins
+      const over = (p, q, l) => l.sites.some(x => (close(p, x.a) && close(q, x.b)) || (close(p, x.b) && close(q, x.a)));
+      for (const l of used) { let run = [];
+        const flush = () => { if (run.length > 1) trenches.push(PB.rdp(run, 0.03)); run = []; };
+        for (let i = 1; i < l.full.length; i++) { const p = l.full[i - 1], q = l.full[i], a = key(p), b = key(q), k = a < b ? a + '|' + b : b + '|' + a;
+          if (seen.has(k)) { shared += Math.hypot(p[0] - q[0], p[1] - q[1]); flush(); continue; }
+          seen.add(k); if (!xTrench && over(p, q, l)) { flush(); continue; }
+          if (!run.length) run.push(p); run.push(q); }
+        flush(); }
+      const crossings = G.sites.filter(x => x.used.length).map(x => ({ a: (x.kind === 'user' ? x.ends[0] : x.a).slice(), b: (x.kind === 'user' ? x.ends[1] : x.b).slice(), n: x.used.length, user: x.kind === 'user' ? x.user : null, link: x.kind === 'link' }));
+      return { crossings, trenches, shared };
+    }
+    // sites whose own connection to the corridor goes over a road (no crossing place there)
+    const over = sites.filter(s => { const n = at.get(s.id); return n != null && M.streetSI.crosses([s.x, s.y], G.nodes[n].p, true); }).map(s => s.id);
+    return { legs, lay, apart, off, over, kd };
   }
 
   // trenches along the corridors (route 'blocks'): what runs on each ring edge shares a trench along it; the pieces off the rings (into an
@@ -2407,7 +2478,7 @@ const PlanLayout = (() => {
     const bnd = x.st.byBoundary && typeof x.st.fd === 'function', hA = bnd ? x.st.fd(1, x.s) : x.st.w / 2, hB = bnd ? x.st.fd(-1, x.s) : x.st.w / 2;
     return { a: ptAt(x.st, x.s, hA).slice(0, 2), b: ptAt(x.st, x.s, -hB).slice(0, 2), hA, hB };
   }
-  return { reach, solve, trenches, demandInput, TRENCH_DEFAULTS, TRENCH_SIZES, DEFAULTS, fillDepth, kerbFills, ptAt, project, verge, plen, fillet, relength, smooth, crossEnds, keepOut, carriage, carriageHits, routeAround };
+  return { reach, solve, trenches, mvRoutes, demandInput, TRENCH_DEFAULTS, TRENCH_SIZES, DEFAULTS, fillDepth, kerbFills, ptAt, project, verge, plen, fillet, relength, smooth, crossEnds, keepOut, carriage, carriageHits, routeAround };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = PlanLayout;

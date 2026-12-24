@@ -498,6 +498,17 @@ export const SETUPS = {
     await page.waitForTimeout(600);
   } },
 
+  'plan-layout-mv': { run: async (page) => {
+    await seedNeighbourhood(page);
+    await page.evaluate(async () => {
+      const wait = ms => new Promise(r => setTimeout(r, ms)), pm = AppState.planMarkup, e = pm.elements.filter(x => x.type === 'erf'), X = e.map(q => q.x), Y = e.map(q => q.y), x0 = Math.min(...X), y0 = Math.min(...Y), W = Math.max(...X) - x0, H = Math.max(...Y) - y0;
+      [[.0, .14], [.88, .18], [.52, .96]].forEach(([a, b], i) => pm.elements.push({ id: 'gms' + i, type: 'minisub', x: x0 + a * W, y: y0 + b * H, rotation: 0, name: 'TX' + (i + 1), reticId: null, props: PLAN_DEFS.defaults('minisub') }));
+      pm.elements.push({ id: 'grmu', type: 'rmu', x: x0 - 0.03 * W, y: y0 + 0.97 * H, rotation: 0, name: 'RMU1', reticId: null, props: PLAN_DEFS.defaults('rmu') });
+      PlanTools.set('layout'); PlanLayoutUI.setPart('mv'); Object.assign(PlanMvDesign.cfg(), { supply: { id: 'grmu' }, fault: 10, clear: 0.5, kva: { gms0: 315, gms1: 315, gms2: 315 } });
+      await PlanMvDesign.run(); await wait(300); PlanEngine.zoomFit && PlanEngine.zoomFit(); PlanMvDesign._redraw(); document.querySelectorAll('.toast').forEach(t => t.remove());
+    });
+    await page.waitForTimeout(600);
+  } },
   'plan-layout-checks': { run: async (page) => {
     await seedNeighbourhood(page);
     await page.evaluate(() => {

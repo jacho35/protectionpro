@@ -155,7 +155,7 @@ const PlanLayoutUI = {
       (Array.isArray(mv.adds) ? mv.adds : []).slice(0, 3000).forEach(a => { const q = a && pt(a); if (q && typeof a.id === 'string' && typeof a.a === 'string' && typeof a.b === 'string') L.moves.adds.push({ id: a.id.slice(0, 20), a: a.a.slice(0, 40), b: a.b.slice(0, 40), x: q.x, y: q.y }); });
       for (const [k, v] of Object.entries(mv.xs && typeof mv.xs === 'object' ? mv.xs : {}).slice(0, 2000)) { const a = v && pt(v.a), b = v && pt(v.b); if (a && b && /^[^|]{1,80}\|-?\d+$/.test(k)) L.moves.xs[k] = { a, b }; }     // road crossings moved by hand: key = street|station, a / b = the shift of the start / end (plan points)
       L.moves.cuts = (Array.isArray(mv.cuts) ? mv.cuts : []).filter(k => typeof k === 'string' && key.test(k)).slice(0, 3000); }
-    L.part = ['all', 'lv', 'fibre'].includes(L.part) ? L.part : 'all';             // what Run and Create lay out: everything, or the LV or the fibre network alone
+    L.part = ['all', 'lv', 'fibre', 'mv'].includes(L.part) ? L.part : 'all';             // what Run and Create lay out: everything, or the LV or the fibre network alone
     L.xsq = typeof L.xsq === 'boolean' ? L.xsq : true;                              // a moved crossing stays square to the road (both ends move along the street together)
     L.admdOk = typeof L.admdOk === 'string' ? L.admdOk.slice(0, 4000) : '';      // the Demand ADMD settings the user confirmed for the layout (a signature)
     L.sides = (L.sides && typeof L.sides === 'object') ? L.sides : {};
@@ -627,7 +627,7 @@ const PlanLayoutUI = {
     const stage = typeof PlanEngine !== 'undefined' && PlanEngine.stage; if (!stage) return;
     let bar = document.getElementById('pl-adjust-bar');
     const phone = window.matchMedia && window.matchMedia('(max-width: 768px)').matches;
-    const show = this._active && !phone && ((this.step === 4 && this.result && this.result.kiosks.length) || (this.step === 1 && this.streetsOnPlan().length && !this.drawStreets && !this.kerbStage && !this.centreStage && !(typeof PlanReserveUI !== 'undefined' && PlanReserveUI.stage)));
+    const show = this._active && !phone && this.part() !== 'mv' && ((this.step === 4 && this.result && this.result.kiosks.length) || (this.step === 1 && this.streetsOnPlan().length && !this.drawStreets && !this.kerbStage && !this.centreStage && !(typeof PlanReserveUI !== 'undefined' && PlanReserveUI.stage)));
     if (!show) { if (bar) bar.remove(); return; }
     if (getComputedStyle(stage).position === 'static') stage.style.position = 'relative';
     if (!bar) {
@@ -1429,6 +1429,7 @@ const PlanLayoutUI = {
   // the line over the plan: what a click does now
   hint() {
     const r = this.result, pre = 'Auto layout · ';
+    if (this.part() === 'mv') return pre + PlanMvDesign.hint();
     if (this.drawStreets) return pre + 'Streets: click along the road. Enter, or the last point again, finishes it. Backspace takes a point back, Esc stops.';
     if (this.mode === 'sides') return pre + PlanSides.hint();
     if (this.centreStage) return pre + 'Streets: click the centreline of each road. Shift-click one piece, Alt-click drops it. Enter creates, Esc leaves.';
@@ -1492,9 +1493,10 @@ const PlanLayoutUI = {
   // kiosk its service comes from; LV with every manhole fixed and each erf on its manhole (`fixFromPlan`, the same fixed solve as Re-route
   // from here). Create replaces only that part's own items (`_ownedBy`), adds its ducts to the crossings already on the plan, and rebuilds
   // every auto trench from the cables then on the plan (`_planView`).
-  PARTS: { all: 'Everything', lv: 'LV network', fibre: 'Fibre network' },
+  // The MV network (plan-mv-design.js) has its own panel, run and Create: it joins the mini-subs already on the plan.
+  PARTS: { all: 'LV + fibre', lv: 'LV network', fibre: 'Fibre network', mv: 'MV network' },
   part() { return this.cfg().part; },
-  setPart(v) { const L = this.cfg(); if (!this.PARTS[v] || L.part === v) return; L.part = v; this.result = null; this.stale = true; PlanMarkup.markDirty(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); },
+  setPart(v) { const L = this.cfg(); if (!this.PARTS[v] || L.part === v) return; L.part = v; this.result = null; this.stale = true; if (v === 'mv') { this.setStep(3); PlanMvDesign._redraw(); } PlanMarkup.markDirty(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true }); },
   // the part an Auto layout crossing duct belongs to (`part`, written since parts exist; an older one: a fibre duct is fibre, the rest LV)
   _xPart(c) { return c.part === 'lv' || c.part === 'fibre' ? c.part : c.use === 'fibre' ? 'fibre' : 'lv'; },
   _FIB: ['manhole', 'fibreBB', 'fibreErf'],
@@ -1522,7 +1524,7 @@ const PlanLayoutUI = {
       // the centre line: every duct taken the same way round as the first
       const ends = m.map(x => (dir(x)[0] * d0[0] + dir(x)[1] * d0[1]) < 0 ? [x.p2, x.p1] : [x.p1, x.p2]), n = ends.length;
       const avg = i => [ends.reduce((t, e) => t + e[i].x, 0) / n * f, ends.reduce((t, e) => t + e[i].y, 0) / n * f];
-      out.push({ a: avg(0), b: avg(1), hand: m.some(x => x.auto !== 'layout'), n110: m.filter(x => String(x.size) !== '160').length, n160: m.filter(x => String(x.size) === '160').length,
+      out.push({ a: avg(0), b: avg(1), hand: m.some(x => x.auto !== 'layout' && x.auto !== 'mvdesign'), n110: m.filter(x => String(x.size) !== '160').length, n160: m.filter(x => String(x.size) === '160').length,
         ids: m.map(x => x.id), key: k, name: m[0].gname || (n === 1 ? m[0].name : '') || m[0].trench || m[0].name || '' });
     }
     return out;
@@ -1601,6 +1603,7 @@ const PlanLayoutUI = {
 
   run() {
     const part = this.part();
+    if (part === 'mv') return PlanMvDesign.run();
     if (part !== 'fibre' && !this.admdOk()) { this.err = 'Confirm the ADMD settings in Rules first: they set the load on every cable.'; PlanMarkup.refreshProps(); UI.toast(this.err, 'warn', 5000); return; }
     const g = this.gather(part === 'fibre');                                              // the fibre network alone needs no mini-sub
     if (g.err) { this.err = g.err; this.result = null; PlanMarkup.refreshProps(); UI.toast(g.err, 'warn', 6000); return; }
@@ -1648,6 +1651,7 @@ const PlanLayoutUI = {
     const removeIf = (arr, fn) => { for (let i = arr.length - 1; i >= 0; i--) if (fn(arr[i])) arr.splice(i, 1); };
     const auto = x => x.auto === 'layout';
     const ptsPx = a => a.map(p => ({ x: p[0] / f, y: p[1] / f }));
+    const oldSubs = pm.elements.filter(x => x.type === 'minisub' && this._ownedBy(x, 'element', part)).map(x => ({ id: x.id, x: x.x, y: x.y, open: !!(x.props && x.props.openPoint) }));
     removeIf(pm.routes, x => this._ownedBy(x, 'route', part)); removeIf(pm.crossings, x => this._ownedBy(x, 'crossing', part)); removeIf(pm.elements, x => this._ownedBy(x, 'element', part)); removeIf(pm.trenches, x => this._ownedBy(x, 'trench', part));
     const el = (type, x, y, extra) => { const e = Object.assign({ id: AppState.planGenId('pmel'), type, x: x / f, y: y / f, rotation: 0, name: PlanMarkup.nextName(type), reticId: null, props: PLAN_DEFS.defaults(type), auto: 'layout' }, extra || {}); pm.elements.push(e); return e; };
     const route = (type, fromId, toId, pts, cable) => { const rt = { id: AppState.planGenId('pmrt'), type, fromId: fromId || null, toId: toId || null, points: ptsPx(pts), cableType: cable || this._vdCableName(type) || PLAN_DEFS.defaults(type).cableType || ((typeof PlanSync !== 'undefined' && PlanSync.defaultCableFor(type, fromId, toId)) || ''), curved: false, props: {}, auto: 'layout' }; if (typeof PlanReroute !== 'undefined') rt.lsig = PlanReroute.sig(rt.points); pm.routes.push(rt); return rt; };   // `lsig`: a later hand edit shows (Re-route from here keeps it)
@@ -1685,6 +1689,7 @@ const PlanLayoutUI = {
       const atMk = e => { const q = erfEl.get(e.id); return !!(e.marker && Math.hypot(q.x * f - e.marker[0], q.y * f - e.marker[1]) < 0.05); };   // the erf point is the marker already (the LV was created before)
       r.erven.forEach(e => { if (e.duct && e.mh && mEl.get(e.mh) && erfEl.get(e.id)) { const pts = e.duct.slice(); if (!opt.markers && !atMk(e)) pts.push([erfEl.get(e.id).x * f, erfEl.get(e.id).y * f]); route('fibreErf', mEl.get(e.mh).id, e.id, pts); made.routes++; } });
     }
+    const mvLoose = PlanMvDesign.relink(oldSubs, [...subEls.values()], f);
     // a new crossing's key: on from the highest one Auto layout already used (the other part's crossings keep theirs)
     let xn = 0; pm.crossings.forEach(c => { const m = auto(c) && /^X(\d+)$/.exec(c.trench || ''); if (m) xn = Math.max(xn, +m[1]); });
     const lv = part !== 'fibre', fi = part !== 'lv', ductPart = use => part !== 'all' ? part : use === 'fibre' ? 'fibre' : 'lv';
@@ -1719,7 +1724,7 @@ const PlanLayoutUI = {
     const st = AppState.planMarkup.settings;
     const crowded = made.routes > 40 && (!st.routeLabels || st.routeLabels === 'all');
     if (crowded) st.routeLabels = 'selected';
-    UI.toast(`Created ${made.kiosks} kiosk(s), ${made.subs} mini-sub(s), ${made.manholes} manhole(s), ${made.routes} route(s), ${made.crossings} crossing duct(s) and ${made.trenches} trench(es); moved ${made.markers} erf marker(s).${crowded ? ' Route length labels now show for the selected route only (Layers › Route length labels).' : ''}`, 'success', 8000);
+    UI.toast(`Created ${made.kiosks} kiosk(s), ${made.subs} mini-sub(s), ${made.manholes} manhole(s), ${made.routes} route(s), ${made.crossings} crossing duct(s) and ${made.trenches} trench(es); moved ${made.markers} erf marker(s).${crowded ? ' Route length labels now show for the selected route only (Layers › Route length labels).' : ''}${mvLoose ? ` ${mvLoose} MV cable end${mvLoose === 1 ? '' : 's'} no longer meet${mvLoose === 1 ? 's' : ''} a mini-sub: run the MV network again.` : ''}`, mvLoose ? 'warn' : 'success', 8000);
     this.result = null; this.stale = true; PlanMarkup.refreshProps();
   },
   _opt: { markers: true, kiosks: true, lv: true, fibre: true, cross: true, trench: true },
@@ -1780,6 +1785,7 @@ const PlanLayoutUI = {
 
   // ───────── the tool's clicks ─────────
   click(pt, ev) {
+    if (this.part() === 'mv') { PlanMvDesign.click(pt); return; }
     if (this.mode === 'sides') { PlanSides.click(pt, ev); return; }
     if (this.mode === 'sub') { this.subClick(pt, ev); return; }
     if (this.mode === 'move') { this.moveDown(pt, ev); return; }
@@ -1939,6 +1945,7 @@ const PlanLayoutUI = {
   },
 
   draw(ctx, zoom) {
+    if (this.part() === 'mv') { PlanMvDesign.draw(ctx, zoom); return; }
     this.kerbDraw(ctx, zoom);
     if (typeof PlanReserveUI !== 'undefined') PlanReserveUI.draw(ctx, zoom);
     this.centreDraw(ctx, zoom);
@@ -2047,7 +2054,12 @@ const PlanLayoutUI = {
   },
 
   // ───────── the panel ─────────
+  partBarHtml() {
+    const cur = this.part();
+    return `<div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap"><span style="font-size:12px;color:var(--text-muted)">Lay out</span>${Object.entries(this.PARTS).map(([k, t]) => `<button type="button" class="plan-btn" data-act="part" data-k="${k}" aria-pressed="${cur === k}" title="${escHtml(k === 'all' ? 'The LV and fibre networks together' : k === 'mv' ? 'The MV cables between the supply and the mini-subs on the plan, as a ring or a radial.' : k === 'lv' ? 'Kiosks, mini-subs, services and LV cables only. The fibre on the plan stays as it is.' : 'Manholes, trunk and erf ducts only. The kiosks and LV on the plan stay as they are.')}" style="padding:3px 8px;font-size:12px;${cur === k ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${t}</button>`).join('')}</div>`;
+  },
   renderOptions(el) {
+    if (this.part() === 'mv') { PlanMvDesign.render(el); this.syncHint(); this._syncBar(); return; }
     const L = this.cfg(), p = L.params, r = this.result, st = r && r.stats, opt = this._opt;
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const fmt = v => Math.round(v).toLocaleString('en');
@@ -2255,7 +2267,7 @@ const PlanLayoutUI = {
     const chkO = (k, t, n) => `<label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-opt="${k}"${opt[k] ? ' checked' : ''}> <span>${t} <em style="font-style:normal;font-family:var(--font-mono,monospace);font-size:12px;color:var(--text-muted)">${n}</em></span></label>`;
     const optKeys = Object.keys(opt).filter(k => this.part() === 'fibre' ? !['markers', 'kiosks', 'lv'].includes(k) : this.part() === 'lv' ? k !== 'fibre' : true), nOpt = optKeys.filter(k => opt[k]).length;
     const createOpts = act.create ? `<details style="font-size:12px"><summary style="cursor:pointer;font-weight:600">What it will create <span style="font-weight:400;color:var(--text-muted)">${nOpt} of ${optKeys.length} ticked</span></summary><div style="display:flex;flex-direction:column;gap:2px;padding:4px 0">${this.part() !== 'fibre' ? chkO('markers', 'Erf markers moved to their corner', co.markers) + chkO('kiosks', 'Kiosks and service cables', co.kiosks) + chkO('lv', 'Mini-subs and LV feeders', co.lv) : ''}${this.part() !== 'lv' ? chkO('fibre', 'Fibre manholes and ducts', co.fibre) : ''}${chkO('cross', 'Road crossings, one per duct', co.cross)}${chkO('trench', 'Trenches along the routes (depth and sharing as set)', co.trench)}</div></details>` : '';
-    const curPart = this.part(), partBar = `<div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap"><span style="font-size:12px;color:var(--text-muted)">Lay out</span>${Object.entries(this.PARTS).map(([k, t]) => `<button type="button" class="plan-btn" data-act="part" data-k="${k}" aria-pressed="${curPart === k}" title="${esc(k === 'all' ? 'The LV and fibre networks together' : k === 'lv' ? 'Kiosks, mini-subs, services and LV cables only. The fibre on the plan stays as it is.' : 'Manholes, trunk and erf ducts only. The kiosks and LV on the plan stay as they are.')}" style="padding:3px 8px;font-size:12px;${curPart === k ? 'font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${t}</button>`).join('')}</div>`;
+    const partBar = this.partBarHtml();
     const footer = `<div style="position:sticky;bottom:-10px;margin:0 -10px -10px;padding:8px 10px;background:var(--bg-primary);border-top:1px solid var(--border-color,#ddd);display:flex;flex-direction:column;gap:5px;z-index:2">${partBar}${this.lastRunHtml()}${createOpts}<button type="button" class="plan-btn" data-act="${escHtml(act.act)}"${act.s ? ` data-s="${act.s}"` : ''} aria-disabled="${!!act.dis}" style="font-weight:600;padding:9px;${act.dis ? 'opacity:.65' : (act.create ? 'background:var(--accent,#2563eb);color:#fff' : '')}">${esc(act.label)}</button>${act.note ? `<div style="color:var(--text-muted);font-size:12px;text-align:center">${esc(act.note)}</div>` : ''}${r ? `<button type="button" class="plan-btn" data-act="clear" style="align-self:center;padding:1px 8px;font-size:12px;font-weight:400">Clear the result</button>` : ''}</div>`;
     el.innerHTML = `<div class="plan-props-title" style="margin-bottom:6px">Auto layout</div>
       <div class="plan-props-body" style="display:flex;flex-direction:column;gap:10px;font-size:13px">

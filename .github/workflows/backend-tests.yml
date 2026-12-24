@@ -107,6 +107,8 @@ jobs:
         run: node testing/unit/roomschedule.test.js
       - name: Auto layout routing along the erf boundaries
         run: node testing/unit/blocks.test.js
+      - name: Auto layout MV network routes
+        run: node testing/unit/mvdesign.test.js
       - name: Network overview (LV strings, street lights, fibre tree)
         run: node testing/unit/netoverview.test.js
       - name: Re-route from a kiosk or manhole (fixed solve)

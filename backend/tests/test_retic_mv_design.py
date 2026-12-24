@@ -3,7 +3,7 @@
 Hand calculation (11 kV, pf 0.95, supply 250 MVA, mini-subs A at 1 km and B at
 2 km on a line, 1000 kVA each, c = 1.1):
 
-  fault level at the supply  Ik = 1.1·11000 / (√3·(11000²/250e6)) = 14.43 kA
+  fault level at the supply  Ik = 250e6 / (√3·11000) = 13.12 kA (Z = 1.1·U²/S, so c cancels)
   50 mm² Al, 0.5 s withstand 94·50/√0.5 = 6.65 kA  → fails
   volt drop at B (50 mm², 0.641 + j0.100 Ω/km): 1.058 % + 0.529 % = 1.587 %
 """
@@ -43,7 +43,7 @@ class TestRadial:
         r = design_mv(_req())
         assert r["cable"]["id"] == "al150"
         assert "fault_level" in r["governed_by"]
-        assert r["worst"]["ik_ka"] == pytest.approx(14.43, abs=0.02)
+        assert r["worst"]["ik_ka"] == pytest.approx(13.12, abs=0.01)
 
     def test_a_shorter_clearing_time_allows_a_smaller_cable(self):
         # 94·95/√0.2 = 19.97 kA passes, 94·50/√0.2 = 10.5 kA does not
@@ -101,7 +101,7 @@ class TestRing:
         r = design_mv(self._ring())
         assert len(r["ring_sections"]) == 4
         assert r["open_point"] in (1, 2)              # opening opposite the supply balances the ring
-        assert r["total_length_m"] == pytest.approx(3000.0)
+        assert r["total_length_m"] == pytest.approx(4000.0)       # the open section is laid too
 
     def test_the_worst_case_is_a_section_out_next_to_the_supply(self):
         r = design_mv(self._ring())
@@ -128,6 +128,40 @@ class TestRing:
         r = design_mv(_fast(_req(topology="ring", subs=[{"id": "A", "x": 1000, "y": 0, "kva": 500}])))
         assert r["topology"] == "radial"
         assert any(c["code"] == "ring_needs_two" for c in r["checks"])
+
+
+    def test_the_open_section_is_never_at_the_supply(self):
+        # A is far from the supply (3 km), B and C close to it: opening S-A would give the lowest drop
+        subs = [{"id": "A", "x": 3000, "y": 0, "kva": 100}, {"id": "B", "x": 300, "y": 300, "kva": 1000},
+                {"id": "C", "x": 0, "y": 300, "kva": 1000}]
+        r = design_mv(_fast(_req(topology="ring", subs=subs)))
+        assert r["open_point"] in (1, 2)
+        sec = r["ring_sections"][r["open_point"]]
+        assert "S" not in (sec["from"], sec["to"]) and r["open_at"] in (sec["from"], sec["to"])
+
+    def test_a_failing_ring_names_the_section_that_is_out(self):
+        r = design_mv(self._ring(cables=LADDER[:1], limits={"vd_pct": 1.2, "pf": 0.95}))
+        assert r["cable"] is None
+        assert " with the section from " in next(c["text"] for c in r["checks"] if c["code"] == "volt_drop")
+
+
+class TestGivenLegs:
+    def test_the_measured_lengths_are_used(self):
+        legs = [{"a": "S", "b": "A", "length_m": 1200}, {"a": "A", "b": "B", "length_m": 1100},
+                {"a": "S", "b": "B", "length_m": 2500}]
+        r = design_mv(_fast(_req(legs=legs)))
+        assert r["total_length_m"] == pytest.approx(2300.0)
+
+    def test_a_given_order_is_kept(self):
+        pts = {"S": 0, "A": 1, "B": 2, "C": 3}
+        legs = [{"a": a, "b": b, "length_m": 1000} for a in pts for b in pts if a < b]
+        subs = [{"id": k, "x": 0, "y": 0, "kva": 500} for k in "ABC"]
+        r = design_mv(_fast(_req(topology="ring", subs=subs, legs=legs, order=["B", "A", "C"])))
+        assert [s["to"] for s in r["ring_sections"]] == ["B", "A", "C", "S"]
+
+    def test_a_missing_leg_is_unreachable(self):
+        r = design_mv(_fast(_req(legs=[{"a": "S", "b": "A", "length_m": 1200}])))
+        assert r["cable"] is None and r["checks"][0]["code"] == "unreachable"
 
 
 class TestInput:
