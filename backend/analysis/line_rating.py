@@ -69,7 +69,7 @@ def _num(v, default):
 
 
 def _cond(oid):
-    from .cable_sizing import STANDARD_OVERHEAD_LINES
+    from .overhead_library import STANDARD_OVERHEAD_LINES
     return next((c for c in STANDARD_OVERHEAD_LINES if c["id"] == oid), None)
 
 

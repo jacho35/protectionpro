@@ -56,13 +56,6 @@ def _load(db: Session, image_id: int, user: User, level: str) -> PlanImage:
     return img
 
 
-_META_COLUMNS = (
-    PlanImage.id, PlanImage.project_id, PlanImage.kind, PlanImage.name,
-    PlanImage.mime, PlanImage.width, PlanImage.height, PlanImage.size_bytes,
-    PlanImage.created_at,
-)
-
-
 @router.post("", response_model=PlanImageMeta)
 async def upload_plan_image(
     file: UploadFile = File(...),
@@ -121,17 +114,6 @@ def get_plan_image(image_id: int, db: Session = Depends(get_db),
         headers={"Cache-Control": "private, max-age=31536000, immutable",
                  "X-Content-Type-Options": "nosniff"},
     )
-
-
-@router.get("/{image_id}/meta", response_model=PlanImageMeta)
-def get_plan_image_meta(image_id: int, db: Session = Depends(get_db),
-                        user: User = Depends(get_current_user)):
-    # Explicit columns so the multi-MB `data` blob is never loaded.
-    row = db.query(*_META_COLUMNS, PlanImage.owner_id).filter(PlanImage.id == image_id).first()
-    if not row or not _can(db, row, user, "view"):
-        raise HTTPException(status_code=404, detail="Plan image not found")
-    meta = {k: v for k, v in row._mapping.items() if k != "owner_id"}
-    return PlanImageMeta(**meta)
 
 
 @router.patch("/{image_id}", response_model=PlanImageMeta)

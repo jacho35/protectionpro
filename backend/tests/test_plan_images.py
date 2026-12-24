@@ -86,16 +86,6 @@ def test_get_returns_exact_bytes(client):
     assert "immutable" in got.headers.get("cache-control", "")
 
 
-def test_get_meta_omits_data(client):
-    image_id = _upload(client, name="meta-test").json()["id"]
-    meta = client.get(f"/api/plan-images/{image_id}/meta")
-    assert meta.status_code == 200
-    body = meta.json()
-    assert body["id"] == image_id
-    assert body["name"] == "meta-test"
-    assert "data" not in body
-
-
 # ── PATCH claims an orphan for a project ──
 
 def test_claim_orphan_for_project(client):
@@ -123,14 +113,17 @@ def test_project_delete_nulls_image_fk(client):
         "components": [], "wires": [],
     })
     project_id = proj.json()["id"]
-    image_id = _upload(client, project_id=project_id).json()["id"]
-    assert client.get(f"/api/plan-images/{image_id}/meta").json()["project_id"] == project_id
+    up = _upload(client, project_id=project_id).json()
+    image_id = up["id"]
+    assert up["project_id"] == project_id
 
     assert client.delete(f"/api/projects/{project_id}").status_code == 200
-    # Image survives, project_id nulled.
-    meta = client.get(f"/api/plan-images/{image_id}/meta")
-    assert meta.status_code == 200
-    assert meta.json()["project_id"] is None
+    # Image survives, project_id nulled: another project can claim it (an attached image never moves).
+    other = client.post("/api/projects", json={
+        "projectName": "Next", "baseMVA": 100.0, "frequency": 50, "components": [], "wires": [],
+    }).json()["id"]
+    assert client.get(f"/api/plan-images/{image_id}").status_code == 200
+    assert client.patch(f"/api/plan-images/{image_id}", json={"project_id": other}).json()["project_id"] == other
 
 
 # ── DELETE is idempotent (404-tolerant) ──
@@ -166,5 +159,4 @@ def test_bad_kind_rejected(client):
 
 def test_missing_image_404(client):
     assert client.get("/api/plan-images/999999").status_code == 404
-    assert client.get("/api/plan-images/999999/meta").status_code == 404
     assert client.patch("/api/plan-images/999999", json={"project_id": 1}).status_code == 404

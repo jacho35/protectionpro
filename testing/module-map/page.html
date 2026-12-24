@@ -157,7 +157,7 @@ function calc(k){
   const btn=[...new Set(c.from.flatMap(q=>q.s.map(s=>s[0])))],d=deep(),scr=group([...new Set(c.from.map(q=>q.f))]);
   main.innerHTML=`<div class="list2">${picker([['Calculations',it(study)],['Other server addresses',it(x=>!study(x))]],k,'Search, e.g. arc flash','calc')}<section><h2>${esc(c.d)}</h2><p class="mut">From the button to the engine. The result goes back the same way.</p><ol class="flow">
   <li><strong>Button</strong><br>${btn.length?btn.map(esc).join(', '):'No single button found: the screen starts it itself, for example after an edit.'}${btn.length>1?'<div class="mut">Buttons that share the same code are listed together.</div>':''}</li>
-  <li><strong>Screen code</strong>${c.from.length?`<ul>${scr.flatMap(([,l])=>l).map(i=>`<li>${fl(i)} <span class="mut"><code>${esc([...new Set(c.from.filter(q=>q.f===i).map(q=>q.fn.replace(/^button:.*/,'button click').replace(/^[\w-]+\.js:/,'')))].join(', '))}</code></span></li>`).join('')}</ul>`:`<br>No screen calls it.${c.tool?' AI tools (MCP) can.':''}`}</li>
+  <li><strong>Screen code</strong>${c.from.length?`<ul>${scr.flatMap(([,l])=>l).map(i=>`<li>${fl(i)} <span class="mut"><code>${esc([...new Set(c.from.filter(q=>q.f===i).map(q=>q.fn.replace(/^button:.*/,'button click').replace(/^[\w-]+\.js:/,'')))].join(', '))}</code></span></li>`).join('')}</ul>`:`<br>No screen calls it.${c.tool?' AI tools or the connector can.':''}`}</li>
   <li><strong>Server address</strong><br><code>${esc(c.m+' '+c.p)}</code><div class="mut">Answered by ${fl(c.r)}, <code>${esc(c.fn)}</code></div></li>
   <li><strong>Engine</strong>${c.e.length?`<ul>${c.e.map(e=>`<li>${fl(e[0])} <span class="mut"><code>${esc(e[1].join(', '))}</code></span></li>`).join('')}</ul>`:'<br>None: the server address does the work itself.'}</li>
   ${d.length?`<li><strong>The engine also relies on</strong><ul>${d.map(i=>`<li>${fl(i)}</li>`).join('')}</ul></li>`:''}</ol></section></div>`;filter();
@@ -173,12 +173,14 @@ function data(){
 
 function look(){
   const p=M.problems,ul=a=>`<ul>${a.join('')}</ul>`,sec=(t,why,body,n)=>`<h3>${t}</h3><p>${why}</p>${n?body:'<p class="mut">None found.</p>'}`;
-  main.innerHTML=`<h2>Things to look at</h2><p>Found by reading the code. Only the first list is likely to be a fault. The others are for planning.</p>
+  main.innerHTML=`<h2>Things to look at</h2><p>Found by reading the code. The first two lists can be faults. The others are for planning.</p>
   ${sec('Names that do not exist','The code uses a name that no file declares. If that line runs without a check first, it fails.',ul(p.unknown.map(u=>`<li>${fl(u.file)}, line ${u.lines.join(', ')}: <code>${esc(u.name)}</code></li>`)),p.unknown.length)}
   ${sec('Calls to addresses the server does not have','The screen asks for something the server cannot answer.',ul(p.lost.map(u=>`<li>${fl(u.file)}: <code>${esc(u.url)}</code></li>`)),p.lost.length)}
   ${sec('Unused files','No other file uses them, and they do not start by themselves.',ul(p.unused.map(i=>`<li>${fl(i)}</li>`)),p.unused.length)}
   ${sec('Files the main page does not load','They may belong to another page.',ul(p.notLoaded.map(i=>`<li>${fl(i)} ${fcode(i)}</li>`)),p.notLoaded.length)}
   ${sec('Server addresses that no screen calls','They may be for other programs, or left over.',ul(p.uncalled.map(i=>`<li><button class="lnk" data-calc="${i}">${esc(M.calcs[i].d)}</button> <code>${esc(M.calcs[i].m+' '+M.calcs[i].p)}</code></li>`)),p.uncalled.length)}
+  ${sec('Built, but no screen yet','The calculation is ready on the server. The part of the app that uses it still has to be made.',ul(p.planned.map(([i,n])=>`<li><button class="lnk" data-calc="${i}">${esc(M.calcs[i].d)}</button>. ${esc(n)}</li>`)),p.planned.length)}
+  ${sec('Checked and kept','No screen calls these addresses, but they have a purpose.',ul(p.kept.map(([i,n])=>`<li><code>${esc(M.calcs[i].m+' '+M.calcs[i].p)}</code> ${esc(n)}</li>`)),p.kept.length)}
   ${sec('Circular links on the server','Files that need each other. These load the other file late, so they work, but a change in one can affect the whole group.',ul(p.lateLoops.map(c=>`<li>${c.map(fl).join(', ')}</li>`)),p.lateLoops.length)}
   ${sec('Circular links in the browser',`${p.screenLoop} browser files can reach each other in a circle. This is how the app is built: all scripts share one space. ${p.pairCount} pairs of files in different blocks use each other directly. The closest pairs:`,ul(p.pairs.map(q=>`<li>${fl(q.a)} and ${fl(q.b)} <span class="mut">${q.n} shared names</span></li>`)),p.pairs.length)}
   ${sec('Very large files','More than 2,000 lines, and written by hand. Large files are harder to change safely.',`<div class="wrap"><table style="max-width:760px"><tbody>${p.large.map(i=>`<tr><td>${fl(i)}</td><td>${fcode(i)}</td><td>${M.files[i].l.toLocaleString('en-ZA')} lines</td></tr>`).join('')}</tbody></table></div>`,p.large.length)}`;

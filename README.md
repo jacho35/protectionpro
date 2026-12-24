@@ -187,7 +187,6 @@ protectionpro/
 | DELETE | `/projects/{id}` | Delete project |
 | GET | `/projects/{id}/export/json` | Export as JSON |
 | GET | `/projects/{id}/export/csv` | Export as CSV |
-| GET | `/projects/{id}/export/pdf` | Export as PDF |
 
 ---
 

@@ -370,3 +370,6 @@ Taken from the comment at the top of each file.
 - `backend/analysis/unbalanced_loadflow.py`: Unbalanced Load Flow Analysis, Symmetrical Component Method. Solves three-phase unbalanced power systems using positive, negative, and zero sequence networks: - Positive sequence (Y1): solved via Newton-Raphson (reuses balanced…
 - `backend/routes/_http.py`: Small HTTP helpers shared by the download routes.
 - `backend/routes/plan_images.py`: Plan image store, upload / fetch / claim / delete background plans. Binary plan rasters (and the original PDFs they were rendered from) live here as DB BLOBs so they never enter the project JSON (which is snapshotted into a…
+- `backend/analysis/overhead_library.py`: `STANDARD_OVERHEAD_LINES`, the backend copy of the overhead conductor list in constants.js. `cable_sizing` still offers the name.
+- `backend/analysis/network_parts.py`: `TRANSPARENT_TYPES` and `_is_transparent_and_closed`, the parts that pass current straight through. `dc_loadflow.py` and `load_diversity.py` keep their own, different sets.
+- `backend/analysis/grounding_formulas.py`: IEEE 80 / EN 50522 formulas and tables and the two-layer soil solve, used by `grounding_system.py`, `earth_grid.py` and `earth_grid_study.py`.

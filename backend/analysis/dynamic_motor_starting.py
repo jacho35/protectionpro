@@ -238,7 +238,7 @@ def _load_torque_fn(model, t_load_rated, breakaway_frac, omega_rated):
 
 # [N4] Shared with motor_starting — this copy lacked "bus_duct", so a motor
 # fed through a bus duct found no terminal bus and was skipped.
-from .motor_starting import TRANSPARENT_TYPES  # noqa: E402
+from .network_parts import TRANSPARENT_TYPES  # noqa: E402
 
 
 def _build_adjacency(project):

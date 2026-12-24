@@ -218,7 +218,7 @@ def gmd(points) -> float:
 
 
 def _conductor(props):
-    from .cable_sizing import STANDARD_OVERHEAD_LINES
+    from .overhead_library import STANDARD_OVERHEAD_LINES
     oid = props.get("overhead_type")
     return next((c for c in STANDARD_OVERHEAD_LINES if c["id"] == oid), None)
 

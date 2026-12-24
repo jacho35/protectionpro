@@ -59,7 +59,7 @@ V_HIGH_ADVISORY_PU = 1.1
 JACOBIAN_COND_LIMIT = 1e12
 
 # Components that are "transparent" — zero impedance pass-through
-TRANSPARENT_TYPES = {"cb", "switch", "fuse", "ct", "pt", "surge_arrester", "bus_duct"}
+from .network_parts import TRANSPARENT_TYPES, _is_transparent_and_closed  # noqa: E402
 
 # [P4] A PV-bus regulating unit (generator / voltage-mode storage inverter)
 # that clamps to its reactive limit and then reverts, repeatedly, is hunting
@@ -86,18 +86,6 @@ def _prop_float(props, key, default):
         return float(v)
     except (TypeError, ValueError):
         return float(default)
-
-
-def _is_transparent_and_closed(comp):
-    """Check if a component is transparent (pass-through) and in closed/active state."""
-    if comp.type not in TRANSPARENT_TYPES:
-        return False
-    # CBs and switches can be open — block current flow
-    if comp.type in ("cb", "switch"):
-        state = comp.props.get("state", "closed")
-        if state == "open":
-            return False
-    return True
 
 
 def _build_bus_groups(buses, adjacency, components, bus_idx):

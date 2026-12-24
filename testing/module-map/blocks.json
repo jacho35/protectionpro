@@ -2,12 +2,12 @@
   "_note": "Blocks of the module map. First matching pattern wins; js = frontend/js (without .js), py = backend (without .py). A new file that matches nothing is reported and lands in 'Not placed'. names = plain names that replace the first line of a file; patterns = the same by pattern; data = plain names of saved project items.",
   "blocks": [
     {"id": "help", "name": "Help", "text": "The help articles and step-by-step guides.", "js": ["help.*", "field-help"], "py": []},
-    {"id": "line", "name": "Overhead lines", "text": "Line impedance, rating, sag, line profile, pole placing, 3D line view.", "js": ["line-.*"], "py": ["analysis/line_.*"]},
+    {"id": "line", "name": "Overhead lines", "text": "Line impedance, rating, sag, line profile, pole placing, 3D line view.", "js": ["line-.*"], "py": ["analysis/(line_.*|overhead_library)"]},
     {"id": "solar", "name": "Solar and batteries", "text": "Solar roofs and arrays on the plan, solar design, battery sizing.", "js": ["solar.*", "plan-solar.*", "roof.*", "battsizing"], "py": ["analysis/(solar_.*|pv_data|pvgis_tmy|battery_sizing|backup_autonomy)"]},
     {"id": "road", "name": "Street and road lighting", "text": "Road plan, road lighting design and street-lighting circuits.", "js": ["road.*", "streetlight", "sl-.*"], "py": ["analysis/(road_.*|street_lighting)"]},
     {"id": "light", "name": "Indoor, area and sports lighting", "text": "Rooms, outdoor areas, sports fields, emergency and obtrusive light.", "js": ["light(3d|report|section|ws)", "area(3d|calc)", "sports.*", "emergcalc", "obtrusive", "photo.*", "roomcalc", "roomlighting"], "py": ["analysis/(area_lighting|emergency_lighting|obtrusive_light|photometry|relux_reference|room_lighting|sports_.*)"]},
     {"id": "wifi", "name": "WiFi and CCTV", "text": "Signal coverage, camera coverage and their cabling.", "js": ["wifi.*", "cctv.*", "vendor-(aps|cameras)"], "py": []},
-    {"id": "earth", "name": "Earthing and lightning", "text": "Earth grids, touch and step voltage, lightning risk.", "js": ["earthgrid", "lightning"], "py": ["analysis/(earth_grid.*|grounding_system|lightning_risk.*)"]},
+    {"id": "earth", "name": "Earthing and lightning", "text": "Earth grids, touch and step voltage, lightning risk.", "js": ["earthgrid", "lightning"], "py": ["analysis/(earth_grid.*|grounding_.*|lightning_risk.*)"]},
     {"id": "prot", "name": "Protection and curves", "text": "Time-current curves, breaker settings, cascading, equipment duty, interlocking.", "js": ["tcc", "tripunit", "cascading", "vendor-(trip-units.*|cascading)", "sequence", "interlocking", "control-sim"], "py": ["analysis/(cascading.*|cb_settings|duty_check|ct_model|pt_model)"]},
     {"id": "cable", "name": "Cables", "text": "Cable library, cable sizing, conduit and raceway fill.", "js": ["cable.*", "conduit", "iec-60364-data"], "py": ["analysis/(cable_sizing|iec_60364.*|conductor_temp|raceway)"]},
     {"id": "board", "name": "Distribution boards", "text": "Circuit schedules, board drawings, metering and controls.", "js": ["db.*", "schedule.*", "ga"], "py": ["analysis/(db_circuit_check|load_diversity)"]},
@@ -15,7 +15,7 @@
     {"id": "build", "name": "Building services design", "text": "Automatic circuits, fire detection and fire zones on floor plans.", "js": ["plan-(bd.*|circuits|firezones)"], "py": ["analysis/building_circuits"]},
     {"id": "rooms", "name": "Site, rooms and walls", "text": "Site setup, rooms, walls and spaces that the building tools share.", "js": ["site-wizard", "space.*", "plan-(space|walls|walldetect|roomdetect)", "room.*"], "py": []},
     {"id": "plan", "name": "Plan drawing", "text": "The plan canvas, drawing tools, layers, images and DXF import and export.", "js": ["plan.*"], "py": ["analysis/(plan_dxf.*|dxf_worker)", "routes/(plan_.*)"]},
-    {"id": "net", "name": "Network studies", "text": "Load flow, stability, motors, harmonics and planning studies.", "js": ["lfstudy", "opf", "contingency", "capplace", "filtersizing", "flicker", "freqscan", "hostingcapacity", "timeseries", "reliability", "transient", "voltage-stability", "dynmotor", "case.*", "analysemenu", "studyoptions", "stale-results"], "py": ["analysis/(.*loadflow.*|optimal_powerflow|contingency|capacitor_placement|filter_sizing|flicker|frequency_scan|harmonics|hosting_capacity|reliability|transient_stability|voltage_stability|.*motor_starting|network_reduction|study_manager|changeover|offpage)"]},
+    {"id": "net", "name": "Network studies", "text": "Load flow, stability, motors, harmonics and planning studies.", "js": ["lfstudy", "opf", "contingency", "capplace", "filtersizing", "flicker", "freqscan", "hostingcapacity", "timeseries", "reliability", "transient", "voltage-stability", "dynmotor", "case.*", "analysemenu", "studyoptions", "stale-results"], "py": ["analysis/(.*loadflow.*|optimal_powerflow|contingency|capacitor_placement|filter_sizing|flicker|frequency_scan|harmonics|hosting_capacity|reliability|transient_stability|voltage_stability|.*motor_starting|network_(reduction|parts)|study_manager|changeover|offpage)"]},
     {"id": "fault", "name": "Faults and arc flash", "text": "Short-circuit currents and arc flash energy, AC and DC.", "js": [], "py": ["analysis/(fault.*|.*arcflash|dc_shortcircuit)"]},
     {"id": "sld", "name": "Single line diagram", "text": "Drawing the network: symbols, wires, properties, result boxes and sheets.", "js": ["canvas", "sidebar", "wiring", "arrange", "components", "symbols", "shapes", "annotations", "minimap", "contextmenu", "properties", "propwindow", "templates", "voltage", "sldexport", "sheetprint", "drawingset", "resultview", "verification-.*"], "py": []},
     {"id": "cost", "name": "Quantities and prices", "text": "Bill of quantities, rate library and quoted projects.", "js": ["boq", "quantities", "rates", "quote"], "py": []},
@@ -101,6 +101,14 @@
     "analysis/loadflow.py": "Load flow",
     "auth.py": "Sign-in and access checks",
     "mcp_server.py": "Tools for AI assistants (MCP)"
+  },
+  "planned": {
+    "/analysis/retic-mv-design": "The engine and its tests are ready. The Auto layout screen for it is not built yet (backlog 119).",
+    "/reports/deliverables": "The engine and its tests are ready. The dialog that makes the parts is not built yet (backlog 118)."
+  },
+  "kept": {
+    "DELETE /plan-images/{image_id}": "The only way to erase one stored plan image.",
+    "DELETE /user-libraries/default-rates": "The only way to erase a user's saved default rates."
   },
   "data": {
     "components": "Parts on the single line (with all their properties)",
