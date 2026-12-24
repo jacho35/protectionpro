@@ -468,14 +468,14 @@ Result panels, the issues list, proposed fixes, reports and drawing export.
 | File | What it is | Used by | Uses, outside the core |
 |---|---|---|---|
 | `compliance.js` | Compliance Report Engine | 3 files | `components.js`, `cascading.js`, `deliverables.js` |
-| `deliverables.js` | Build deliverables (Output ▸ Build deliverables…) | 23 files | `lightws.js`, `lightreport.js`, `dbdrawing.js`, `ga.js`, `dbmeters.js`, `boq.js`, `resultspanel.js`, `issues.js` and 13 more |
+| `deliverables.js` | Build deliverables (Output ▸ Build deliverables…) | 24 files | `lightws.js`, `lightreport.js`, `dbdrawing.js`, `ga.js`, `dbmeters.js`, `boq.js`, `resultspanel.js`, `issues.js` and 13 more |
 | `dxfwriter.js` | Turns a page's SVG drawing into DXF (via the server's ezdxf writer, R2010, millimetres, y up) | 7 files | `analysis/drawing_dxf.py` |
 | `fixes.js` | A proposed fix on an issue, and Fix all with review | 2 files | `issues.js`, `dbschedule.js`, `schedules.js`, `analysis/fixes.py` |
 | `issues.js` | One list of everything that fails or needs attention | 15 files | `resultspanel.js`, `overview.js`, `retic.js`, `streetlight.js`, `fixes.js`, `stale-results.js`, `components.js`, `lightws.js` and 12 more |
 | `overview.js` | Is this project OK? | 6 files | `issues.js`, `retic.js`, `streetlight.js`, `dbfeeders.js`, `roadlight.js`, `roadplan.js`, `resultspanel.js`, `plan-solar.js` and 14 more |
 | `reports.js` | Templates, Comparison, Settings Schedule | 2 files | `dbdrawing.js`, `deliverables.js`, `cases.js`, `casesmanager.js`, `analysis/pdf_reports.py` |
 | `resultspanel.js` | Results panel on the single line | 25 files | `dynmotor.js`, `transient.js`, `sequence.js`, `contingency.js`, `voltage-stability.js`, `timeseries.js`, `opf.js`, `hostingcapacity.js` and 16 more |
-| `vectorpdf.js` | SVG pages into a jsPDF document as vector graphics | 3 files |  |
+| `vectorpdf.js` | SVG pages into a jsPDF document as vector graphics | 3 files | `deliverables.js` |
 | `analysis/deliverables_pack.py` | Build deliverables: one PDF from the project's separately made parts | 2 files |  |
 | `analysis/drawing_dxf.py` | Drawing DXF export | 2 files |  |
 | `analysis/fixes.py` | Proposed fixes for failing checks, and Fix all | 2 files | `analysis/db_circuit_check.py` |

@@ -124,3 +124,25 @@ const VectorPDF = {
     return new Promise(res => Project._rasterizeSVG(svg, w, h, scale, (canvas) => res(canvas)));
   },
 };
+
+// The PDFs' built-in fonts know the Windows-1252 characters only: one other character (≤, Ω, →) and jsPDF writes the whole
+// line as broken text. Every text of every export passes here; the embedded fonts keep their characters.
+const PdfText = {
+  MAP: { '≤': '<=', '≥': '>=', '≠': '<>', '≈': '~', '→': '->', '←': '<-', '↔': '<->', '⇒': '=>', '−': '-', 'Ω': 'ohm', 'Ω': 'ohm', 'Δ': 'd', '√': 'sqrt', '∞': 'inf', 'φ': 'phi', 'ϕ': 'phi', 'π': 'pi', 'θ': 'theta', 'μ': 'µ', 'Σ': 'Sum ', '∑': 'Sum ',
+    '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4', 'ₙ': 'n', '▸': '>', '▶': '>', '✓': 'OK', '✔': 'OK', '✗': 'x', '✕': 'x', '⚠': '!', '\u2009': ' ', '\u202f': ' ', '\u2011': '-' },
+  EXTRA: '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ',
+  clean(s) {
+    return String(s).replace(/[^\x00-\xff]/gu, c => (this.EXTRA.includes(c) ? c : this.MAP[c] != null ? this.MAP[c] : ''));
+  },
+  _any(t) { return Array.isArray(t) ? t.map(x => this._any(x)) : typeof t === 'string' ? this.clean(t) : t; },
+  install(J) {
+    if (!J || !J.API || !Array.isArray(J.API.events) || J.API._ppText) return;
+    J.API._ppText = true;
+    J.API.events.push(['preProcessText', (a) => {
+      const m = a.mutex || {}, f = m.fonts && m.fonts[m.activeFontKey];
+      if (f && f.encoding === 'Identity-H') return;
+      a.text = this._any(a.text);
+    }]);
+  },
+};
+if (typeof window !== 'undefined' && window.jspdf) PdfText.install(window.jspdf.jsPDF);

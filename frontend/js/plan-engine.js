@@ -361,9 +361,66 @@ const PlanEngine = {
   // On screen every label is queued, then placed by priority: the selected item's, then plant, then
   // rooms and cables, then everything else. A label that would land on one already placed is left
   // out; zoom in and it has room. The export sheets draw their labels straight away (no queue).
-  _lbl(ctx, text, x, y, prio) {
+  _lbl(ctx, text, x, y, prio, at) {
+    if (this._sq) { this._sq.push({ text, x, y, prio, at, font: ctx.font, fill: ctx.fillStyle, align: ctx.textAlign, base: ctx.textBaseline, alpha: ctx.globalAlpha, n: this._sq.length }); return; }
     if (!this._lq) { ctx.fillText(text, x, y); return; }
     this._lq.push({ text, x, y, prio, font: ctx.font, fill: ctx.fillStyle, align: ctx.textAlign, base: ctx.textBaseline, alpha: ctx.globalAlpha, n: this._lq.length });
+  },
+  // The labels of a sheet to issue. Boards first, then room names (in lines, moved or made smaller to stay in the room), then
+  // the refs of the fittings on the free side of their symbol. A ref with no free side is left out. Returns how many were.
+  _flushSheet(ctx, glyphs, W) {
+    const q = this._sq || []; this._sq = null;
+    q.sort((a, b) => a.prio - b.prio || a.n - b.n);
+    const put = [], pad = 1 / this.view.zoom, hit = (r, L) => L.some(p => r.x0 < p.x1 && r.x1 > p.x0 && r.y0 < p.y1 && r.y1 > p.y0);
+    const miss = l => (l.x >= W.minX && l.x <= W.maxX && l.y >= W.minY && l.y <= W.maxY ? 1 : 0);   // names on another part of the floor do not count
+    let out = 0;
+    const box = (cx, cy, w, h) => ({ x0: cx - w / 2 - pad, x1: cx + w / 2 + pad, y0: cy - h / 2 - pad, y1: cy + h / 2 + pad });
+    const text = (l, lines, cx, cy, fpx) => {
+      ctx.font = l.font.replace(/[\d.e-]+px/, fpx + 'px'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.globalAlpha = l.alpha;
+      lines.forEach((t, i) => { const y = cy + (i - (lines.length - 1) / 2) * fpx * 1.15; ctx.lineJoin = 'round'; ctx.lineWidth = fpx * 0.28; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.strokeText(t, cx, y); ctx.fillStyle = l.fill; ctx.fillText(t, cx, y); });
+    };
+    for (const l of q) {
+      if (l.alpha <= 0.01) continue;
+      const f0 = parseFloat((l.font.match(/([\d.e-]+)px/) || [0, 11])[1]); ctx.font = l.font;
+      const wid = t => ctx.measureText(t).width;
+      if (l.at && l.at.room) {
+        const P = l.at.room, xs = P.map(p => p.x), ys = P.map(p => p.y), X0 = Math.min(...xs), X1 = Math.max(...xs), Y0 = Math.min(...ys), Y1 = Math.max(...ys);
+        const words = l.text.trim().split(/\s+/), forms = [[l.text.trim()]];
+        for (let k = 1; k < words.length; k++) forms.push([words.slice(0, k).join(' '), words.slice(k).join(' ')]);
+        if (words.length > 2) forms.push(words);
+        const inside = r => [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]].every(([x, y]) => this._pointInPoly({ x, y }, P));
+        let best = null;
+        for (const k of [1, 0.85, 0.7]) {
+          for (const clear of [true, false]) {
+            for (const L of forms) {
+              const w = Math.max(...L.map(wid)) * k, h = L.length * f0 * k * 1.15; if (w > X1 - X0 || h > Y1 - Y0) continue;
+              for (let i = 0; i <= 80 && !best; i++) {
+                const cx = i ? X0 + (X1 - X0) * ((i - 1) % 9 + 1) / 10 : l.x, cy = i ? Y0 + (Y1 - Y0) * (Math.floor((i - 1) / 9) + 1) / 10 : l.y, r = box(cx, cy, w, h);
+                if (inside(r) && !hit(r, put) && !(clear && hit(r, glyphs))) best = { L, cx, cy, r, f: f0 * k };
+              }
+              if (best) break;
+            }
+            if (best) break;
+          }
+          if (best) break;
+        }
+        if (!best) { out += miss(l); continue; }
+        put.push(best.r); text(l, best.L, best.cx, best.cy, best.f); continue;
+      }
+      const w = wid(l.text), h = f0, g = l.at && l.at.half, cy0 = l.base === 'middle' ? l.y : l.base === 'bottom' ? l.y - h / 2 : l.y + h / 2, cx0 = l.align === 'left' ? l.x + w / 2 : l.align === 'right' ? l.x - w / 2 : l.x;
+      const c = [[cx0, cy0]];
+      if (g) { const { x, y } = l.at, d = g + 2 / this.view.zoom; c.push([x, y - d - h / 2], [x + d + w / 2, y], [x - d - w / 2, y], [x + d + w / 2, y + d], [x - d - w / 2, y + d], [x + d + w / 2, y - d], [x - d - w / 2, y - d]); }
+      if (l.at && l.at.path) {                                     // a cable's name goes along its own longest run that has room
+        const S = l.at.path.slice(1).map((b, i) => [l.at.path[i], b]).map(([a, b]) => [a, b, Math.hypot(b.x - a.x, b.y - a.y)]).sort((a, b) => b[2] - a[2]).slice(0, 4), d = 2 / this.view.zoom; c.length = 0;
+        for (const [a, b] of S) for (const t of [0.5, 0.35, 0.65, 0.2, 0.8]) { const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t; if (Math.abs(b.x - a.x) >= Math.abs(b.y - a.y)) c.push([x, y - d - h / 2]); else c.push([x + d + w / 2, y], [x - d - w / 2, y]); }
+      }
+      let p = c.find(([x, y]) => { const r = box(x, y, w, h); return !hit(r, put) && !hit(r, glyphs); });
+      if (!p && l.prio <= 1) p = c.find(([x, y]) => !hit(box(x, y, w, h), put)) || c[0];      // a board always has its name
+      if (!p) { out += miss(l); continue; }
+      put.push(box(p[0], p[1], w, h)); text(l, [l.text], p[0], p[1], f0);
+    }
+    ctx.globalAlpha = 1;
+    return out;
   },
   _flushLabels(ctx) {
     const q = this._lq; this._lq = null;
@@ -626,7 +683,7 @@ const PlanEngine = {
     ctx.font = `${fpx}px system-ui, sans-serif`;
     ctx.fillStyle = this._cssVar('--plan-label', '#334155');
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    this._lbl(ctx, (rm.name || '') + size, c.x, c.y, selected ? 0 : 2);
+    this._lbl(ctx, (rm.name || '') + size, c.x, c.y, selected ? 0 : 2, perim || outdoor ? null : { room: rm.points });
     ctx.restore();
   },
 
@@ -715,7 +772,7 @@ const PlanEngine = {
       if (sub) {   // a substation's name sits above its top-left corner (the dimensions are below it, the rotate handle above the middle)
         const b = PlanSubstation.bounds(el); ctx.font = `600 ${12 / this.view.zoom}px system-ui, sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
         this._lbl(ctx, el.name, el.x - b.hx, el.y - b.hy - 3 / this.view.zoom, selected ? 0 : 1);
-      } else this._lbl(ctx, el.name, el.x, el.y + half + 2 / this.view.zoom, selected ? 0 : plant ? 1 : 3);
+      } else this._lbl(ctx, el.name, el.x, el.y + half + 2 / this.view.zoom, selected ? 0 : plant ? 1 : 3, { half, x: el.x, y: el.y });
       if (el.type === 'load') {
         ctx.font = `${9 / this.view.zoom}px system-ui, sans-serif`;
         this._lbl(ctx, `${PlanLoads.kw(el)} kW`, el.x, el.y + half + 2 / this.view.zoom + fpx, selected ? 0 : 3);
@@ -785,7 +842,7 @@ const PlanEngine = {
       ctx.font = `${fpx}px system-ui, sans-serif`;
       ctx.fillStyle = this._routeColor(r);
       ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-      this._lbl(ctx, label, mid.x, mid.y - 3 / this.view.zoom, selected ? 0 : 2);
+      this._lbl(ctx, label, mid.x, mid.y - 3 / this.view.zoom, selected ? 0 : 2, { path: r.points });
     }
     ctx.restore();
   },
@@ -992,7 +1049,8 @@ const PlanEngine = {
     if (typeof PlanDxfImport !== 'undefined') PlanDxfImport.draw(ctx, zoom, worldRect, { dark: false, fg: '#1f2937' });
     // Markup, same z-order as the screen (no selection/tool overlay)
     if (typeof PlanMvNet !== 'undefined') PlanMvNet._export = true;   // no hover dimming on a sheet
-    this._lq = null;   // sheets draw every label (the screen's declutter queue is not used)
+    this._lq = null;   // the screen's declutter queue is not used: an image export draws every label, a sheet to issue places them (_flushSheet)
+    this._sq = this._clean ? [] : null; let left = 0;
     for (const rm of (pm.rooms || [])) this._drawRoom(ctx, rm, false);
     if (typeof PlanWalls !== 'undefined') PlanWalls.draw(ctx, zoom, { noSel: true });
     if (typeof WifiWS !== 'undefined' && WifiWS.exportHeat()) WifiWS.draw(ctx, zoom);   // Heatmap on sheet / PNG exports (WiFi tab setting)
@@ -1007,8 +1065,13 @@ const PlanEngine = {
     if (typeof WifiWS !== 'undefined' && WifiWS.ownsMarker(true)) WifiWS.drawMarkers(ctx, zoom, new Set());
     for (const tx of pm.texts) this._drawText(ctx, tx, false);
     for (const m of pm.measurements) this._drawMeasurement(ctx, m, false);
+    if (this._sq) {
+      const G = []; for (const e of pm.elements) { if (this._emphasis('visibleElementTypes', e.type, e) <= 0.01) continue; const h = this.glyphHalf(e.type, e.props, e); G.push({ x0: e.x - h, x1: e.x + h, y0: e.y - h, y1: e.y + h }); }
+      left = this._flushSheet(ctx, G, worldRect);
+    }
+    return left;
     } finally {
-      this._clean = false; if (typeof PlanLayers !== 'undefined') PlanLayers.also = null;
+      this._clean = false; this._sq = null; if (typeof PlanLayers !== 'undefined') PlanLayers.also = null;
       if (typeof PlanMvNet !== 'undefined') PlanMvNet._export = false;
       ctx.restore();
       this.view = savedView;
