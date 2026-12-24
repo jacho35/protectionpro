@@ -15,6 +15,7 @@ const Deliverables = {
   DPI: 200, DPI_LOW: 120, // floor plan pictures; the lower one when the pack is too big
   SCALES: [20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000],
   LEGEND_MM: 62,
+  PARTS: [[0, 'One sheet per floor'], [50, 'In parts at 1:50'], [100, 'In parts at 1:100'], [200, 'In parts at 1:200']], OVERLAP_MM: 10,
   ALSO: ['bd_db'],        // on every sheet: the boards the circuits run to
   PRICES: [['none', 'Quantities only'], ['both', 'Material and labour'], ['supply', 'Material only'], ['install', 'Labour only']],
   CODES: { b_power: 'PWR', b_circuits: 'CCT', b_lighting: 'LTG', b_containment: 'CON', b_elv: 'ELV', b_control: 'CTL', b_earthing: 'EAR',
@@ -25,6 +26,7 @@ const Deliverables = {
     const c = AppState.deliverables && typeof AppState.deliverables === 'object' ? AppState.deliverables : (AppState.deliverables = {});
     if (!c.off || typeof c.off !== 'object') c.off = {};
     if (!this.PRICES.some(p => p[0] === c.price)) c.price = 'none';      // rates never go out unless asked for
+    if (!this.PARTS.some(p => p[0] === c.planScale)) c.planScale = 0;
     if (!Array.isArray(c.revisions)) c.revisions = [];
     return c;
   },
@@ -58,7 +60,7 @@ const Deliverables = {
           return this.capture(() => LightReport.export(o));
         } },
       { id: 'findings', group: 'Design report', title: 'Open findings', note: () => 'Everything that fails, needs a check or is out of date', why: lib, make: () => this._findingsPdf() },
-      { id: 'plans', group: 'Drawings', title: 'Floor plans', note: () => { const n = this.sheets().length; return `${n} A3 sheet${n === 1 ? '' : 's'}: one per floor and layer`; },
+      { id: 'plans', group: 'Drawings', title: 'Floor plans', note: () => { const n = this.sheets().length; return this.cfg().planScale ? `A3, ${n} floor and layer drawing${n === 1 ? '' : 's'}, in parts when one sheet is too small` : `${n} A3 sheet${n === 1 ? '' : 's'}: one per floor and layer`; }, detail: true,
         why: () => (this.sheets().length ? '' : 'Nothing is drawn on the plan.'), make: ctx => this._plans(ctx) },
       { id: 'dbsld', group: 'Drawings', title: 'Board single lines', note: () => `${boards().length} board${boards().length === 1 ? '' : 's'}`,
         why: () => (boards().length ? '' : 'No distribution boards.'), make: () => this.capture(() => DBDrawing.exportSheet(true)) },
@@ -176,6 +178,13 @@ const Deliverables = {
   },
   // The smallest standard scale that puts `w` x `h` metres inside `W` x `H` mm.
   scaleFor(w, h, W, H) { return this.SCALES.find(N => w * 1000 / N <= W && h * 1000 / N <= H) || Math.ceil(Math.max(w * 1000 / W, h * 1000 / H) / 1000) * 1000; },
+  // The parts of a drawing of `ww` x `wh` metres at 1:`N`: [{ col, row, cols, rows, x, y }], x and y the centre of each part in mm from the
+  // centre of the drawing. Neighbours overlap by OVERLAP_MM. One part when it fits.
+  partsOf(ww, wh, N, W, H) {
+    const n = (len, S) => (len <= S ? 1 : Math.ceil((len - this.OVERLAP_MM) / (S - this.OVERLAP_MM))), w = ww * 1000 / N, h = wh * 1000 / N, cols = n(w, W), rows = n(h, H), out = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) out.push({ col: c, row: r, cols, rows, x: (c - (cols - 1) / 2) * (W - this.OVERLAP_MM), y: (r - (rows - 1) / 2) * (H - this.OVERLAP_MM) });
+    return out;
+  },
   // Every floor's background pictures and DXF drawings, fetched before anything is drawn. Resolves false when some did not come.
   async _backgrounds() {
     const start = AppState.planMarkup.activeFloorId, X = typeof PlanDxfImport !== 'undefined' ? PlanDxfImport : null, want = new Set();
@@ -212,13 +221,16 @@ const Deliverables = {
       for (const sh of this.sheets()) {
         AppState.switchFloor(sh.floor.id); if (typeof PlanDxfImport !== 'undefined') PlanDxfImport.syncFloor();
         let wr = PlanEngine.exportWorldRect(0.02); const f = PlanEngine.factor(); if (!wr) continue; const crop = pm.cropBox && pm.cropBox.w > 1 && pm.cropBox.h > 1;
-        const ww = wr.maxX - wr.minX, wh = wr.maxY - wr.minY, N = f ? this.scaleFor(ww * f, wh * f, D.w, D.h) : null;
-        const mm = N ? f * 1000 / N : Math.min(D.w / ww, D.h / wh), w = crop ? ww * mm : D.w, h = crop ? wh * mm : D.h, cv = document.createElement('canvas');   // mm on paper per plan px
-        // the whole drawing area, so a name at the edge of the plan is not cut off (a plan with a crop box shows the crop only)
-        if (!crop) { const cx = (wr.minX + wr.maxX) / 2, cy = (wr.minY + wr.maxY) / 2; wr = { minX: cx - w / mm / 2, maxX: cx + w / mm / 2, minY: cy - h / mm / 2, maxY: cy + h / mm / 2 }; }
-        cv.width = Math.round(w * dpmm); cv.height = Math.round(h * dpmm); const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
-        PlanEngine.renderExport(x, wr, mm * dpmm, { layerId: sh.layer.id, px: ctx.dpi / 127, also: this.ALSO, clean: true });
-        shots.push({ sh, N, w, h, img: cv.toDataURL('image/jpeg', 0.88), legend: this._legendRows(sh).map(r => Object.assign(r, r.el ? { pic: this._symbol(r.el) } : {})) });
+        const ww = wr.maxX - wr.minX, wh = wr.maxY - wr.minY, ask = this.cfg().planScale, fit = f ? this.scaleFor(ww * f, wh * f, D.w, D.h) : null, cut = f && ask && fit > ask && !crop, N = cut ? ask : fit;
+        const mm = N ? f * 1000 / N : Math.min(D.w / ww, D.h / wh), w = crop ? ww * mm : D.w, h = crop ? wh * mm : D.h;   // mm on paper per plan px
+        const legend = this._legendRows(sh).map(r => Object.assign(r, r.el ? { pic: this._symbol(r.el) } : {})), cx = (wr.minX + wr.maxX) / 2, cy = (wr.minY + wr.maxY) / 2;
+        for (const part of cut ? this.partsOf(ww * f, wh * f, N, D.w, D.h) : [{ cols: 1, rows: 1, x: 0, y: 0 }]) {
+          // the whole drawing area, so a name at the edge of the plan is not cut off (a plan with a crop box shows the crop only)
+          const px = cx + part.x / mm, py = cy + part.y / mm, r = crop ? wr : { minX: px - w / mm / 2, maxX: px + w / mm / 2, minY: py - h / mm / 2, maxY: py + h / mm / 2 }, cv = document.createElement('canvas');
+          cv.width = Math.round(w * dpmm); cv.height = Math.round(h * dpmm); const x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
+          const left = PlanEngine.renderExport(x, r, mm * dpmm, { layerId: sh.layer.id, px: ctx.dpi / 127, also: this.ALSO, clean: true });
+          shots.push({ sh, N, w, h, part, left, img: cv.toDataURL('image/jpeg', 0.88), legend });
+        }
       }
     } finally {
       if (others === undefined) delete pm.settings.layerOthers; else pm.settings.layerOthers = others;
@@ -229,8 +241,8 @@ const Deliverables = {
     const out = [];
     for (let i = 0; i < shots.length; i++) {
       const s = shots[i], y = s.sh.layer, doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3', compress: true }); VectorPDF.registerFonts(doc);
-      const nn = String(s.sh.no).padStart(2, '0'), no = y.drawingNo ? `${y.drawingNo}${pm.floors.length > 1 ? '-' + nn : ''}` : `${d.projectNumber || 'DWG'}-E-${this.CODES[y.id] || 'GEN'}-${nn}`;
-      const svg = SheetPrint._svgRoot(L), title = `${s.sh.floor.name}: ${y.name}`;
+      const P = s.part, many = P.cols * P.rows > 1, at = many ? P.row * P.cols + P.col : 0, nn = String(s.sh.no).padStart(2, '0'), no0 = y.drawingNo ? `${y.drawingNo}${pm.floors.length > 1 ? '-' + nn : ''}` : `${d.projectNumber || 'DWG'}-E-${this.CODES[y.id] || 'GEN'}-${nn}`, no = many ? `${no0}-${at + 1}` : no0;
+      const svg = SheetPrint._svgRoot(L), title = `${s.sh.floor.name}: ${y.name}${many ? `, part ${at + 1} of ${P.cols * P.rows}` : ''}`;
       svg.innerHTML = SheetPrint._frameSVG(L) + SheetPrint._titleBlockSVG(L, { titleBlock: 'formal', paper: 'a3', landscape: true }, { title, sub: s.N ? `Scale 1:${s.N} on A3` : 'Not to scale: the plan has no scale set', no: i + 1, dwgNo: no, scale: s.N ? `1:${s.N}` : 'NTS' }, info);
       await VectorPDF.draw(doc, svg, L.pw, L.ph);
       doc.addImage(s.img, 'JPEG', D.x + (D.w - s.w) / 2, D.y + (D.h - s.h) / 2, s.w, s.h);
@@ -247,6 +259,15 @@ const Deliverables = {
       doc.text(doc.splitTextToSize(this.t(r.text), 36).slice(0, 2), x + 14, q + 4.2); if (r.n) doc.text(String(r.n), x + this.LEGEND_MM - 2, q + 4.2, { align: 'right' });
       q += 9;
     }
+    const P = s.part || { cols: 1, rows: 1 }, note = [], many = P.cols * P.rows > 1;
+    if (many) note.push('Counts are for the whole floor.');
+    if (s.left) note.push(`${s.left} name${s.left === 1 ? ' is' : 's are'} left out where there is no room.`);
+    if (many) {                                                    // which part of the floor this is
+      const bw = Math.min(12, 48 / P.cols), bh = bw * 0.66; q += 3;
+      for (let r = 0; r < P.rows; r++) for (let c = 0; c < P.cols; c++) { const on = r === P.row && c === P.col, n = String(r * P.cols + c + 1); doc.setDrawColor(27, 31, 36); doc.setLineWidth(0.25); doc.setFillColor(on ? 27 : 255, on ? 31 : 255, on ? 36 : 255); doc.rect(x + 4 + c * bw, q + r * bh, bw, bh, 'FD'); doc.setTextColor(on ? 255 : 27, on ? 255 : 31, on ? 255 : 36); doc.text(n, x + 4 + (c + 0.5) * bw, q + (r + 0.5) * bh + 1, { align: 'center' }); }
+      doc.setTextColor(27, 31, 36); q += P.rows * bh + 2;
+    }
+    if (note.length) { const T = doc.splitTextToSize(note.join(' '), this.LEGEND_MM - 8); doc.text(T, x + 4, q + 4); q += T.length * 3.6 + 2; }
     if (s.N) {                                                     // a bar to measure against, right at any print size
       const m = [1, 2, 5, 10, 20, 50, 100, 200, 500].filter(v => v * 1000 / s.N <= 50).pop() || 1, w = m * 1000 / s.N; q += 5;
       doc.setDrawColor(27, 31, 36); doc.setFillColor(27, 31, 36); doc.setLineWidth(0.25); doc.rect(x + 4, q, w / 2, 1.6, 'F'); doc.rect(x + 4, q, w, 1.6);
@@ -313,7 +334,8 @@ const Deliverables = {
     if (!this._ov) return; const e = escHtml, c = this.cfg(), S = this.sections(), ro = AppState.readOnly;
     const row = s => { let why; try { why = s.why(); } catch (x) { console.error('Deliverables:', s.id, x); why = 'This section could not be read.'; } const sub = why || (s.note && s.note()) || '';
       return `<label class="lrp-zone${why ? ' off' : ''}"><input type="checkbox" data-dlv-sec="${e(s.id)}"${e(why ? ' disabled' : c.off[s.id] ? '' : ' checked')}><span><b>${e(s.title)}</b>${sub ? `<small>${e(sub)}</small>` : ''}</span></label>${s.price && !why
-        ? `<label class="dlv-price">Prices in the bill <select data-dlv-price>${this.PRICES.map(([v, t]) => `<option value="${e(v)}"${c.price === v ? ' selected' : ''}>${e(t)}</option>`).join('')}</select></label>` : ''}`; };
+        ? `<label class="dlv-price">Prices in the bill <select data-dlv-price>${this.PRICES.map(([v, t]) => `<option value="${e(v)}"${c.price === v ? ' selected' : ''}>${e(t)}</option>`).join('')}</select></label>` : ''}${s.detail && !why
+        ? `<label class="dlv-price">Detail <select data-dlv-scale>${this.PARTS.map(([v, t]) => `<option value="${e(v)}"${c.planScale === v ? ' selected' : ''}>${e(t)}</option>`).join('')}</select></label>` : ''}`; };
     const rev = (r, i) => `<tr>${[['rev', 'Rev', 5], ['date', 'Date', 11], ['desc', 'Description', 26], ['by', 'By', 6]].map(([k, t, w]) => `<td><input type="text" size="${e(w)}" data-dlv-rev="${e(i)}" data-k="${e(k)}" value="${e(r[k] || '')}" aria-label="${e(t)} ${e(i + 1)}"></td>`).join('')}<td><button type="button" class="btn-small" data-dlv="revdel" data-i="${e(i)}" aria-label="Remove revision ${e(i + 1)}">&times;</button></td></tr>`;
     this._ov.innerHTML = `<div class="modal-content lrp-content"><div class="modal-header"><h3 id="dlv-title">Build deliverables</h3><button type="button" class="modal-close" data-dlv="close" aria-label="Close">&times;</button></div>
       <div class="lrp-body"><div class="lrp-col"><div class="lrp-head"><b>Sections</b><span><button type="button" class="lw-link" data-dlv="all">All</button> · <button type="button" class="lw-link" data-dlv="none">None</button></span></div>
@@ -350,6 +372,7 @@ const Deliverables = {
     const t = ev.target, c = this.cfg();
     if (t.dataset.dlvSec) { if (t.checked) delete c.off[t.dataset.dlvSec]; else c.off[t.dataset.dlvSec] = true; this._buttons(); }
     else if (t.hasAttribute('data-dlv-price')) c.price = t.value;
+    else if (t.hasAttribute('data-dlv-scale')) { c.planScale = Number(t.value) || 0; }
     else if (t.hasAttribute('data-dlv-calc')) c.calc = t.checked;
     else if (t.dataset.dlvRev) { const r = c.revisions[+t.dataset.dlvRev]; if (r) r[t.dataset.k] = t.value.trim(); }
     else return;

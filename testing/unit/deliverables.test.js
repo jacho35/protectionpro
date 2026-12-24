@@ -35,4 +35,18 @@ assert.strictEqual(D.scaleFor(9000, 100, 315, 210), 29000);
 // rates are never printed unless chosen, whatever the file says
 assert.strictEqual(D.cfg().price, 'none'); ctx.AppState.deliverables = { price: 'everything' }; assert.strictEqual(D.cfg().price, 'none');
 assert.strictEqual(D.t('In ≥ 5 – “ok” 2.5 mm² Ω …'), 'In >= 5 - "ok" 2.5 mm² ohm ...');
+// a floor in parts: one part when it fits, else overlapping parts that cover the whole drawing
+assert.strictEqual(D.partsOf(30, 20, 100, 318, 220).length, 1);
+const parts = D.partsOf(75, 24, 100, 318, 220); assert.strictEqual(parts.length, 6);
+assert(parts[0].x - 159 <= -375 && parts[2].x + 159 >= 375); assert.strictEqual(parts[1].x - parts[0].x, 308);
+assert.strictEqual(D.cfg().planScale, 0); ctx.AppState.deliverables = { planScale: 77 }; assert.strictEqual(D.cfg().planScale, 0);
+// the bill reads what a fitting is from its props
+vm.runInContext(J('rates.js').replace(/^const Rates/m, 'var Rates'), ctx);
+const k = (type, props) => ctx.Rates.planElementItem({ type, props }).key;
+assert.strictEqual(k('bd_socket', { outlets: 'single', weatherproof: true }), 'EQ-SOCKET-SINGLE-WP'); assert.strictEqual(k('bd_socket', { outlets: 'double' }), 'EQ-SOCKET-DOUBLE');
+assert.strictEqual(k('bd_light', { kind: 'batten' }), 'EQ-LIGHT-BATTEN'); assert.strictEqual(k('bd_switch', { gangs: '2', kind: '2way' }), 'EQ-SWITCH-2G-2WAY');
+assert.strictEqual(ctx.Rates.planElementItem({ type: 'bd_light', kind: 'wall' }).key, 'EQ-LIGHT-WALL');      // the catalogue passes them flat
+// characters the built-in PDF fonts do not have
+vm.runInContext(J('vectorpdf.js').replace(/^const PdfText/m, 'var PdfText'), ctx);
+assert.strictEqual(ctx.PdfText.clean('Ib ≤ In → 2.5 mm² – 10 Ω •'), 'Ib <= In -> 2.5 mm² – 10 ohm •');
 console.log('ok   deliverables: sheets, scales and prices');

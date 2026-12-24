@@ -208,7 +208,7 @@ const PlanUI = {
     const rows = [], groups = []; let source = '';
     if (domain === 'building' && typeof AppState.components !== 'undefined' && PLAN_DEFS.sldLinkTypes) {
       source = 'From the single line';
-      const linkedSld = new Set(pm.elements.filter(e => e.sldId).map(e => e.sldId));
+      const linkedSld = new Set(AppState.planAllElements().filter(e => e.sldId).map(e => e.sldId));   // on any floor
       for (const c of AppState.components.values()) {
         if (!PLAN_DEFS.sldLinkTypes[c.type] || c.type === 'bus' || linkedSld.has(c.id)) continue;
         const t = PLAN_DEFS.sldLinkTypes[c.type];

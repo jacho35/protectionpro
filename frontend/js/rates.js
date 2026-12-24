@@ -139,21 +139,22 @@ const Rates = {
     const def = (typeof PLAN_DEFS !== 'undefined' && PLAN_DEFS.element(el.type)) || null;
     const base = el.type.replace(/^bd_/, '');
     const name = def ? def.name : el.type;
+    const v = (k) => (el.props && el.props[k] != null && el.props[k] !== '' ? el.props[k] : el[k]);   // a drawn item keeps its fields in props; the catalogue passes them flat
     const opt = (key, v) => {
       const f = def && (def.fields || []).find(x => x.key === key);
       const o = f && (f.options || []).find(x => (x.value ?? x) === v);
       return o ? (o.label ?? o) : v;
     };
     if (el.type === 'bd_light') {
-      const k = el.kind || 'ceiling';
+      const k = v('kind') || 'ceiling';
       return { key: 'EQ-LIGHT-' + this.slug(k), desc: `Light fitting — ${opt('kind', k)}` };
     }
     if (el.type === 'bd_socket') {
-      const k = el.outlets || 'double';
-      return { key: 'EQ-SOCKET-' + this.slug(k) + (el.weatherproof ? '-WP' : ''), desc: `Socket outlet — ${opt('outlets', k)}${el.weatherproof ? ', weatherproof' : ''}` };
+      const k = v('outlets') || 'single', wp = !!v('weatherproof');
+      return { key: 'EQ-SOCKET-' + this.slug(k) + (wp ? '-WP' : ''), desc: `Socket outlet — ${opt('outlets', k)}${wp ? ', weatherproof' : ''}` };
     }
     if (el.type === 'bd_switch') {
-      const g = el.gangs || '1', k = el.kind || 'standard';
+      const g = v('gangs') || '1', k = v('kind') || 'standard';
       return { key: `EQ-SWITCH-${g}G-${this.slug(k)}`, desc: `Switch ${g} gang — ${opt('kind', k)}` };
     }
     if (el.type === 'bd_cctv' || el.type === 'cam') {
