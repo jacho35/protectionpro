@@ -36,6 +36,8 @@ docs/                            CODEMAP.md (every file, what it owns), ENGINES.
 ```
 
 **Before changing a file, read its entry in `docs/CODEMAP.md`** (`grep -n '<file>' docs/CODEMAP.md`) — it records the
+
+`docs/MODULE_MAP.md`: which file uses which, and which server address leads to which engine. Generated: after adding, renaming or reconnecting files run `cd testing/module-map && npm install && node build.mjs`. A new file needs a block in `blocks.json` (the script names the files that have none).
 module's ownership rules, invariants and node tests. **Before changing an engine or endpoint, read its section in
 `docs/ENGINES.md`.** Update the entry in the same PR when behaviour changes; a new file gets a new entry.
 

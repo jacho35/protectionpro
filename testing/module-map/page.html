@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ProtectionPro module map</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1c2630;--mut:#5b6875;--line:#d5dce3;--side:#f4f6f8;--out:#0b62b8;--outbg:#e6f0fa;--in:#a8480a;--inbg:#fbeee4;--bad:#a61b1b}
+@media(prefers-color-scheme:dark){:root{--bg:#14191f;--fg:#e3e9ef;--mut:#9ba8b5;--line:#313b46;--side:#1b2129;--out:#74b6f7;--outbg:#1b2e42;--in:#f0a36a;--inbg:#3a271a;--bad:#ff8f8f}}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;font:16px/1.55 system-ui,Arial,sans-serif;background:var(--bg);color:var(--fg)}
+header{display:flex;flex-wrap:wrap;gap:6px 24px;align-items:baseline;padding:14px 24px 0;border-bottom:1px solid var(--line)}h1{font-size:19px;margin:0}header small{color:var(--mut)}
+nav{display:flex;gap:4px;width:100%;overflow-x:auto}nav button{border:0;background:none;color:var(--mut);font:inherit;padding:9px 12px;border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}nav button[aria-selected=true]{color:var(--fg);border-color:var(--out);font-weight:600}
+main{padding:20px 24px 60px}h2{font-size:21px;line-height:1.3;margin:0 0 4px}h3{font-size:16.5px;margin:22px 0 6px}p{margin:6px 0 12px;max-width:75ch}.mut{color:var(--mut)}code{font:.88em ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--out);outline-offset:2px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:28px;align-items:start}.list2{display:grid;grid-template-columns:340px minmax(0,1fr);gap:28px;align-items:start}
+#map{position:relative}#map svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:44px 30px}.rowname{color:var(--mut);font-size:14px;margin:26px 0 6px;position:relative}
+.blk{position:relative;text-align:left;font:inherit;font-size:15px;line-height:1.3;color:var(--fg);background:var(--side);border:1px solid var(--line);border-radius:7px;padding:9px 11px;min-height:64px;cursor:pointer}.blk:hover{border-color:var(--out)}.blk span{display:block;color:var(--mut);font-size:13.5px;margin-top:2px}
+.blk.sel{border:2px solid var(--fg);padding:8px 10px;background:var(--bg);font-weight:600}.blk.sel span{font-weight:400}.blk.o{border-color:var(--out);background:var(--outbg)}.blk.i{border-color:var(--in);background:var(--inbg)}.blk.o.i{border-color:var(--out);background:linear-gradient(90deg,var(--outbg) 50%,var(--inbg) 50%)}.blk.dim{opacity:.5}
+.key{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:14.5px;margin:0 0 4px}.key i{display:inline-block;width:22px;height:0;border-top:3px solid;vertical-align:middle;margin-right:6px}.ko i{border-color:var(--out)}.ki i{border-color:var(--in)}
+aside{border-left:1px solid var(--line);padding-left:24px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+.lnk{border:0;background:none;padding:0;color:var(--out);font:inherit;text-align:left;vertical-align:top;cursor:pointer}.lnk:hover{text-decoration:underline}ul{margin:4px 0 12px;padding-left:20px}li{margin:3px 0}
+details{border-bottom:1px solid var(--line)}summary{cursor:pointer;padding:6px 0}summary b{font-weight:600}details ul{margin-top:0}
+input[type=search]{width:100%;font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--fg)}
+.pick{max-height:calc(100vh - 210px);overflow:auto;margin-top:10px;border-top:1px solid var(--line)}.pick h4{margin:12px 0 2px;font-size:14px;color:var(--mut)}.pick button{display:block;width:100%;text-align:left;border:0;background:none;color:var(--fg);font:inherit;font-size:15px;line-height:1.35;padding:6px 8px;border-radius:5px;cursor:pointer}.pick button:hover{background:var(--side)}.pick button.on{background:var(--outbg)}.pick small{display:block;color:var(--mut);font-size:13px;overflow-wrap:anywhere}
+.flow{list-style:none;padding:0;max-width:760px}.flow>li{border:1px solid var(--line);border-radius:7px;padding:11px 15px;margin:0 0 26px;position:relative}.flow>li:not(:last-child)::after{content:"";position:absolute;left:26px;bottom:-20px;width:0;height:0;border:7px solid transparent;border-top:10px solid var(--mut);border-bottom:0}.flow>li>.mut{font-size:14px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px 14px 7px 0}th{font-weight:600}.wrap{overflow-x:auto}.bad{color:var(--bad)}
+@media(max-width:1100px){.two,.list2{grid-template-columns:minmax(0,1fr)}aside{border:0;padding:0;position:static;max-height:none}.row{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#map svg{display:none}.pick{max-height:300px}main{padding:16px}header{padding:12px 16px 0}}
+</style></head><body>
+<header><h1>ProtectionPro module map</h1><small id="ver"></small><nav role="tablist"></nav></header><main></main>
+<script>
+const M=/*DATA*/null;
+const $=(s,r=document)=>r.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),pl=(n,w,m)=>`${n} ${n===1?w:m||w+'s'}`;
+const main=$('main'),uses=M.files.map(()=>[]),usedBy=M.files.map(()=>[]);M.links.forEach(l=>{uses[l[0]].push(l);usedBy[l[1]].push(l)});
+const bname=i=>M.blocks[i]?M.blocks[i].name:'Not placed',fl=i=>`<button class="lnk" data-file="${i}">${esc(M.files[i].n)}</button>`,fcode=i=>`<code>${esc(M.files[i].f)}</code>`;
+const group=(ids)=>{const g=new Map();ids.forEach(i=>{const b=M.files[i].b;if(!g.has(b))g.set(b,[]);g.get(b).push(i)});return[...g].sort((a,b)=>b[1].length-a[1].length)};
+// block to block: number of links between their files (server addresses handing on are left out)
+const bb=new Map();M.links.forEach(l=>{const a=M.files[l[0]].b,b=M.files[l[1]].b;if(a!==b&&l[3-1]!==2)bb.set(a+'|'+b,(bb.get(a+'|'+b)||0)+1)});
+const ROWS=[['Draw and design on plans',['plan','rooms','build','light','wifi']],['Sites, roads and lines',['retic','road','solar','line','earth']],['The electrical network',['sld','net','fault','prot','cable']],['Results and support',['board','report','cost','account','help']],['Used by almost everything',['core','tools']]];
+const bi=id=>M.blocks.findIndex(b=>b.id===id);
+const TABS=[['map','Map'],['file','Files and impact'],['calc','Follow a calculation'],['data','Project data'],['look','Things to look at']];
+$('#ver').textContent=`Version ${M.version}, drawn from the code on ${M.built}`;
+$('nav').innerHTML=TABS.map(([k,n])=>`<button role="tab" data-tab="${k}">${n}</button>`).join('');
+const go=(...p)=>{location.hash=p.join('/')};
+
+function map(sel){
+  const s=sel?bi(sel):-1,cnt=i=>M.files.filter(f=>f.b===i).length;
+  main.innerHTML=`<div class="two"><section><p>${s<0?'Click a block to see what it uses and what uses it. Each line shows the strongest link of a block.':''}</p><div class="key"${s<0?' hidden':''}><span class="ko"><i></i>${esc(s<0?'':bname(s))} uses</span><span class="ki"><i></i>uses ${esc(s<0?'':bname(s))}</span></div>
+  <div id="map"><svg aria-hidden="true"></svg>${ROWS.map(([n,ids])=>`<div class="rowname">${n}</div><div class="row">${ids.map(id=>{const i=bi(id),o=s>=0&&bb.get(s+'|'+i),q=s>=0&&bb.get(i+'|'+s);return`<button class="blk ${i===s?'sel':s<0?'':(o?'o ':'')+(q?'i ':'')+(!o&&!q?'dim':'')}" data-block="${id}" data-i="${i}">${esc(bname(i))}<span>${pl(cnt(i),'file')}</span></button>`}).join('')}</div>`).join('')}</div></section><aside>${panel(s)}</aside></div>`;
+  lines(s);
+}
+function panel(s){
+  if(s<0){const n=M.files.length;return`<h2>How to read this</h2><p>The app has ${n} code files in ${M.blocks.length} blocks, with ${M.links.length} links between files.</p><p>A link means that one file uses something in another file, or asks the server for one of its calculations.</p><p><strong>App core</strong> and <strong>Shared screen tools</strong> are used by almost everything, so their lines are drawn only when you click them.</p><p class="mut">The page reads the code, not the running app. Links that are made only while the app runs can be missing.</p>`}
+  const side=(out)=>{const r=M.blocks.map((b,i)=>[i,bb.get(out?s+'|'+i:i+'|'+s)||0]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]);
+    return r.map(([i,n])=>{const ls=M.links.filter(l=>l[2]!==2&&M.files[l[0]].b===(out?s:i)&&M.files[l[1]].b===(out?i:s));return`<details><summary><b>${esc(bname(i))}</b> <span class="mut">${pl(n,'link')}</span></summary><ul>${ls.slice(0,60).map(l=>`<li>${fl(l[0])} uses ${fl(l[1])}</li>`).join('')}${ls.length>60?`<li class="mut">and ${ls.length-60} more</li>`:''}</ul></details>`}).join('')||'<p class="mut">Nothing outside this block.</p>'};
+  const fs=M.files.map((f,i)=>i).filter(i=>M.files[i].b===s);
+  return`<h2>${esc(bname(s))}</h2><p>${esc(M.blocks[s].text)}</p><button class="lnk" data-block="">Show the whole map</button><h3>It uses</h3>${side(true)}<h3>Used by</h3>${side(false)}<h3>Its files</h3><ul>${fs.map(i=>`<li>${fl(i)}${M.files[i].s?' <span class="mut">(server)</span>':''}</li>`).join('')}</ul>`;
+}
+function lines(s){
+  const svg=$('#map svg'),box=$('#map').getBoundingClientRect(),el=new Map([...document.querySelectorAll('.blk')].map(b=>[+b.dataset.i,b.getBoundingClientRect()]));if(!svg||getComputedStyle(svg).display==='none')return;
+  let L=[...bb].map(([k,n])=>[...k.split('|').map(Number),n]);
+  if(s<0){L=L.filter(l=>!M.blocks[l[0]].base&&!M.blocks[l[1]].base).sort((a,b)=>b[2]-a[2]);const c={};L=L.filter(l=>(c[l[0]]=(c[l[0]]||0)+1)<=1&&l[2]>=2)}else L=L.filter(l=>l[0]===s||l[1]===s);
+  const css=getComputedStyle(document.documentElement),col={o:css.getPropertyValue('--out'),i:css.getPropertyValue('--in'),n:css.getPropertyValue('--mut')},edge=(r,t)=>{const x=r.left+r.width/2-box.left,y=r.top+r.height/2-box.top,dx=t.left+t.width/2-box.left-x,dy=t.top+t.height/2-box.top-y,k=Math.min((r.width/2+3)/Math.abs(dx||1e-6),(r.height/2+3)/Math.abs(dy||1e-6));return[x+dx*k,y+dy*k]};
+  svg.innerHTML='<defs>'+Object.entries(col).map(([k,c])=>`<marker id="m${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`).join('')+'</defs>'+L.map(([a,b,n])=>{const p=edge(el.get(a),el.get(b)),q=edge(el.get(b),el.get(a)),k=s<0?'n':a===s?'o':'i',mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2,dx=q[0]-p[0],dy=q[1]-p[1],d=Math.hypot(dx,dy)||1,c=Math.min(34,d*.16);return`<path d="M${p[0]} ${p[1]}Q${mx-dy/d*c} ${my+dx/d*c} ${q[0]} ${q[1]}" fill="none" stroke="${col[k]}" stroke-opacity="${s<0?.55:.85}" stroke-width="${Math.min(5,1+Math.log2(n)*.55).toFixed(1)}" marker-end="url(#m${k})"/>`}).join('');
+}
+
+function picker(items,cur,ph,attr){return`<div><input type="search" id="q" placeholder="${ph}" aria-label="${ph}"><div class="pick">${items.map(([g,l])=>`<section><h4>${esc(g)}</h4>${l.map(x=>`<button data-${attr}="${x.id}" class="${String(x.id)===String(cur)?'on':''}" data-t="${esc((x.a+' '+x.b+' '+(x.c||'')).toLowerCase())}">${esc(x.a)}<small>${esc(x.b)}</small></button>`).join('')}</section>`).join('')}</div></div>`}
+function filter(){const q=$('#q');if(!q)return;q.oninput=()=>{const w=q.value.toLowerCase().split(/\s+/).filter(Boolean);document.querySelectorAll('.pick section').forEach(s=>{let n=0;s.querySelectorAll('button').forEach(b=>{b.hidden=!w.every(x=>b.dataset.t.includes(x));n+=!b.hidden});s.hidden=!n})};const on=$('.pick .on');if(on)on.scrollIntoView({block:'center'})}
+
+function file(i){
+  i=i===undefined||i===''?M.files.findIndex(f=>f.f.endsWith('/line-profile.js')):+i;const f=M.files[i];
+  const items=M.blocks.map((b,k)=>[b.name,M.files.map((x,j)=>({id:j,a:x.n,b:x.f,c:x.d,k:x.b})).filter(x=>x.k===k)]);
+  const direct=[...new Set(usedBy[i].map(l=>l[0]))],second=new Set();direct.forEach(d=>usedBy[d].forEach(l=>{if(l[0]!==i&&!direct.includes(l[0]))second.add(l[0])}));
+  const viaCalc=M.calcs.map((c,k)=>[c,k]).filter(([c])=>c.e.some(e=>e[0]===i));
+  const names=(ls)=>{const n=[...new Set(ls.flatMap(l=>l[3]))];return`<span class="mut"><code>${esc(n.slice(0,6).join(', '))}</code>${n.length>6?` and ${n.length-6} more`:''}</span>`};
+  const byBlock=(ids,ls,k)=>group(ids).map(([b,l])=>`<details${ids.length<=14?' open':''}><summary><b>${esc(bname(b))}</b> <span class="mut">${pl(l.length,'file')}</span></summary><ul>${l.map(j=>`<li>${fl(j)} ${names(ls.filter(x=>x[k]===j))}</li>`).join('')}</ul></details>`).join('');
+  main.innerHTML=`<div class="list2">${picker(items,i,'Search files, e.g. sag','file')}<section><h2>${esc(f.n)}</h2><p>${fcode(i)}<br><span class="mut">${f.s?'Runs on the server':'Runs in the browser'}, in the block <button class="lnk" data-block="${M.blocks[f.b]?M.blocks[f.b].id:''}">${esc(bname(f.b))}</button>, ${f.l.toLocaleString('en-ZA')} lines${f.g?', made by a script':''}</span></p><p>${esc(f.d)}</p>
+  <h3>If this file changes</h3>${direct.length?`<p>${pl(direct.length,'file uses','files use')} it directly. ${second.size?`Another ${pl(second.size,'file uses','files use')} those files.`:''}</p>${byBlock(direct,usedBy[i],0)}`:'<p>No other file uses it by name. It starts by itself, or it is opened by the server.</p>'}
+  ${viaCalc.length?`<h3>Calculations it takes part in directly</h3><ul>${viaCalc.map(([c,k])=>`<li><button class="lnk" data-calc="${k}">${esc(c.d)}</button></li>`).join('')}</ul>`:''}
+  <h3>Tests to run</h3>${f.t.length?`<ul>${f.t.map(t=>`<li><code>${esc(t)}</code></li>`).join('')}</ul>`:'<p>No test names this file. Check it by hand in the app.</p>'}
+  <h3>What it uses</h3>${uses[i].length?byBlock([...new Set(uses[i].map(l=>l[1]))],uses[i],1):'<p>No other file.</p>'}</section></div>`;filter();
+}
+
+function calc(k){
+  const study=c=>c.p.startsWith('/api/analysis/'),dflt=M.calcs.findIndex(c=>c.p==='/api/analysis/cable-sizing');k=k===undefined||k===''?dflt:+k;const c=M.calcs[k];
+  const it=(f)=>M.calcs.map((x,j)=>({id:j,a:x.d,b:x.m+' '+x.p,x})).filter(y=>f(y.x));
+  const deep=()=>{const seen=new Set(c.e.map(e=>e[0])),out=[];let lv=[...seen];while(lv.length){const nx=[];lv.forEach(i=>uses[i].forEach(l=>{if(!seen.has(l[1])&&M.files[l[1]].f.startsWith('backend/analysis/')){seen.add(l[1]);out.push(l[1]);nx.push(l[1])}}));lv=nx}return out};
+  const btn=[...new Set(c.from.flatMap(q=>q.s.map(s=>s[0])))],d=deep(),scr=group([...new Set(c.from.map(q=>q.f))]);
+  main.innerHTML=`<div class="list2">${picker([['Calculations',it(study)],['Other server addresses',it(x=>!study(x))]],k,'Search, e.g. arc flash','calc')}<section><h2>${esc(c.d)}</h2><p class="mut">From the button to the engine. The result goes back the same way.</p><ol class="flow">
+  <li><strong>Button</strong><br>${btn.length?btn.map(esc).join(', '):'No single button found: the screen starts it itself, for example after an edit.'}${btn.length>1?'<div class="mut">Buttons that share the same code are listed together.</div>':''}</li>
+  <li><strong>Screen code</strong>${c.from.length?`<ul>${scr.flatMap(([,l])=>l).map(i=>`<li>${fl(i)} <span class="mut"><code>${esc([...new Set(c.from.filter(q=>q.f===i).map(q=>q.fn.replace(/^button:.*/,'button click').replace(/^[\w-]+\.js:/,'')))].join(', '))}</code></span></li>`).join('')}</ul>`:`<br>No screen calls it.${c.tool?' AI tools (MCP) can.':''}`}</li>
+  <li><strong>Server address</strong><br><code>${esc(c.m+' '+c.p)}</code><div class="mut">Answered by ${fl(c.r)}, <code>${esc(c.fn)}</code></div></li>
+  <li><strong>Engine</strong>${c.e.length?`<ul>${c.e.map(e=>`<li>${fl(e[0])} <span class="mut"><code>${esc(e[1].join(', '))}</code></span></li>`).join('')}</ul>`:'<br>None: the server address does the work itself.'}</li>
+  ${d.length?`<li><strong>The engine also relies on</strong><ul>${d.map(i=>`<li>${fl(i)}</li>`).join('')}</ul></li>`:''}</ol></section></div>`;filter();
+}
+
+function data(){
+  const who=(u,w)=>{const l=u.filter(x=>x[1]===w).map(x=>x[0]);return l.length?`<details><summary>${pl(l.length,'file')}</summary><ul>${l.map(i=>`<li>${fl(i)}</li>`).join('')}</ul></details>`:'<span class="mut">none seen</span>'};
+  main.innerHTML=`<h2>Where project data is stored</h2><p>A project is one document. In the browser it is held in memory by ${fl(M.files.findIndex(f=>f.f.endsWith('js/state.js')))}. On saving, it goes to the server and into the <code>projects</code> table. Plan images are stored separately, in <code>plan_images</code>.</p>
+  <h3>What a project holds</h3><p class="mut">Files that change an item only through another file, or through a copy, are counted as "read".</p><div class="wrap"><table><thead><tr><th>Item</th><th>Name in the code</th><th>Changed by</th><th>Read by</th></tr></thead><tbody>${M.data.map(d=>`<tr><td>${esc(d.name)}</td><td><code>${esc(d.key)}</code></td><td>${who(d.users,1)}</td><td>${who(d.users,0)}</td></tr>`).join('')}</tbody></table></div>
+  <h3>Database tables on the server</h3><div class="wrap"><table><thead><tr><th>Table</th><th>Used by</th><th>Fields</th></tr></thead><tbody>${M.tables.map(t=>`<tr><td><code>${esc(t.table)}</code></td><td>${t.users.map(fl).join('<br>')||'<span class="mut">database code only</span>'}</td><td class="mut">${esc(t.columns.join(', '))}</td></tr>`).join('')}</tbody></table></div>
+  <h3>Kept in the browser only</h3><p>Personal settings and the backup copy of unsaved work. They do not move to another computer.</p><div class="wrap"><table><thead><tr><th>Name</th><th>Used by</th></tr></thead><tbody>${M.stores.map(([k,u])=>`<tr><td><code>${esc(k)}</code></td><td>${[...new Set(u)].map(fl).join('<br>')}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function look(){
+  const p=M.problems,ul=a=>`<ul>${a.join('')}</ul>`,sec=(t,why,body,n)=>`<h3>${t}</h3><p>${why}</p>${n?body:'<p class="mut">None found.</p>'}`;
+  main.innerHTML=`<h2>Things to look at</h2><p>Found by reading the code. Only the first list is likely to be a fault. The others are for planning.</p>
+  ${sec('Names that do not exist','The code uses a name that no file declares. If that line runs without a check first, it fails.',ul(p.unknown.map(u=>`<li>${fl(u.file)}, line ${u.lines.join(', ')}: <code>${esc(u.name)}</code></li>`)),p.unknown.length)}
+  ${sec('Calls to addresses the server does not have','The screen asks for something the server cannot answer.',ul(p.lost.map(u=>`<li>${fl(u.file)}: <code>${esc(u.url)}</code></li>`)),p.lost.length)}
+  ${sec('Unused files','No other file uses them, and they do not start by themselves.',ul(p.unused.map(i=>`<li>${fl(i)}</li>`)),p.unused.length)}
+  ${sec('Files the main page does not load','They may belong to another page.',ul(p.notLoaded.map(i=>`<li>${fl(i)} ${fcode(i)}</li>`)),p.notLoaded.length)}
+  ${sec('Server addresses that no screen calls','They may be for other programs, or left over.',ul(p.uncalled.map(i=>`<li><button class="lnk" data-calc="${i}">${esc(M.calcs[i].d)}</button> <code>${esc(M.calcs[i].m+' '+M.calcs[i].p)}</code></li>`)),p.uncalled.length)}
+  ${sec('Circular links on the server','Files that need each other. These load the other file late, so they work, but a change in one can affect the whole group.',ul(p.lateLoops.map(c=>`<li>${c.map(fl).join(', ')}</li>`)),p.lateLoops.length)}
+  ${sec('Circular links in the browser',`${p.screenLoop} browser files can reach each other in a circle. This is how the app is built: all scripts share one space. ${p.pairCount} pairs of files in different blocks use each other directly. The closest pairs:`,ul(p.pairs.map(q=>`<li>${fl(q.a)} and ${fl(q.b)} <span class="mut">${q.n} shared names</span></li>`)),p.pairs.length)}
+  ${sec('Very large files','More than 2,000 lines, and written by hand. Large files are harder to change safely.',`<div class="wrap"><table style="max-width:760px"><tbody>${p.large.map(i=>`<tr><td>${fl(i)}</td><td>${fcode(i)}</td><td>${M.files[i].l.toLocaleString('en-ZA')} lines</td></tr>`).join('')}</tbody></table></div>`,p.large.length)}`;
+}
+function show(){const [t,a]=location.hash.slice(1).split('/'),k=TABS.some(x=>x[0]===t)?t:'map';document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===k));({map,file,calc,data,look})[k](a);if(k!=='map')scrollTo(0,0)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-tab],[data-block],[data-file],[data-calc]');if(!b)return;const d=b.dataset;if(d.tab)go(d.tab);else if(d.file!==undefined)go('file',d.file);else if(d.calc!==undefined)go('calc',d.calc);else if(d.block)go('map',b.classList.contains('sel')?'':d.block);else go('map')});
+addEventListener('hashchange',show);let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if($('#map'))show()},150)});show();
+</script></body></html>
