@@ -337,4 +337,20 @@ ok('deleting a room takes the walls only it had; the wall shared with a neighbou
   assert.strictEqual(pm().rooms.length, 1); assert(!b.open, 'B still closed'); near(m2(b), 3.77 * 3, 1e-6);
 });
 
+
+// Two apartments back to back: their L-shaped halls end at each other across the dividing wall. The hall's outline used to
+// fail to offset (a short corner piece facing nothing), so it got no walls and the two halls became one room.
+ok('fromRooms: an L-shaped hall round a bathroom keeps its walls', () => {
+  const R = { Living: [[0, 0], [350, 0], [350, 720], [0, 720]], Hall: [[361, 0], [501, 0], [501, 249], [920, 249], [920, 349], [361, 349]], Bath: [[512, 0], [732, 0], [732, 238], [512, 238]],
+    Laundry: [[743, 0], [920, 0], [920, 238], [743, 238]], 'Bed 1': [[361, 360], [651, 360], [651, 720], [361, 720]], 'Bed 2': [[662, 360], [920, 360], [920, 720], [662, 720]] };
+  for (const m of [0, 1]) for (const [n, pts] of Object.entries(R)) pm().rooms.push({ id: `${m}${n}`, name: `${m} ${n}`, points: pts.map(([x, y]) => ({ x: m ? 943 + 920 - x : x, y })) });
+  const area = new Map(pm().rooms.map(r => [r.name, m2(r)]));
+  W.fromRooms(pm().rooms.slice(), { tExt: 0.23, tInt: 0.11, fin: 0 });
+  assert.strictEqual(pm().rooms.length, 12);
+  for (const r of pm().rooms) near(m2(r), area.get(r.name), 0.06, r.name);
+  // the dividing wall runs past the end of the two halls (y 2.49 to 3.49 m), not only past the rooms beside them
+  const mid = pm().walls.some(w => { const p = W.node(w.a), q = W.node(w.b); return Math.abs(p.x - 931.5) < 2 && Math.abs(q.x - 931.5) < 2 && Math.min(p.y, q.y) < 299 && Math.max(p.y, q.y) > 299; });
+  assert(mid, 'no wall between the two halls');
+});
+
 console.log(`${n} passed`);

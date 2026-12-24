@@ -7,7 +7,7 @@ from typing import Optional
 from pydantic import BaseModel, field_validator
 from ._http import content_disposition
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.orm import Session
 from ..models.database import get_db, Project
 from ..models.schemas import ProjectData
@@ -274,7 +274,9 @@ def build_deliverables(req: DeliverablesRequest):
         buf, toc = build_pack(req.projectName, req.parts, req.projectDetails, req.revisions)
     except PackError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return StreamingResponse(
-        buf, media_type="application/pdf",
+    # In one piece: StreamingResponse walks a BytesIO line by line, and a 20 MB pack is so many "lines" that the
+    # reply outlasted the client's 60 s limit.
+    return Response(
+        buf.getvalue(), media_type="application/pdf",
         headers={"Content-Disposition": content_disposition(f"{req.projectName}_deliverables", "pdf"),
                  "X-Pack-Pages": str(toc[-1]["first_page"] + toc[-1]["pages"] - 1)})

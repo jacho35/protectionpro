@@ -696,7 +696,7 @@ const PlanWalls = {
         const pj = piece[j], a = (j - 1 + meta.length) % meta.length, b = (j + 1) % meta.length;
         const ma = meta[a] && piece[a].edge === pj.edge ? meta[a] : null, mb = meta[b] && piece[b].edge === pj.edge ? meta[b] : null;
         if (pj.len <= maxGap + tol && ma && mb) meta[j] = { gap: Math.min(ma.gap, mb.gap) };
-        else if (pj.len <= tol && (ma || mb)) meta[j] = { gap: (ma || mb).gap };   // a sliver at the end of a shared edge (rooms not quite the same length)
+        else if ((ma || mb) && pj.len <= (ma || mb).gap + tol) meta[j] = { gap: (ma || mb).gap };   // the end of a shared edge: a sliver, or the thickness of the wall that meets it at an inside corner (an L-shaped hall round a bathroom)
       }
       // 2) each piece's wall: half the gap out to the shared centreline, or an outside wall
       const tOf = (m, k) => {
@@ -719,8 +719,10 @@ const PlanWalls = {
         return null;
       };
       const wm = meta.map(tOf);
-      const off = this.offsetPoly(pts, wm.map(w => -w.d));
-      if (!off) return;
+      let off = this.offsetPoly(pts, wm.map(w => -w.d));
+      // never leave a room without walls: with none of its own, it and its neighbour become one room
+      if (!off) { const d = Math.min(...wm.map(w => w.d)); off = this.offsetPoly(pts, wm.map(() => -d)); }
+      if (!off) off = { pts: pts.map(q => ({ ...q })), src: pts.map((q, k) => k) };
       const op = off.pts, n = op.length, mine = [];
       for (let k = 0; k < n; k++) {
         // output edge k (point k → k + 1) lies on input edge src[k]; src -1 = the step between pieces i − 1 and i (i = src[k + 1])
