@@ -650,10 +650,12 @@ const Components = {
       }
     }
 
-    // 3. Check for swing bus (load flow only — the backend auto-promotes a
-    // utility-connected bus, and fault-only studies don't need one)
+    // 3. Check for swing bus (load flow only, fault-only studies don't need one).
+    // A connected utility is the reference whatever the buses are labelled, so
+    // the warning is only for a network without one (generators, inverters).
     const swingBus = buses.find(b => b.props.bus_type === 'Swing');
-    if (!swingBus) {
+    const grid = [...AppState.components.values()].some(c => c.type === 'utility' && [...AppState.wires.values()].some(w => w.fromComponent === c.id || w.toComponent === c.id));
+    if (!swingBus && !grid) {
       warnings.push({ type: 'warning', msg: 'No Swing bus defined. Load flow will auto-select a slack bus; set one bus to "Swing" for deterministic results.', compId: null });
     }
 

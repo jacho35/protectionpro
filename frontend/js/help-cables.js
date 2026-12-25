@@ -121,6 +121,7 @@ $$\text{single-phase (B.52.2, 76 A):}\ I_z=76\times0.609=\mathbf{46.3\ A}\qquad 
 <p>$I_z$ is the derated installed ampacity of the way's cable (see <a href="#" data-help="cable-ampacity">Installed ampacity</a>). The design chain of IEC 60364-4-43 §433.1 is</p>
 $$I_b\ \le\ I_n\ \le\ I_z$$
 <p>Fail if $I_b>I_n$ or $I_n>I_z$; warning if $I_n>0.9I_z$ (little margin for future derating). $I_b$ is the way's design current from its load: $\dfrac{S}{\sqrt3\,U_{LL}}$ three-phase or $\dfrac{S}{U_{ph}}$ single-phase.</p>
+<p><strong>Grouping:</strong> left blank, every way of the board counts as bunched together. Set to 1 circuit, each way is taken to run on its own; a way that would fail with a second circuit beside it says so, and the Issues list counts them.</p>
 
 <h4>2 · Voltage drop</h4>
 <p>A single-phase way is a two-conductor loop, so it doubles; a three-phase way uses the $\sqrt3$ line-to-line form. With $z_{eff}=r\cos\varphi+x\sin\varphi$ (lagging, default $\cos\varphi=0.9$):</p>
