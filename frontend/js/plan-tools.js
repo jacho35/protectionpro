@@ -346,6 +346,9 @@ PlanTools.register({
       // next item here" cycle only happens on a click that does not move (onUp), so the second press never switches to a cable underneath
       const selIn = !e.shiftKey ? stack.find(id => PlanMarkup.selectedIds.has(id) && (PlanMarkup.findEntityById(id) || {}).kind === 'element') : null;
       if (selIn) { this._drag = { kind: 'element', el: PlanMarkup.findEntityById(selIn).item, moved: false, cycle: { pt: { x: pt.x, y: pt.y }, stack } }; return; }
+      // the same for a whole crossing that is selected: a press on it drags it, a click picks the next item here
+      const xs = !e.shiftKey && typeof PlanCrossings !== 'undefined' ? (PlanCrossings.selectedGroup() || (PlanMarkup.selectedIds.size === 1 ? pm.crossings.filter(c => PlanMarkup.selectedIds.has(c.id) && PlanCrossings.members(c).length === 1) : [])) : [];
+      if (xs.length && xs.some(c => stack.includes(c.id))) { this._drag = { kind: 'crossmove', c: xs[0], last: { x: pt.x, y: pt.y }, moved: false, cm: typeof PlanCrossMove !== 'undefined' && !e.altKey ? PlanCrossMove.begin(xs) : null, cycle: { pt: { x: pt.x, y: pt.y }, stack } }; return; }
       const id = this._tieBreak(pt, stack);
       if (e.shiftKey) { PlanMarkup.toggleSelect(id); return; }
       if (!PlanMarkup.selectedIds.has(id)) PlanMarkup.selectOnly(id);
@@ -362,7 +365,8 @@ PlanTools.register({
           if (again && PlanCrossings.selectedGroup()) PlanMarkup.selectOnly(found.item.id); else PlanMarkup.setSelection(m.map(c => c.id));
         }
         this._lastXPick = { x: pt.x, y: pt.y };
-        this._drag = { kind: 'crossmove', c: found.item, last: { x: pt.x, y: pt.y }, moved: false };
+        const cm = typeof PlanCrossMove !== 'undefined' && !e.altKey && !e.shiftKey ? (PlanCrossings.selectedGroup() || (PlanMarkup.selectedIds.size === 1 && m.length === 1 ? m : null)) : null;      // the whole crossing alone: its runs and trench go along (Alt: the ducts only)
+        this._drag = { kind: 'crossmove', c: found.item, last: { x: pt.x, y: pt.y }, moved: false, cm: cm ? PlanCrossMove.begin(cm) : null };
       }
       return;
     }
@@ -425,7 +429,8 @@ PlanTools.register({
     if (this._drag.kind === 'crossmove') {                                              // the whole crossing (and the selection) by the pointer's step, unsnapped so it keeps its shape
       const dx = pt.x - this._drag.last.x, dy = pt.y - this._drag.last.y; if (!dx && !dy) return;
       if (!this._drag.moved && Math.hypot(pt.x - this._downWorld.x, pt.y - this._downWorld.y) < 3 / PlanEngine.view.zoom) return;   // a click, not a drag
-      this._moveSelection(dx, dy, null); this._drag.last = { x: pt.x, y: pt.y }; this._drag.moved = true; PlanEngine.requestDraw({ fg: true }); return;
+      if (this._drag.cm) PlanCrossMove.drag(this._drag.cm, pt, this._downWorld); else this._moveSelection(dx, dy, null);
+      this._drag.last = { x: pt.x, y: pt.y }; this._drag.moved = true; PlanEngine.requestDraw({ fg: true }); return;
     }
     if (this._drag.kind === 'groupend') {                                                // the centre line's end moves; every duct is laid again along it
       const q = PlanTools.snap(pt, { ignoreIds: new Set(this._drag.list.map(c => c.id)) }), D = this._drag;
@@ -490,7 +495,9 @@ PlanTools.register({
     }
     if (this._drag && !this._drag.moved && this._drag.cycle) {                          // a click (no drag) on the selected part: pick the next item here
       const c = this._drag.cycle, id = this._tieBreak(c.pt, c.stack); this._drag = null;
-      if (!PlanMarkup.selectedIds.has(id) || PlanMarkup.selectedIds.size > 1) PlanMarkup.selectOnly(id);
+      const xc = (AppState.planMarkup.crossings || []).find(x => x.id === id), xm = xc ? PlanCrossings.members(xc) : [];
+      if (xm.length > 1 && !PlanMarkup.selectedIds.has(id)) PlanMarkup.setSelection(xm.map(x => x.id));
+      else if (!PlanMarkup.selectedIds.has(id) || PlanMarkup.selectedIds.size > 1) PlanMarkup.selectOnly(id);
       this._maybeTapDrawer(pt); return;
     }
     if (this._drag && this._drag.moved && this._drag.kind === 'wallnode') { PlanWalls.endNode(this._drag); this._drag = null; this._maybeTapDrawer(pt); return; }
@@ -500,6 +507,7 @@ PlanTools.register({
     if (this._drag && this._drag.moved && this._drag.kind === 'element' && typeof PlanMvErf !== 'undefined') {   // minisubs moved into an erf supplied at MV
       PlanMvErf.afterPlaced([...PlanMarkup.selectedIds].map(id => PlanMarkup.findEntityById(id)).filter(f => f && f.kind === 'element').map(f => f.item).concat([this._drag.el]));
     }
+    if (this._drag && this._drag.moved && this._drag.cm) { const R = PlanCrossMove.end(this._drag.cm); PlanCrossMove.toast(R); PlanEngine.requestDraw({ fg: true }); if (!R.moved) this._drag.moved = false; }
     if (this._drag && this._drag.moved) { PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps(); }
     this._drag = null;
     this._maybeTapDrawer(pt);
@@ -540,6 +548,7 @@ PlanTools.register({
     const add = (id) => { if (!out.includes(id)) out.push(id); };
     if (typeof PlanFireZones !== 'undefined') { const tg = PlanFireZones.tagAt(pt); if (tg) add(tg.id); }   // a fire zone's name tag lies on top of everything
     for (const el of PlanEngine.findElementsAt(pt, 0)) add(el.id);
+    for (const c of PlanEngine.findCrossingsAt(pt)) add(c.id);                            // over a road the crossing comes before the cables in it (they always cover it); click again for a cable
     for (const h of PlanEngine.findRoutesAt(pt)) add(h.route.id);
     for (const el of PlanEngine.findElementsAt(pt)) add(el.id);
     for (const t of PlanEngine.findTrenchesAt(pt)) add(t.id);
