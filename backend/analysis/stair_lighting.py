@@ -1,4 +1,4 @@
-"""Staircase lighting — the light on the treads and landings of a straight or half-landing stair.
+"""Staircase lighting — the light on the treads and landings of a straight, half-landing or three-flight stair.
 
 A stair room is one floor's part of a stairwell. The well is built as it stands:
 every step a solid block, the landings slabs, and the flights of the storey
@@ -23,9 +23,12 @@ Local frame: u along the first flight going up, v to its left; the outline's
 extent along u and v is the well. Half landing: the first flight runs along one
 side, the second comes back along the other, `turn` says which way one turns
 going up. A storey has `risers` risers; a half-landing stair splits them in two
-(the first flight takes the odd one). Balustrades and handrails are not modelled.
+(the first flight takes the odd one). Three flights: up one side, a quarter
+landing, `mid` risers across the far end, a second quarter landing, back along
+the other side, round an open well; the outer flights share the other risers
+(the first takes the odd one) and 0 = `mid` worked out from the well. Balustrades and handrails are not modelled.
 
-Request (a room of /room-lighting with `stair`): { type:'half'|'straight',
+Request (a room of /room-lighting with `stair`): { type:'half'|'straight'|'three', mid,
 turn:'left'|'right', dir (deg CCW from +x, up the first flight), risers, going,
 width, start (depth of the floor landing), waist, slab, standard, levels:[{ z,
 up (height to the next floor, 0 = top), ceilH, here, luminaires:[…as a room…],
@@ -52,7 +55,7 @@ class Stair:
     """The shape of one stairwell in its local frame."""
 
     def __init__(self, s: dict, P: np.ndarray, name: str):
-        self.type = "straight" if s.get("type") == "straight" else "half"
+        self.type = s.get("type") if s.get("type") in ("straight", "three") else "half"
         self.dir = _f(s.get("dir"), 0.0)
         a = math.radians(self.dir)
         self.cu, self.su = math.cos(a), math.sin(a)
@@ -65,31 +68,53 @@ class Stair:
         self.left = s.get("turn") != "right"
         self.waist = min(max(_f(s.get("waist"), 0.15), 0.02), 0.5)
         self.slab = min(max(_f(s.get("slab"), 0.2), 0.02), 0.6)
-        half = self.type == "half"
-        self.n1 = int(math.ceil(self.n / 2)) if half else self.n
-        self.n2 = self.n - self.n1
-        wmax = self.Lv / 2.0 if half else self.Lv
+        two, three = self.type != "straight", self.type == "three"        # two: a flight up each side
         w = _f(s.get("width"), 0.0)
-        self.w = w if w > 0 else (wmax - 0.05 if half else wmax)
+        self.nm = 0                                       # risers of the flight across the end
+        if three:
+            self.nm, w = self._across(int(round(_f(s.get("mid"), 0.0))), w, name)
+        self.n1 = int(math.ceil((self.n - self.nm) / 2)) if two else self.n
+        self.n2 = self.n - self.nm - self.n1              # the flight that comes back
+        wmax = self.Lv / 2.0 if two else self.Lv
+        self.w = w if w > 0 else (wmax - 0.05 if two else wmax)
         if self.w > wmax + 0.02:
             raise ValueError(f"{name}: a flight of {self.w:.2f} m does not fit, the stairwell is {self.Lv:.2f} m wide")
         self.w = min(self.w, wmax)
         run = (self.n1 - 1) * self.g
         st = _f(s.get("start"), 0.0)
-        self.start = st if st > 0 else (self.Lu - run) / 2.0
+        far = self.Lu - run - self.w                      # three flights: the one across is as wide as the others, if the floor landing allows it
+        self.start = st if st > 0 else far if three and far >= self.w else (self.Lu - run) / 2.0
         self.end = self.start + run                       # where the first flight meets its upper landing
         if self.start < 0.3 or self.Lu - self.end < 0.3:
             raise ValueError(f"{name}: {self.n1 - 1} goings of {self.g * 1000:.0f} mm are {run:.2f} m long, "
                              f"too long with the landings for a stairwell of {self.Lu:.2f} m")
-        self.back = self.end - (self.n2 - 1) * self.g if half else self.start   # where the second flight arrives
+        self.back = self.end - (self.n2 - 1) * self.g if two else self.start   # where the last flight arrives
         # v ranges of the flights
-        if not half:
+        if not two:
             m = (self.Lv - self.w) / 2.0
             self.va, self.vb = (m, m + self.w), None
         elif self.left:
             self.va, self.vb = (0.0, self.w), (self.Lv - self.w, self.Lv)
         else:
             self.va, self.vb = (self.Lv - self.w, self.Lv), (0.0, self.w)
+        self.q = (self.Lv - (self.nm - 1) * self.g) / 2.0 if three else 0.0     # length of a quarter landing across the end
+
+    def _across(self, mid, w, name):
+        """Risers of the flight across the end and the width of the side flights."""
+        if self.n < 6:
+            raise ValueError(f"{name}: a three-flight stair needs at least 6 risers")
+        most = self.n - 4                                 # two risers at least in each side flight
+        if mid <= 0 and w > 0:
+            mid = min(int(math.floor((self.Lv - 2 * w) / self.g + 1e-6)) + 1, most)
+        elif mid <= 0:
+            mid = min(max(int(round(self.n / 3)), 2), most)
+            while mid > 2 and (self.Lv - (mid - 1) * self.g) / 2.0 < 0.9:
+                mid -= 1
+        mid = min(max(mid, 2), most)
+        room = (self.Lv - (mid - 1) * self.g) / 2.0
+        if (w if w > 0 else 0.3) > room + 1e-6:
+            raise ValueError(f"{name}: two side flights and {mid - 1} goings of {self.g * 1000:.0f} mm across do not fit, the stairwell is {self.Lv:.2f} m wide")
+        return mid, (w if w > 0 else room)
 
     def _turned(self, P):
         P = np.asarray(P, float)
@@ -101,12 +126,16 @@ class Stair:
 
     # ── walking surfaces ──
     def steps(self, up):
-        """Treads of a storey `up` high: (u0, u1, v0, v1, top above the floor, +1 / −1 the way it climbs)."""
+        """Treads of a storey `up` high: (u0, u1, v0, v1, top above the floor, the way it climbs (du, dv), riser number)."""
         r, out = up / self.n, []
         for k in range(1, self.n1):
-            out.append((self.start + (k - 1) * self.g, self.start + k * self.g, *self.va, k * r, 1))
+            out.append((self.start + (k - 1) * self.g, self.start + k * self.g, *self.va, k * r, (1, 0), k))
+        for k in range(1, self.nm):
+            a, b = self.q + (k - 1) * self.g, self.q + k * self.g
+            out.append((self.end, self.Lu, *((a, b) if self.left else (self.Lv - b, self.Lv - a)), (self.n1 + k) * r, (0, 1 if self.left else -1), self.n1 + k))
         for k in range(1, self.n2):
-            out.append((self.end - k * self.g, self.end - (k - 1) * self.g, *self.vb, (self.n1 + k) * r, -1))
+            j = self.n1 + self.nm + k
+            out.append((self.end - k * self.g, self.end - (k - 1) * self.g, *self.vb, j * r, (-1, 0), j))
         return out
 
     def landings(self, arrive):
@@ -118,32 +147,48 @@ class Stair:
             L.append((self.start, self.back, *self.vb))
         return L
 
-    def half(self, up):
-        return (self.end, self.Lu, 0.0, self.Lv, self.n1 * up / self.n) if self.type == "half" else None
+    def mids(self, up):
+        """The landings between floors: (u0, u1, v0, v1, top above the floor, riser number)."""
+        r = up / self.n
+        if self.type == "half":
+            return [(self.end, self.Lu, 0.0, self.Lv, self.n1 * r, self.n1)]
+        if self.type != "three":
+            return []
+        lo, hi = (0.0, self.q), (self.Lv - self.q, self.Lv)
+        k = self.n1 + self.nm
+        return [(self.end, self.Lu, *(lo if self.left else hi), self.n1 * r, self.n1), (self.end, self.Lu, *(hi if self.left else lo), k * r, k)]
+
+    def part_name(self, k):
+        if k == 0:
+            return "Landing"
+        if self.type == "half" and k == self.n1:
+            return "Half landing"
+        if self.type == "three" and k in (self.n1, self.n1 + self.nm):
+            return "First quarter landing" if k == self.n1 else "Second quarter landing"
+        return f"Tread {k}"
 
     def walk(self, u, v, up, arrive):
-        """Height of the walking surface above the floor (nan = open well) and its part: 0 floor landing,
-        1… the treads in climbing order, −1 the half landing."""
+        """Height of the walking surface above the floor (nan = open well) and its part: 0 the floor landing,
+        else the number of the riser that leads to the tread or landing."""
         z = np.full(np.shape(u), np.nan)
         part = np.zeros(np.shape(u), int)
         for a, b, c, d in self.landings(arrive):
             m = (u >= a - _EPS) & (u <= b + _EPS) & (v >= c - _EPS) & (v <= d + _EPS)
             z[m] = 0.0
         if up > 0:
-            for i, (a, b, c, d, t, _) in enumerate(self.steps(up)):
+            for a, b, c, d, t, _, k in self.steps(up):
                 m = (u >= a) & (u < b) & (v >= c - _EPS) & (v <= d + _EPS)
-                z[m], part[m] = t, i + 1
-            h = self.half(up)
-            if h:
-                m = (u >= h[0]) & (v >= h[2] - _EPS) & (v <= h[3] + _EPS)
-                z[m], part[m] = h[4], -1
+                z[m], part[m] = t, k
+            for a, b, c, d, t, k in self.mids(up):
+                m = (u >= a) & (u <= b + _EPS) & (v >= c - _EPS) & (v <= d + _EPS)
+                z[m], part[m] = t, k
         return z, part
 
     def cells(self, up, arrive, step):
         """Every tread and landing in equal cells of its own: rows (u0, u1, v0, v1, z above the floor)."""
         rects = [(*q, 0.0) for q in self.landings(arrive)]
         if up > 0:
-            rects += [t[:5] for t in self.steps(up)] + ([self.half(up)] if self.type == "half" else [])
+            rects += [t[:5] for t in self.steps(up) + self.mids(up)]
         out = []
         for a, b, c, d, z in rects:
             nu, nv = max(int(math.ceil((b - a) / step - 1e-6)), 1), max(int(math.ceil((d - c) / step - 1e-6)), 1)
@@ -204,29 +249,30 @@ def _blocks(st: Stair, levels, zb):
             continue
         r = L["up"] / st.n
         wv = st.waist * math.hypot(r, st.g) / st.g        # the waist measured upright
-        h = st.half(L["up"])
-        if h:
+        for h in st.mids(L["up"]):
             slab(h[0], h[1], h[2], h[3], z + h[4])
-        for u0, u1, v0, v1, t, s in st.steps(L["up"]):
+        for u0, u1, v0, v1, t, (du, dv), _ in st.steps(L["up"]):
             top, bot = z + t, z + t - r - wv
             box(u0, u1, v0, v1, bot, top)
             cu, cv, hu, hv = (u0 + u1) / 2, (v0 + v1) / 2, (u1 - u0) / 2, (v1 - v0) / 2
-            front, rear = (u0, u1) if s > 0 else (u1, u0)
+            along = hu if du else hv                      # half the going
+            side = (0, hv, 0) if du else (hu, 0, 0)       # half the width, as a vector
+            at = lambda s, zz: (cu + s * du * along, cv + s * dv * along, zz)
             rect((cu, cv, top), (0, 0, 1), (hu, 0, 0), (0, hv, 0))
-            rect((front, cv, top - r / 2), (-s, 0, 0), (0, hv, 0), (0, 0, r / 2))
+            rect(at(-1, top - r / 2), (-du, -dv, 0), side, (0, 0, r / 2))
             if bot > 1e-3:
                 rect((cu, cv, bot), (0, 0, -1), (hu, 0, 0), (0, hv, 0))
             lo, hi = max(bot, 0.0), max(bot + r, 0.0)
             if hi - lo > 1e-3:
-                rect((rear, cv, (lo + hi) / 2), (s, 0, 0), (0, hv, 0), (0, 0, (hi - lo) / 2))
-            lo = max(bot, 0.0)
+                rect(at(1, (lo + hi) / 2), (du, dv, 0), side, (0, 0, (hi - lo) / 2))
             for k in (-1, 1):
-                rect((cu, cv + k * hv, (lo + top) / 2), (0, k, 0), (hu, 0, 0), (0, 0, (top - lo) / 2))
+                c, n, e = ((cu, cv + k * hv), (0, k, 0), (hu, 0, 0)) if du else ((cu + k * hu, cv), (k, 0, 0), (0, hv, 0))
+                rect((*c, (lo + top) / 2), n, e, (0, 0, (top - lo) / 2))
     return boxes, rects
 
 
 def _mesh(room, rects, rho):
-    """The seen faces of the steps and slabs as patches; what lies in a wall or against another block is left out."""
+    """The faces of the steps and slabs as patches (`_cut` takes away what lies against another block)."""
     def run(cs, add):
         size = max(cs, 0.42)
         for c, n, eu, ev in rects:
@@ -235,9 +281,44 @@ def _mesh(room, rects, rho):
             U, V = np.meshgrid((np.arange(nu) + 0.5) / nu * 2 - 1, (np.arange(nv) + 0.5) / nv * 2 - 1)
             p = c[None, :] + U.ravel()[:, None] * eu[None, :] + V.ravel()[:, None] * ev[None, :]
             q = p + n[None, :] * 1e-2
-            keep = RL._pip(room.P, q[:, 0], q[:, 1]) & (q[:, 2] > 0) & (q[:, 2] < room.H) & ~RL._in_boxes(room, q[:, 0], q[:, 1], q[:, 2])
+            keep = RL._pip(room.P, q[:, 0], q[:, 1]) & (q[:, 2] > 0) & (q[:, 2] < room.H)
             if keep.any():
                 add(p[keep], n, lu * lv / (nu * nv), rho["f"] if n[2] > 0.5 else rho["c"] if n[2] < -0.5 else rho["w"], 3, eu / nu, ev / nv, 0)
+    return run
+
+
+def _cut(room, k=12):
+    """Patches cut to what the steps and slabs leave open. A slab across a wall hides part of a wall patch: judged by its
+    middle alone the patch would stay whole or go whole, and the strip just above a landing went with it. Each patch is
+    sampled k x k; what is open above and below a slab becomes a patch of its own, with its true area."""
+    def run(pos, nrm, area, rho, kind, du, dv, src):
+        t = (np.arange(k) + 0.5) / k * 2.0 - 1.0
+        U, V = np.meshgrid(t, t)                          # rows along dv, columns along du
+        q = pos[:, None, None, :] + U[None, :, :, None] * du[:, None, None, :] + V[None, :, :, None] * dv[:, None, None, :]
+        w = q + nrm[:, None, None, :] * 1e-2
+        free = ~RL._in_boxes(room, w[..., 0], w[..., 1], w[..., 2])
+        idx, P, M, A, DU, DV = [], [], [], [], [], []
+
+        def put(i, p, m, a, eu, ev):
+            idx.append(i); P.append(p); M.append(m); A.append(a); DU.append(eu); DV.append(ev)
+
+        for i in range(len(pos)):
+            f = free[i]
+            if f.all():
+                put(i, pos[i], pos[i], area[i], du[i], dv[i])
+                continue
+            rows = np.flatnonzero(f.any(axis=1))
+            for g in np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1) if len(rows) else []:
+                part = f[g[0]:g[-1] + 1]
+                c = np.flatnonzero(part.any(axis=0))
+                mid = pos[i] + ((c[0] + c[-1] + 1) / k - 1.0) * du[i] + ((g[0] + g[-1] + 1) / k - 1.0) * dv[i]
+                pts = q[i, g[0]:g[-1] + 1][part]
+                near = pts[((pts - pts.mean(axis=0)) ** 2).sum(axis=1).argmin()]      # an open point stands for the patch
+                full = part[:, c[0]:c[-1] + 1].all()
+                put(i, mid if full else near, mid, area[i] * part.sum() / k ** 2, du[i] * (c[-1] - c[0] + 1) / k, dv[i] * (g[-1] - g[0] + 1) / k)
+        i = np.array(idx)
+        room.mid = np.array(M)
+        return np.array(P), nrm[i], np.array(A), rho[i], kind[i], np.array(DU), np.array(DV), src[i]
     return run
 
 
@@ -310,8 +391,10 @@ def _reflected(room, S, pts, nrm, chunk=200, m=6):
             continue
         whole = part(p[i], q[i], pos[j], pn[j], area[j], B[j], pos[j])
         ii, jj = np.repeat(i, len(U)), np.repeat(j, len(U))
-        c = pos[jj] + np.tile(U, len(i))[:, None] * du[jj] + np.tile(V, len(i))[:, None] * dv[jj]
-        fine = part(p[ii], q[ii], c, pn[jj], area[jj] / len(U), B[jj], c).reshape(len(i), len(U)).sum(axis=1)
+        c = room.mid[jj] + np.tile(U, len(i))[:, None] * du[jj] + np.tile(V, len(i))[:, None] * dv[jj]
+        w = c + pn[jj] * 1e-2
+        bit = 4.0 * np.linalg.norm(du[jj], axis=1) * np.linalg.norm(dv[jj], axis=1) / len(U) * ~RL._in_boxes(room, w[:, 0], w[:, 1], w[:, 2])
+        fine = part(p[ii], q[ii], c, pn[jj], bit, B[jj], c).reshape(len(i), len(U)).sum(axis=1)
         np.add.at(out, s + i, fine - whole)
     return np.maximum(out, 0.0)
 
@@ -336,7 +419,7 @@ def evaluate_stair(r: dict, webs: dict, detail: str = "full") -> dict:
     base = {**{k: r.get(k) for k in ("id", "name", "rhoC", "rhoW", "rhoF", "mf", "targets")}, "polygon": st.P.tolist(), "ceilH": H, "workH": 0, "obstacles": boxes}
     room = RL._Room(base, webs, detail)
     warnings = room.warnings
-    room.mesh = _mesh(room, rects, room.rho)
+    room.mesh, room.cut = _mesh(room, rects, room.rho), _cut(room)
     room.lum = room._luminaires(_fittings(st, room, levels, zb, H, "luminaires", warnings), webs)
     S = RL._solve(room, webs)
 
@@ -383,10 +466,10 @@ def evaluate_stair(r: dict, webs: dict, detail: str = "full") -> dict:
     mean = lambda m: round(float((Es[m] * ar[m]).sum() / ar[m].sum()), 1) if m.any() else 0.0
     down = near & ((kind == 1) | ((kind == 3) & (S["nrm"][:, 2] < -0.5)))
     parts = []
-    for k in [0] + list(range(1, st.n1)) + ([-1] if st.type == "half" else []) + list(range(st.n1, st.n)):
+    for k in range(st.n):
         m = part == k
         if m.any():
-            parts.append({"part": "Landing" if k == 0 else "Half landing" if k == -1 else f"Tread {k if k < st.n1 or st.type == 'straight' else k + 1}",
+            parts.append({"part": st.part_name(k),
                           "z": round(float(zw[m][0]), 3), "Em": round(avg(E, m), 1), "Emin": round(float(E[m].min()), 1)})
     emitted = float(sum(webs[p].lumens * q for p, q in zip(room.lum["web"], room.lum["scale"])))
     mine = [q for q in (L.get("luminaires") or []) if q.get("photometryId") in webs]
@@ -410,7 +493,7 @@ def evaluate_stair(r: dict, webs: dict, detail: str = "full") -> dict:
     if tg.get("uo") is not None:
         checks.append(RL._chk("uo", "U₀", res["workplane"]["U0"], _f(tg.get("uo"), None), ">=", ""))
     out = {"type": st.type, "risers": st.n, "riser": round((up or levels[max(me - 1, 0)]["up"]) / st.n, 4), "going": st.g, "width": round(st.w, 3),
-           "start": round(st.start, 3), "upper": round(st.Lu - st.end, 3), "cells": cells, "parts": parts, "floors": len(levels),
+           "start": round(st.start, 3), "upper": round(st.Lu - st.end, 3), "flights": [k for k in (st.n1, st.nm, st.n2) if k], "cells": cells, "parts": parts, "floors": len(levels),
            "patches": int(len(ar)), "height": up}
     if str(s.get("standard") or "").upper().startswith("SANS"):
         Ef = lux(pts + np.array([0.0, 0.0, FIRE_H]))

@@ -513,7 +513,7 @@ const LightReport = {
             const nb = (sc.objects || []).filter(o => o.blocks !== false).length, no = (sc.openings || []).length;
             return nb || no ? `${nb} object${nb === 1 ? '' : 's'} casting shadows, ${no} window${no === 1 ? '' : 's'} / door${no === 1 ? '' : 's'} (no daylight)` : 'no furniture, windows or doors entered';
           })()}`],
-          res && res.stair ? ['Staircase', `${res.stair.risers} risers of ${Math.round(res.stair.riser * 1000)} mm, going ${Math.round(res.stair.going * 1000)} mm, flight ${res.stair.width.toFixed(2)} m wide; light on the treads and landings, with the flights and fittings of the floors next to this one. No balustrades. UGR not calculated`]
+          res && res.stair ? ['Staircase', `${res.stair.risers} risers of ${Math.round(res.stair.riser * 1000)} mm, going ${Math.round(res.stair.going * 1000)} mm, ${(res.stair.flights || []).length === 3 ? `flights of ${res.stair.flights.join(', ')} risers, ` : ''}flight ${res.stair.width.toFixed(2)} m wide; light on the treads and landings, with the flights and fittings of the floors next to this one. No balustrades. UGR not calculated`]
             : ['UGR', 'CIE 117 at the middle of each wall, eye 1.2 m, initial luminaire flux']);
         if (L.emerg !== 'none') a.push(['Emergency', L.emerg === 'open' ? 'Checked as an open (anti-panic) area' : 'Checked as a high-risk task area']);
       } else if (it.kind === 'outdoor') {
