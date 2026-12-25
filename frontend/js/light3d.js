@@ -435,7 +435,7 @@ const Light3D = {
     // plain box where it now is, its old patches dropped)
     const moved = rendered ? this._movedObjs(room, rr) : null;
     if (rendered) this._patches(v, res.patches, 3, rr, G, moved);
-    if (G.stair) for (const o of StairLight.boxes(room, f)) V3D.box(v, o.c, o.w, o.d, o.z, o.h, o.rot, { color: '#cfd4da', stroke: 'rgba(26,26,46,.35)', lw: 0.8 });
+    if (G.stair) for (const o of StairLight.boxes(room, f)) V3D.box(v, o.c, o.w, o.d, o.z, o.h, o.rot, { color: '#cfd4da', stroke: 'rgba(26,26,46,.35)', lw: 0.8, noTop: !!(colour && res.stair && fresh) });
     for (const o of G.stair ? [] : sc.objects) {
       const on = this.sel === 'o:' + o.id;
       const ghost = o.blocks === false;
@@ -530,13 +530,24 @@ const Light3D = {
     }
   },
   _floorGrid(v, G, res, fresh) {
-    const g = res.grid, top = Math.max((res.workplane || {}).Emax || 0, 1), zs = res.stair && res.stair.z, zAt = (i, j) => (zs && zs[j * g.nx + i]) || 0;   // a stair: each cell on its tread
+    const g = res.grid, top = Math.max((res.workplane || {}).Emax || 0, 1);
+    if (res.stair) {                                       // a stair: every tread and landing has its own cells
+      if (!fresh) return;                                  // the steps may have moved since: no colours on the wrong place
+      const at = (c) => [(c.p[0][0] + c.p[2][0]) / 2, (c.p[0][1] + c.p[2][1]) / 2, c.z + 0.02], C = res.stair.cells;
+      C.forEach((c, k) => {                                // the cells are the top of the step (V3D.box leaves its own top out)
+        const up = c.z > 0;
+        v.face({ pts: c.p.map(p => [p[0], p[1], c.z + (up ? 0 : 0.006)]), fill: RoomCalc._color(c.E / top), alpha: up ? 1 : 0.92, layer: up ? 1 : 0, bias: up ? 0 : -1e5, pick: 'g:' + k + ':c' });
+      });
+      const lo = C.reduce((a, b) => (b.E < a.E ? b : a)), hi = C.reduce((a, b) => (b.E > a.E ? b : a));
+      if (lo.E !== hi.E) for (const [c, tag] of [[lo, 'min'], [hi, 'max']]) v.label({ at: at(c), text: `${tag} ${Math.round(c.E)} lx`, color: '#1a1a2e', size: 10, bold: true });
+      return;
+    }
     for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
       const val = g.values[j * g.nx + i];
       if (val == null) continue;
-      const x0 = g.x0 + i * g.dx, y0 = g.y0 + j * g.dy, z = zAt(i, j), h = z + (zs ? 0.012 : 0.002), up = z > 0;
-      v.face({ pts: [[x0, y0, h], [x0 + g.dx, y0, h], [x0 + g.dx, y0 + g.dy, h], [x0, y0 + g.dy, h]],
-        fill: RoomCalc._color(val / top), alpha: fresh ? 0.92 : 0.4, layer: up ? 1 : 0, bias: up ? 0.02 : -1e5, pick: 'g:' + i + ':' + j });
+      const x0 = g.x0 + i * g.dx, y0 = g.y0 + j * g.dy;
+      v.face({ pts: [[x0, y0, 0.002], [x0 + g.dx, y0, 0.002], [x0 + g.dx, y0 + g.dy, 0.002], [x0, y0 + g.dy, 0.002]],
+        fill: RoomCalc._color(val / top), alpha: fresh ? 0.92 : 0.4, layer: 0, bias: -1e5, pick: 'g:' + i + ':' + j });
     }
     // Lowest and highest point of the work plane, labelled on the floor.
     let lo = null, hi = null;
@@ -546,17 +557,17 @@ const Light3D = {
       if (!lo || val < lo.val) lo = { val, i, j };
       if (!hi || val > hi.val) hi = { val, i, j };
     }
-    const mark = (p, tag) => p && v.label({ at: [g.x0 + (p.i + 0.5) * g.dx, g.y0 + (p.j + 0.5) * g.dy, zAt(p.i, p.j) + 0.01], text: `${tag} ${Math.round(p.val)} lx`, color: '#1a1a2e', size: 10, bold: true });
+    const mark = (p, tag) => p && v.label({ at: [g.x0 + (p.i + 0.5) * g.dx, g.y0 + (p.j + 0.5) * g.dy, 0.01], text: `${tag} ${Math.round(p.val)} lx`, color: '#1a1a2e', size: 10, bold: true });
     if (lo && hi && lo.val !== hi.val) { mark(lo, 'min'); mark(hi, 'max'); }
   },
   // Work-plane lux under the pointer (False colour): 'g:i:j' ids come from the floor cells.
   _hoverCell(id) {
     const el = document.getElementById('l3-hover');
     if (!el) return;
-    const m = typeof id === 'string' ? /^g:(\d+):(\d+)$/.exec(id) : null;
+    const m = typeof id === 'string' ? /^g:(\d+):(\d+|c)$/.exec(id) : null;
     const room = this.room(), { r } = room ? this._result(room) : {};
     const g = m && r && r.res && r.res.grid;
-    const val = g ? g.values[(+m[2]) * g.nx + (+m[1])] : null;
+    const val = !g ? null : m[2] === 'c' ? ((r.res.stair && r.res.stair.cells[+m[1]]) || {}).E : g.values[(+m[2]) * g.nx + (+m[1])];
     el.textContent = val == null ? '' : `${Math.round(val)} lx at the pointer`;
   },
   // Ids of the room's objects whose obstacle geometry differs from the calculated one.

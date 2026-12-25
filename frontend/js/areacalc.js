@@ -195,6 +195,7 @@ const AreaCalc = {
     const perims = list.filter(r => r.kind === 'perimeter' && r.points.length >= 2);
     RoomCalc.busy(true, 'Calculating outdoor lighting…');
     let out;
+    const sigs = new Map(list.map(r => [r.id, this.signature(r)]));   // what this result belongs to: taken before the request, so an edit made while it runs shows as out of date
     try {
       out = await API.request('/analysis/area-lighting', 'POST', {
         luminaires: lums, photometry,
@@ -207,8 +208,7 @@ const AreaCalc = {
     let pass = 0, fail = 0;
     for (const r of out.areas.concat(out.perimeters)) {
       if (r.error) { UI.toast(`${r.name}: ${r.error}`, 'warn', 6000); continue; }
-      const room = list.find(x => x.id === r.id);
-      RoomCalc.results[r.id] = { res: r, sig: room ? this.signature(room) : '' };
+      RoomCalc.results[r.id] = { res: r, sig: sigs.get(r.id) || '' };
       if (r.pass === true) pass++; else if (r.pass === false) fail++;
     }
     if (!RoomCalc.quiet) UI.toast(`Outdoor lighting: ${pass} pass, ${fail} fail${skipped.length ? ` · ${skipped.length} outdoor fitting${skipped.length === 1 ? ' has' : 's have'} no library luminaire` : ''}${!lums.length ? ' · no outdoor luminaires placed (Light Fitting → Floodlight / Area light, or Wall / bulkhead on an outside wall)' : ''}.`,

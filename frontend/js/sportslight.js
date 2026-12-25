@@ -255,6 +255,7 @@ const SportsCalc = {
     for (const l of lums) photometry[l.photometryId] = PhotoLib.get(l.photometryId);
     RoomCalc.busy(true, 'Calculating sports lighting…');
     let out;
+    const sigs = new Map(list.map(r => [r.id, this.signature(r)]));   // what this result belongs to: taken before the request, so an edit made while it runs shows as out of date
     try {
       out = await API.request('/analysis/sports-lighting', 'POST', { luminaires: lums, photometry, fields: list.map(r => this.fieldReq(r, f)) });
     } catch (e) {
@@ -264,8 +265,7 @@ const SportsCalc = {
     let pass = 0, fail = 0;
     for (const r of out.fields) {
       if (r.error) { UI.toast(`${r.name}: ${r.error}`, 'warn', 6000); continue; }
-      const room = list.find(x => x.id === r.id);
-      RoomCalc.results[r.id] = { res: r, sig: room ? this.signature(room) : '' };
+      RoomCalc.results[r.id] = { res: r, sig: sigs.get(r.id) || '' };
       if (r.pass === true) pass++; else if (r.pass === false) fail++;
     }
     if (!RoomCalc.quiet) UI.toast(`Sports lighting: ${pass} pass, ${fail} fail${skipped.length ? ` · ${skipped.length} flood${skipped.length === 1 ? ' has' : 's have'} no library luminaire` : ''}.`, fail ? 'warn' : 'success', 6000);

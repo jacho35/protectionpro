@@ -109,6 +109,8 @@ jobs:
         run: node testing/unit/roomuses.test.js
       - name: Staircase lighting
         run: node testing/unit/stairlight.test.js
+      - name: Lighting results out of date
+        run: node testing/unit/lightstale.test.js
       - name: Room schedule CSV
         run: node testing/unit/roomschedule.test.js
       - name: Auto layout routing along the erf boundaries

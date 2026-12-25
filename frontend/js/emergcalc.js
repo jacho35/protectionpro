@@ -106,6 +106,7 @@ const EmergCalc = {
     for (const b of built) for (const l of b.req.luminaires) photometry[l.photometryId] = PhotoLib.get(l.photometryId);
     RoomCalc.busy(true, 'Checking emergency lighting…');
     let out;
+    const sigs = new Map(built.map(b => [b.room.id, this.signature(b.room)]));   // what this result belongs to: taken before the request, so an edit made while it runs shows as out of date
     try {
       out = await API.request('/analysis/emergency-lighting', 'POST', { items: built.map(b => b.req), photometry });
     } catch (e) {
@@ -115,8 +116,7 @@ const EmergCalc = {
     let pass = 0, fail = 0;
     for (const r of out.items) {
       if (r.error) { UI.toast(`${r.name}: ${r.error}`, 'warn', 6000); continue; }
-      const b = built.find(x => x.room.id === r.id);
-      RoomCalc.results['em:' + r.id] = { res: r, sig: b ? this.signature(b.room) : '' };
+      RoomCalc.results['em:' + r.id] = { res: r, sig: sigs.get(r.id) || '' };
       if (r.pass) pass++; else fail++;
     }
     if (!RoomCalc.quiet) UI.toast(`Emergency lighting: ${pass} pass, ${fail} fail.`, fail ? 'warn' : 'success', 5000);

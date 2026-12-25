@@ -116,6 +116,7 @@ const RoomCalc = {
     const built = list.map(r => ({ room: r, ...this.buildRoom(r, f) })).filter(b => b.req.luminaires.length || true);
     const photometry = {};
     for (const b of built) for (const l of this._allLums(b.req)) photometry[l.photometryId] = PhotoLib.get(l.photometryId);
+    const sigs = new Map(built.map(b => [b.room.id, this.signature(b.room)]));   // what this result belongs to: taken before the request, so an edit made while it runs shows as out of date
     this._busy = true;
     RoomCalc.busy(true, 'Calculating lighting…');
     let out;
@@ -130,7 +131,6 @@ const RoomCalc = {
       this._busy = false;
       RoomCalc.busy(false);
     }
-    const sigs = new Map(built.map(b => [b.room.id, this.signature(b.room)]));
     const obsIds = new Map(built.map(b => [b.room.id, (b.req.obstacles || []).map(o => o.id)]));
     const obsGeo = new Map(built.map(b => [b.room.id, (b.req.obstacles || []).map(o => JSON.stringify(o))]));
     let pass = 0, fail = 0, none = 0;
@@ -403,6 +403,7 @@ const RoomCalc = {
       const g = r.res.grid, wp = r.res.workplane || {};
       const top = Math.max(wp.Emax || 0, 1);
       const cur = r.sig === this.signature(room);
+      if (!cur && r.res.stair) continue;                   // the steps may have moved
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(room.points[0].x, room.points[0].y);

@@ -215,6 +215,7 @@ const LightingWS = {
     if (!this._active) return;
     PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true });
     if (this.view === 'section' && typeof LightSection !== 'undefined') this._renderSection();
+    if (this.isStale(room)) this.liveKick();               // changed while it was calculating
   },
   // One zone, whatever its kind.
   async calcZone(room) {

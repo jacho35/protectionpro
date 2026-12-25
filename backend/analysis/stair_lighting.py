@@ -9,8 +9,9 @@ shades the flight under it and light passes through the open well between them.
 
 Reported for the storey that starts on this floor (its landing, the flight or
 flights up, the half landing; on the top floor its landing only):
-  • Ēm, Emin and U₀ on the walking surfaces, on a plan grid at the height of the
-    tread or landing at each point, full width (no wall zone);
+  • Ēm, Emin and U₀ on the walking surfaces: every tread and landing is divided
+    into its own cells (`cells`, the means are by area), full width (no wall zone);
+    `grid` is a picture of those cells for the plan, not a second calculation;
   • SANS 10400-T:2024 4.30.1 — mean on a plane 100 mm above them, ≥ 50 lx (when
     the project's standard is SANS);
   • emergency light along the middle of the flights and landings: direct light
@@ -137,6 +138,23 @@ class Stair:
                 m = (u >= h[0]) & (v >= h[2] - _EPS) & (v <= h[3] + _EPS)
                 z[m], part[m] = h[4], -1
         return z, part
+
+    def cells(self, up, arrive, step):
+        """Every tread and landing in equal cells of its own: rows (u0, u1, v0, v1, z above the floor)."""
+        rects = [(*q, 0.0) for q in self.landings(arrive)]
+        if up > 0:
+            rects += [t[:5] for t in self.steps(up)] + ([self.half(up)] if self.type == "half" else [])
+        out = []
+        for a, b, c, d, z in rects:
+            nu, nv = max(int(math.ceil((b - a) / step - 1e-6)), 1), max(int(math.ceil((d - c) / step - 1e-6)), 1)
+            for i in range(nu):
+                for j in range(nv):
+                    out.append((a + (b - a) * i / nu, a + (b - a) * (i + 1) / nu, c + (d - c) * j / nv, c + (d - c) * (j + 1) / nv, z))
+        return np.array(out)
+
+    def world(self, u, v):
+        a, b = np.asarray(u) + self.o[0], np.asarray(v) + self.o[1]
+        return a * self.cu - b * self.su, a * self.su + b * self.cu
 
     def route(self, up):
         """The middle of the way up, [n, 3] (z above the floor), a point at least every 0.25 m."""
@@ -322,32 +340,42 @@ def evaluate_stair(r: dict, webs: dict, detail: str = "full") -> dict:
     room.lum = room._luminaires(_fittings(st, room, levels, zb, H, "luminaires", warnings), webs)
     S = RL._solve(room, webs)
 
-    # points on a plan grid, each at the height of the surface under it
+    # points: the middle of each cell of the treads and landings
     L = levels[me]
     z0, up, arrive = L["z"] - zb, L["up"], me > 0 or bool(s.get("arrive"))
-    lo, hi = poly.min(axis=0), poly.max(axis=0)
     step = min(max(st.g / 2.0, 0.1), 0.2) if detail != "fast" else 0.28
-    nx, ny = (max(int(math.ceil((hi[k] - lo[k]) / step)), 1) for k in (0, 1))
-    dx, dy = (hi[0] - lo[0]) / nx, (hi[1] - lo[1]) / ny
-    X, Y = np.meshgrid(lo[0] + (np.arange(nx) + 0.5) * dx, lo[1] + (np.arange(ny) + 0.5) * dy)
-    u, v = st.local(X.ravel(), Y.ravel())
-    zw, part = st.walk(u, v, up, arrive)
-    ok = RL._pip(st.P, u, v) & np.isfinite(zw)
-    pts = np.stack([u[ok], v[ok], z0 + zw[ok]], axis=1)
-    if not len(pts):
+    C = st.cells(up, arrive, step)
+    u, v = (C[:, 0] + C[:, 1]) / 2, (C[:, 2] + C[:, 3]) / 2
+    ok = RL._pip(st.P, u, v)
+    if not ok.any():
         raise ValueError(f"{name}: no walking surface inside the outline")
+    C, u, v = C[ok], u[ok], v[ok]
+    zw, wt = C[:, 4], (C[:, 1] - C[:, 0]) * (C[:, 3] - C[:, 2])
+    part = st.walk(u, v, up, arrive)[1]
+    pts = np.stack([u, v, z0 + zw], axis=1)
+    avg = lambda e, m=slice(None): float((e[m] * wt[m]).sum() / wt[m].sum())
     nup = np.tile([0.0, 0.0, 1.0], (len(pts), 1))
 
     def lux(p):
         return (RL._direct(room, webs, p, nup[:len(p)]) + _reflected(room, S, p, nup[:len(p)])) * room.mf
 
     E = lux(pts)
-    em = float(E.mean())
+    em = avg(E)
     here = room.lum["n"] and em > 0
+    # the plan's picture: each small square takes the value of the cell it lies in
+    lo, hi = poly.min(axis=0), poly.max(axis=0)
+    nx, ny = (max(int(math.ceil((hi[k] - lo[k]) / 0.07)), 1) for k in (0, 1))
+    dx, dy = (hi[0] - lo[0]) / nx, (hi[1] - lo[1]) / ny
+    X, Y = np.meshgrid(lo[0] + (np.arange(nx) + 0.5) * dx, lo[1] + (np.arange(ny) + 0.5) * dy)
+    gu, gv = st.local(X.ravel(), Y.ravel())
     vals = np.full(X.size, np.nan)
-    vals[np.flatnonzero(ok)] = E
-    zs = np.full(X.size, np.nan)
-    zs[np.flatnonzero(ok)] = zw[ok]
+    inside = RL._pip(st.P, gu, gv)
+    for c, e in zip(C, E):
+        vals[inside & (gu >= c[0]) & (gu < c[1]) & (gv >= c[2]) & (gv < c[3])] = e
+    cells = []
+    for c, e in zip(C, E):
+        wx, wy = st.world([c[0], c[1], c[1], c[0]], [c[2], c[2], c[3], c[3]])
+        cells.append({"p": [[round(float(a), 4), round(float(b), 4)] for a, b in zip(wx, wy)], "z": round(float(c[4]), 4), "E": round(float(e), 1)})
     lst = lambda a, n: [None if not math.isfinite(q) else round(float(q), n) for q in a]
     kind, zc, ar, Es = S["kind"], S["pos"][:, 2], S["area"], S["E"] * room.mf
     ztop = z0 + (up if up > 0 else H - z0)
@@ -356,10 +384,10 @@ def evaluate_stair(r: dict, webs: dict, detail: str = "full") -> dict:
     down = near & ((kind == 1) | ((kind == 3) & (S["nrm"][:, 2] < -0.5)))
     parts = []
     for k in [0] + list(range(1, st.n1)) + ([-1] if st.type == "half" else []) + list(range(st.n1, st.n)):
-        m = part[ok] == k
+        m = part == k
         if m.any():
             parts.append({"part": "Landing" if k == 0 else "Half landing" if k == -1 else f"Tread {k if k < st.n1 or st.type == 'straight' else k + 1}",
-                          "z": round(float(zw[ok][m][0]), 3), "Em": round(float(E[m].mean()), 1), "Emin": round(float(E[m].min()), 1)})
+                          "z": round(float(zw[m][0]), 3), "Em": round(avg(E, m), 1), "Emin": round(float(E[m].min()), 1)})
     emitted = float(sum(webs[p].lumens * q for p, q in zip(room.lum["web"], room.lum["scale"])))
     mine = [q for q in (L.get("luminaires") or []) if q.get("photometryId") in webs]
     watts = sum((_f(q.get("watts"), 0.0) or webs[q["photometryId"]].watts) * _f(q.get("fluxPct"), 100.0) / 100.0 for q in mine)
@@ -368,7 +396,7 @@ def evaluate_stair(r: dict, webs: dict, detail: str = "full") -> dict:
            "notes": ["Stair: light on the treads and landings, with the flights and fittings of the floors next to this one. UGR is not calculated."],
            "workplane": {"Em": round(em, 1), "Emin": round(float(E.min()), 1), "Emax": round(float(E.max()), 1),
                          "U0": round(float(E.min() / em), 3) if here else 0.0, "Ud": round(float(E.min() / E.max()), 3) if here else 0.0,
-                         "n": int(len(E)), "step": round(max(dx, dy), 3), "height": 0.0},
+                         "n": int(len(E)), "step": round(step, 3), "height": 0.0},
            "walls": {"Em": mean(near & (kind == 2)), "perEdge": []}, "ceiling": {"Em": mean(down)}, "floor": {"Em": round(em, 1)},
            "fluxBalance": {"emitted": round(emitted, 1), "absorbed": round(float(((1 - S["rho"]) * ar * S["E"]).sum()), 1)},
            "cylindrical": None, "ugr": None,
@@ -382,11 +410,11 @@ def evaluate_stair(r: dict, webs: dict, detail: str = "full") -> dict:
     if tg.get("uo") is not None:
         checks.append(RL._chk("uo", "U₀", res["workplane"]["U0"], _f(tg.get("uo"), None), ">=", ""))
     out = {"type": st.type, "risers": st.n, "riser": round((up or levels[max(me - 1, 0)]["up"]) / st.n, 4), "going": st.g, "width": round(st.w, 3),
-           "start": round(st.start, 3), "upper": round(st.Lu - st.end, 3), "z": lst(zs, 3), "parts": parts, "floors": len(levels),
+           "start": round(st.start, 3), "upper": round(st.Lu - st.end, 3), "cells": cells, "parts": parts, "floors": len(levels),
            "patches": int(len(ar)), "height": up}
     if str(s.get("standard") or "").upper().startswith("SANS"):
         Ef = lux(pts + np.array([0.0, 0.0, FIRE_H]))
-        out["fire"] = {"Em": round(float(Ef.mean()), 1), "req": FIRE_LX}
+        out["fire"] = {"Em": round(avg(Ef), 1), "req": FIRE_LX}
         checks.append(RL._chk("fire", "Ēm 100 mm above, SANS 10400-T 4.30.1", out["fire"]["Em"], FIRE_LX, ">=", "lx"))
     lum = room._luminaires(_fittings(st, room, levels, zb, H, "emerg", warnings), webs)
     if lum["n"] and any(L.get("emerg") for L in levels):
