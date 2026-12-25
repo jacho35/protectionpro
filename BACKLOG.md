@@ -513,6 +513,7 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 
 ## Completed
 
+- ~~**Reflected light beside walls and furniture**~~ — room results read low within a few centimetres of a wall and on cabinet tops (up to 14% on the lowest point of a cabinet top); the stair engine's method now serves every room.
 - ~~**Issues that stayed silent or misled**~~ — rooms with lights but no target are listed with suggested targets; fittings without a luminaire get one that suits their kind (ceiling, wall, batten…) or no button; no swing bus warning when a utility is connected; circuits that pass only when run alone (grouping set to 1) are named.
 - ~~**Three-flight stairs**~~ — `room.stair.type = 'three'`: two quarter landings, a flight across the end (`mid` risers), open well. Patches of a stair room are now cut to the part its steps and slabs leave open, so the strip of wall above a landing counts. Compared with a separate ray trace at 520 points (two and three flights): median 0.5 %, largest 2.7 %.
 - ~~**Lighting result marked up to date after an edit made while it ran**~~ — rooms, outdoor areas, emergency, sports and obtrusive light took the input signature after the answer came back; now taken before the request, and live results run again. Test `testing/unit/lightstale.test.js`.
