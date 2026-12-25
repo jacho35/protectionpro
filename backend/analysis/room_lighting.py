@@ -596,7 +596,7 @@ def _patches(room: _Room):
     for z, nz, r, k in ((0.0, 1.0, room.rho["f"], 0), (room.H, -1.0, room.rho["c"], 1)):
         keep = np.ones(len(X), bool)
         Hc = _height_at(room, X, Y)
-        for b in ([] if getattr(room, "cut", None) else room.boxes):   # floor under a box standing on it, ceiling above one reaching it
+        for b in ([] if _cutting(room) else room.boxes):   # floor under a box standing on it, ceiling above one reaching it
             if k == 0 and b.z0 < 0.01:
                 keep &= ~b.covers(X, Y)
             elif k == 1:
@@ -647,7 +647,7 @@ def _patches(room: _Room):
         if room.openings:
             r = _opening_rho(room, r, p0, ex, ey, L, TT, PZ, L / ns / 2.0, HZ)
         keep = np.ones(len(PX), bool)
-        if room.boxes and not getattr(room, "cut", None):   # a box pushed against the wall hides that piece of it
+        if room.boxes and not _cutting(room):   # a box pushed against the wall hides that piece of it
             keep = ~_in_boxes(room, PX + inx * 1e-2, PY + iny * 1e-2, PZ)
             if not keep.any():
                 keep[0] = True
@@ -854,10 +854,48 @@ def _near_field(room, webs, pos, nrm, du, dv, Ed):
     return Ed
 
 
+def _cutting(room):
+    """Patches are cut to what the objects leave open (not on the quick layout screen; always for a stair)."""
+    return bool(getattr(room, "mesh", None)) or (bool(room.boxes) and room.detail != "fast")
+
+
+def _cut_patches(room, pos, nrm, area, rho, kind, du, dv, src, k=12):
+    """Patches cut to what the objects leave open. A cupboard against a wall (or a stair's slab) hides part of a wall patch: judged by its
+    middle alone the patch would stay whole or go whole, and the strip just above it went with it. Each patch is
+    sampled k x k; what is open above and below it becomes a patch of its own, with its true area."""
+    t = (np.arange(k) + 0.5) / k * 2.0 - 1.0
+    U, V = np.meshgrid(t, t)                          # rows along dv, columns along du
+    q = pos[:, None, None, :] + U[None, :, :, None] * du[:, None, None, :] + V[None, :, :, None] * dv[:, None, None, :]
+    w = q + nrm[:, None, None, :] * 1e-2
+    free = ~_in_boxes(room, w[..., 0], w[..., 1], w[..., 2])
+    idx, P, M, A, DU, DV = [], [], [], [], [], []
+
+    def put(i, p, m, a, eu, ev):
+        idx.append(i); P.append(p); M.append(m); A.append(a); DU.append(eu); DV.append(ev)
+
+    for i in range(len(pos)):
+        f = free[i]
+        if f.all():
+            put(i, pos[i], pos[i], area[i], du[i], dv[i])
+            continue
+        rows = np.flatnonzero(f.any(axis=1))
+        for g in np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1) if len(rows) else []:
+            part = f[g[0]:g[-1] + 1]
+            c = np.flatnonzero(part.any(axis=0))
+            mid = pos[i] + ((c[0] + c[-1] + 1) / k - 1.0) * du[i] + ((g[0] + g[-1] + 1) / k - 1.0) * dv[i]
+            pts = q[i, g[0]:g[-1] + 1][part]
+            near = pts[((pts - pts.mean(axis=0)) ** 2).sum(axis=1).argmin()]      # an open point stands for the patch
+            full = part[:, c[0]:c[-1] + 1].all()
+            put(i, mid if full else near, mid, area[i] * part.sum() / k ** 2, du[i] * (c[-1] - c[0] + 1) / k, dv[i] * (g[-1] - g[0] + 1) / k)
+    i = np.array(idx)
+    return np.array(P), nrm[i], np.array(A), rho[i], kind[i], np.array(DU), np.array(DV), src[i], np.array(M)
+
+
 def _solve(room, webs):
     pos, nrm, area, rho, kind, du, dv, src = _patches(room)
-    if getattr(room, "cut", None):          # a stair: patches cut to the part its steps and slabs leave open
-        pos, nrm, area, rho, kind, du, dv, src = room.cut(pos, nrm, area, rho, kind, du, dv, src)
+    mid = pos                                               # middle of a patch; `pos` is an open point of it that stands for it
+    if _cutting(room):
+        pos, nrm, area, rho, kind, du, dv, src, mid = _cut_patches(room, pos, nrm, area, rho, kind, du, dv, src)
     Ed = _direct(room, webs, pos, nrm)
     Ed = _near_field(room, webs, pos, nrm, du, dv, Ed)
     F = _balanced_form_factors(room, pos, nrm, area)
@@ -865,7 +903,7 @@ def _solve(room, webs):
     B = np.linalg.solve(np.eye(N) - rho[:, None] * F, rho * Ed)
     E_tot = Ed + F @ B
     return {"pos": pos, "nrm": nrm, "area": area, "rho": rho, "kind": kind, "Ed": Ed, "B": B, "E": E_tot, "F": F,
-            "du": du, "dv": dv, "src": src}
+            "du": du, "dv": dv, "src": src, "mid": mid}
 
 
 def _indirect(room, S, pts, nrm, chunk=300):
@@ -898,6 +936,53 @@ def _indirect(room, S, pts, nrm, chunk=300):
             e = np.where(_under(room, pe[:, None, 0], pe[:, None, 1], pe[:, None, 2], qe[None, :, 0], qe[None, :, 1], qe[None, :, 2]), e, 0.0)
         out[s:s + chunk] = e.sum(axis=1)
     return out
+
+
+def _reflected(room, S, pts, nrm, chunk=200, m=6):
+    """Reflected light at the points. A patch taken as its centre point is too coarse for a point a few centimetres from a
+    wall, a cupboard or a riser: patches that close are taken in m x m pieces, each with its own line of sight."""
+    out = _indirect(room, S, pts, nrm)
+    if room.detail == "fast":                               # the layout screen stays quick
+        return out
+    pos, mid, pn, area, B, du, dv = (S[k] for k in ("pos", "mid", "nrm", "area", "B", "du", "dv"))
+    size = 2.0 * np.sqrt((du * du).sum(axis=1) + (dv * dv).sum(axis=1))
+    t = (np.arange(m) + 0.5) / m * 2.0 - 1.0
+    U, V = (g.ravel() for g in np.meshgrid(t, t))
+
+    def part(p, q, c, n, a, b):
+        r = c - p
+        d2 = np.maximum((r * r).sum(axis=-1), 1e-12)
+        d = np.sqrt(d2)
+        cp, cj = (q * r).sum(axis=-1) / d, -(n * r).sum(axis=-1) / d
+        e = np.where((cp > 1e-9) & (cj > 1e-9), b * cp * cj * a / (math.pi * d2 + a), 0.0)
+        o, w = p + q * 1e-3, c + n * 1e-3
+        k = np.flatnonzero(e > 0)
+        if len(k):
+            see = np.ones(len(k), bool)
+            if room.boxes:
+                see &= ~_blocked(room, o[k, 0], o[k, 1], o[k, 2], w[k, 0], w[k, 1], w[k, 2])
+            if not room.convex:
+                see &= _clear(room.P, o[k, 0], o[k, 1], w[k, 0], w[k, 1])
+            if room.ceil is not None and not room.ceil.concave:
+                see &= _under(room, o[k, 0], o[k, 1], o[k, 2], w[k, 0], w[k, 1], w[k, 2])
+            e[k] *= see
+        return e
+
+    for s in range(0, len(pts), chunk):
+        p, q = pts[s:s + chunk], nrm[s:s + chunk]
+        d = np.sqrt(((mid[None] - p[:, None]) ** 2).sum(axis=2))
+        i, j = np.nonzero(d < 2.0 * size[None, :])
+        if not len(i):
+            continue
+        whole = part(p[i], q[i], pos[j], pn[j], area[j], B[j])
+        ii, jj = np.repeat(i, len(U)), np.repeat(j, len(U))
+        c = mid[jj] + np.tile(U, len(i))[:, None] * du[jj] + np.tile(V, len(i))[:, None] * dv[jj]
+        w = c + pn[jj] * 1e-2
+        free = (~_in_boxes(room, w[:, 0], w[:, 1], w[:, 2])).astype(float).reshape(len(i), len(U))
+        share = free / np.maximum(free.sum(axis=1, keepdims=True), 1.0)        # the open pieces share the patch's area
+        fine = part(p[ii], q[ii], c, pn[jj], (area[j][:, None] * share).ravel() + 1e-12, B[jj]).reshape(len(i), len(U)).sum(axis=1)
+        np.add.at(out, s + i, fine - whole)
+    return np.maximum(out, 0.0)
 
 
 # ─── Work-plane grid, cylindrical, UGR ──────────────────────────────────
@@ -983,7 +1068,7 @@ def _ugr_at(room, webs, S, ox, oy, view_deg):
     tau = np.abs(np.degrees(np.arctan2(dx * vy - dy * vx, dx * vx + dy * vy)))
     p = _guth(np.minimum(sigma, 90.0), np.minimum(tau, 90.0))
     term = np.where(use, I * I / (a_proj * dd * dd * p * p), 0.0).sum()
-    e_ind = float(_indirect(room, S, np.array([[ox, oy, EYE_H]]), np.array([[vx, vy, 0.0]]))[0])
+    e_ind = float(_reflected(room, S, np.array([[ox, oy, EYE_H]]), np.array([[vx, vy, 0.0]]))[0])
     lb = max(e_ind / math.pi, 0.05)
     if term <= 0:
         return None
@@ -1075,7 +1160,7 @@ def evaluate_room(room: _Room, webs: dict, with_ugr: bool = True, with_cyl: bool
         inside &= ~hid
     pts = np.stack([flat_x[inside], flat_y[inside], np.full(int(inside.sum()), room.workH)], axis=1)
     up = np.tile([0.0, 0.0, 1.0], (len(pts), 1))
-    E_wp = _direct(room, webs, pts, up) + _indirect(room, S, pts, up) if len(pts) else np.array([])
+    E_wp = _direct(room, webs, pts, up) + _reflected(room, S, pts, up) if len(pts) else np.array([])
     E_wp = E_wp * room.mf
     dist = _dist_to_edges(room.P, pts[:, 0], pts[:, 1]) if len(pts) else np.array([])
     zone = dist >= room.wallZone - 1e-9
@@ -1126,7 +1211,7 @@ def evaluate_room(room: _Room, webs: dict, with_ugr: bool = True, with_cyl: bool
         for k in range(8):
             a = math.radians(k * 45.0)
             nv = np.tile([math.cos(a), math.sin(a), 0.0], (len(idx), 1))
-            ev = _direct(room, webs, cp, nv) + _indirect(room, S, cp, nv)
+            ev = _direct(room, webs, cp, nv) + _reflected(room, S, cp, nv)
             tot += np.maximum(ev, 0.0)
         ezp = tot / 8.0 * room.mf
         ez = {"Ez": round(float(ezp.mean()), 1), "Ezmin": round(float(ezp.min()), 1)} if len(idx) else None
@@ -1194,7 +1279,7 @@ def evaluate_room(room: _Room, webs: dict, with_ugr: bool = True, with_cyl: bool
     if room.want_patches:
         E = S["E"] * room.mf
         r3 = lambda a: np.round(a, 3).tolist()
-        res["patches"] = {"c": r3(S["pos"]), "u": r3(S["du"]), "v": r3(S["dv"]), "E": np.round(E, 1).tolist(),
+        res["patches"] = {"c": r3(S["mid"]), "u": r3(S["du"]), "v": r3(S["dv"]), "E": np.round(E, 1).tolist(),
                           "rho": np.round(S["rho"], 3).tolist(), "kind": S["kind"].astype(int).tolist(),
                           "src": S["src"].astype(int).tolist()}
     res["ms"] = round((time.time() - t0) * 1000.0, 1)
@@ -1236,7 +1321,7 @@ def _surface(room, webs, S, o):
     if ok.any():
         Q = P[ok]
         nn = np.tile(nrm, (len(Q), 1))
-        vals[ok] = (_direct(room, webs, Q, nn) + _indirect(room, S, Q, nn)) * room.mf
+        vals[ok] = (_direct(room, webs, Q, nn) + _reflected(room, S, Q, nn)) * room.mf
     good = vals[np.isfinite(vals)]
     target = _f(o.get("target"), 0.0)
     out = {"id": o.get("id"), "name": o.get("name") or "Surface", "face": face, "n": int(len(good)),

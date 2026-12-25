@@ -272,7 +272,7 @@ def _blocks(st: Stair, levels, zb):
 
 
 def _mesh(room, rects, rho):
-    """The faces of the steps and slabs as patches (`_cut` takes away what lies against another block)."""
+    """The faces of the steps and slabs as patches (the room engine cuts away what lies against another block)."""
     def run(cs, add):
         size = max(cs, 0.42)
         for c, n, eu, ev in rects:
@@ -284,41 +284,6 @@ def _mesh(room, rects, rho):
             keep = RL._pip(room.P, q[:, 0], q[:, 1]) & (q[:, 2] > 0) & (q[:, 2] < room.H)
             if keep.any():
                 add(p[keep], n, lu * lv / (nu * nv), rho["f"] if n[2] > 0.5 else rho["c"] if n[2] < -0.5 else rho["w"], 3, eu / nu, ev / nv, 0)
-    return run
-
-
-def _cut(room, k=12):
-    """Patches cut to what the steps and slabs leave open. A slab across a wall hides part of a wall patch: judged by its
-    middle alone the patch would stay whole or go whole, and the strip just above a landing went with it. Each patch is
-    sampled k x k; what is open above and below a slab becomes a patch of its own, with its true area."""
-    def run(pos, nrm, area, rho, kind, du, dv, src):
-        t = (np.arange(k) + 0.5) / k * 2.0 - 1.0
-        U, V = np.meshgrid(t, t)                          # rows along dv, columns along du
-        q = pos[:, None, None, :] + U[None, :, :, None] * du[:, None, None, :] + V[None, :, :, None] * dv[:, None, None, :]
-        w = q + nrm[:, None, None, :] * 1e-2
-        free = ~RL._in_boxes(room, w[..., 0], w[..., 1], w[..., 2])
-        idx, P, M, A, DU, DV = [], [], [], [], [], []
-
-        def put(i, p, m, a, eu, ev):
-            idx.append(i); P.append(p); M.append(m); A.append(a); DU.append(eu); DV.append(ev)
-
-        for i in range(len(pos)):
-            f = free[i]
-            if f.all():
-                put(i, pos[i], pos[i], area[i], du[i], dv[i])
-                continue
-            rows = np.flatnonzero(f.any(axis=1))
-            for g in np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1) if len(rows) else []:
-                part = f[g[0]:g[-1] + 1]
-                c = np.flatnonzero(part.any(axis=0))
-                mid = pos[i] + ((c[0] + c[-1] + 1) / k - 1.0) * du[i] + ((g[0] + g[-1] + 1) / k - 1.0) * dv[i]
-                pts = q[i, g[0]:g[-1] + 1][part]
-                near = pts[((pts - pts.mean(axis=0)) ** 2).sum(axis=1).argmin()]      # an open point stands for the patch
-                full = part[:, c[0]:c[-1] + 1].all()
-                put(i, mid if full else near, mid, area[i] * part.sum() / k ** 2, du[i] * (c[-1] - c[0] + 1) / k, dv[i] * (g[-1] - g[0] + 1) / k)
-        i = np.array(idx)
-        room.mid = np.array(M)
-        return np.array(P), nrm[i], np.array(A), rho[i], kind[i], np.array(DU), np.array(DV), src[i]
     return run
 
 
@@ -359,46 +324,6 @@ def _fittings(st: Stair, room, levels, zb, H, key, warnings):
     return out
 
 
-def _reflected(room, S, pts, nrm, chunk=200, m=6):
-    """Reflected light at the points. The room engine takes a patch as its centre point, too coarse for a point a few
-    centimetres from a wall or a riser: patches that close are taken in m x m pieces, each with its own line of sight."""
-    out = RL._indirect(room, S, pts, nrm)
-    pos, pn, area, B, du, dv = (S[k] for k in ("pos", "nrm", "area", "B", "du", "dv"))
-    size = 2.0 * np.sqrt((du * du).sum(axis=1) + (dv * dv).sum(axis=1))
-    t = (np.arange(m) + 0.5) / m * 2.0 - 1.0
-    U, V = (g.ravel() for g in np.meshgrid(t, t))
-
-    def part(p, q, c, n, a, b, vis_from):
-        r = c - p
-        d2 = np.maximum((r * r).sum(axis=-1), 1e-12)
-        d = np.sqrt(d2)
-        cp, cj = (q * r).sum(axis=-1) / d, -(n * r).sum(axis=-1) / d
-        e = np.where((cp > 1e-9) & (cj > 1e-9), b * cp * cj * a / (math.pi * d2 + a), 0.0)
-        o, w = p + q * 1e-3, vis_from + n * 1e-3
-        k = np.flatnonzero(e > 0)
-        if len(k):
-            see = ~RL._blocked(room, o[k, 0], o[k, 1], o[k, 2], w[k, 0], w[k, 1], w[k, 2])
-            if not room.convex:
-                see &= RL._clear(room.P, o[k, 0], o[k, 1], w[k, 0], w[k, 1])
-            e[k] *= see
-        return e
-
-    for s in range(0, len(pts), chunk):
-        p, q = pts[s:s + chunk], nrm[s:s + chunk]
-        d = np.sqrt(((pos[None] - p[:, None]) ** 2).sum(axis=2))
-        i, j = np.nonzero(d < 2.0 * size[None, :])
-        if not len(i):
-            continue
-        whole = part(p[i], q[i], pos[j], pn[j], area[j], B[j], pos[j])
-        ii, jj = np.repeat(i, len(U)), np.repeat(j, len(U))
-        c = room.mid[jj] + np.tile(U, len(i))[:, None] * du[jj] + np.tile(V, len(i))[:, None] * dv[jj]
-        w = c + pn[jj] * 1e-2
-        bit = 4.0 * np.linalg.norm(du[jj], axis=1) * np.linalg.norm(dv[jj], axis=1) / len(U) * ~RL._in_boxes(room, w[:, 0], w[:, 1], w[:, 2])
-        fine = part(p[ii], q[ii], c, pn[jj], bit, B[jj], c).reshape(len(i), len(U)).sum(axis=1)
-        np.add.at(out, s + i, fine - whole)
-    return np.maximum(out, 0.0)
-
-
 def evaluate_stair(r: dict, webs: dict, detail: str = "full") -> dict:
     name = r.get("name") or "Stair"
     s = r["stair"]
@@ -419,7 +344,7 @@ def evaluate_stair(r: dict, webs: dict, detail: str = "full") -> dict:
     base = {**{k: r.get(k) for k in ("id", "name", "rhoC", "rhoW", "rhoF", "mf", "targets")}, "polygon": st.P.tolist(), "ceilH": H, "workH": 0, "obstacles": boxes}
     room = RL._Room(base, webs, detail)
     warnings = room.warnings
-    room.mesh, room.cut = _mesh(room, rects, room.rho), _cut(room)
+    room.mesh = _mesh(room, rects, room.rho)
     room.lum = room._luminaires(_fittings(st, room, levels, zb, H, "luminaires", warnings), webs)
     S = RL._solve(room, webs)
 
@@ -440,7 +365,7 @@ def evaluate_stair(r: dict, webs: dict, detail: str = "full") -> dict:
     nup = np.tile([0.0, 0.0, 1.0], (len(pts), 1))
 
     def lux(p):
-        return (RL._direct(room, webs, p, nup[:len(p)]) + _reflected(room, S, p, nup[:len(p)])) * room.mf
+        return (RL._direct(room, webs, p, nup[:len(p)]) + RL._reflected(room, S, p, nup[:len(p)])) * room.mf
 
     E = lux(pts)
     em = avg(E)
