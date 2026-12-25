@@ -312,6 +312,7 @@ def _board_install(board, req):
         "ambient_c": _num(pick("ambient_c", 30.0), 30.0),
         "grouping": str(pick("grouping", "bunched")),
         "circuits": max(1, int(_num(circuits, 1))),
+        "circuits_set": pick("circuits", None) not in (None, "", 0),      # typed, not counted from the ways
         "conductor": str(pick("conductor", "Cu")),
         "insulation": str(pick("insulation", "PVC")),
         "soil_kmw": pick("soil_kmw", None),
@@ -879,6 +880,15 @@ def _check_way(way, board, board_name, v_ll, v_ph, install, z_supply, z_basis,
         else:
             coord_status = "pass"
             coord_msg = f"Ib {ib:.1f} A ≤ In {in_a:g} A ≤ Iz {iz:.1f} A."
+    # Grouping set to 1 circuit: say when the way passes only because it is taken to run alone.
+    iz_two = None
+    if iz is not None and coord_status in ("pass", "warn") and install["circuits"] == 1 and install.get("circuits_set") and way.get("type") != "feeder_db" and in_a > 0:
+        two = installed_ampacity(size, install["method"], install["conductor"], install["insulation"], install["ambient_c"],
+                                 install["grouping"], 2, install["soil_kmw"], install["depth_m"], loaded=3 if is_3p else 2)["derated_a"]
+        if two is not None and in_a > two + 1e-6:
+            iz_two = two
+            coord_msg += (f" Only if this circuit runs alone (grouping is set to 1 circuit): with a second circuit "
+                          f"beside it Iz is {two:.1f} A, less than the {in_a:g} A breaker.")
     if amp_status != "pass":
         messages.append(amp_msg)
     # A single-phase board has one phase and the neutral on its busbars.
@@ -1127,6 +1137,7 @@ def _check_way(way, board, board_name, v_ll, v_ph, install, z_supply, z_basis,
         "derating_detail": amp["detail"],
         "ampacity_status": amp_status, "ampacity_message": amp_msg,
         "coordination_status": coord_status, "coordination_message": coord_msg,
+        "alone_only": iz_two is not None, "iz_two_a": _round(iz_two, 1),
 
         "vd_v": _round(vd_v, 3), "vd_pct": _round(vd_pct, 3),
         "vd_upstream_pct": _round(vd_upstream_pct, 3),

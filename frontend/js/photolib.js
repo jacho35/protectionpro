@@ -40,6 +40,7 @@ const PhotoLib = {
         const text = await f.text();
         const prof = await API.request('/analysis/road-lighting/photometry', 'POST', { text, filename: f.name });
         const id = 'ph_' + (this._d._phSeq++);
+        if (!prof.name || prof.name === 'Luminaire') prof.name = f.name.replace(/\.(ies|ldt)$/i, '');   // the file gives no name of its own
         this.library[id] = Object.assign(prof, { id, rotate: 0, fileName: f.name, drawToSize: true });
         added.push(id);
       } catch (e) {

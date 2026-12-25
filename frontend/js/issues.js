@@ -270,6 +270,13 @@ const Issues = {
         // a failing way can be fixed (Fixes: the cable size that passes, proved by the circuit check)
         ...(w.status === 'fail' && typeof Fixes !== 'undefined' ? { fix: { kind: 'db_way', board_id: w.board_id, way_id: w.way_id },
           act: 'Fix…', actRun: () => Fixes.openOne(`way:${w.board_id}/${w.way_id}`) } : {}) }));
+    // circuits that pass only because each is taken to run alone (grouping set to 1 circuit)
+    const alone = res.ways.filter(w => w.alone_only);
+    if (alone.length) {
+      const boards = new Set(alone.map(w => w.board_id)).size, kinds = [...new Set(alone.map(w => w.description || 'Circuit'))], w = alone[0];
+      out.push({ key: 'way:alone', sev: 'warn', ws: 'schedules', where: 'Schedules', go: `way:${w.board_id}/${w.way_id}`,
+        text: `${alone.length} circuit${alone.length === 1 ? ' passes' : 's pass'} only if run alone (${boards} board${boards === 1 ? '' : 's'} with grouping set to 1 circuit): ${kinds.slice(0, 3).join(', ')}${kinds.length > 3 ? ` and ${kinds.length - 3} more` : ''}. Two in one conduit would fail` });
+    }
     this._capped(out, items, (n, rest) => ({ key: 'way:more', sev: rest.some(x => x.sev === 'fail') ? 'fail' : 'warn', ws: 'schedules', where: 'Schedules',
       run: () => switchWorkspace('schedules'), text: `${n} more ways with a fail or warning` }));
   },
@@ -357,11 +364,20 @@ const Issues = {
   },
   _lighting(out) {
     if (this._vis('lighting') && typeof LightingWS !== 'undefined' && LightingWS.bareFittings) {
-      const n = LightingWS.bareFittings().length, p = n && typeof PhotoLib !== 'undefined' && PhotoLib.get(LightingWS.defaultLum());
-      if (n) out.push({ key: 'light-bare', sev: 'warn', ws: 'lighting', where: this.label ? this.label('lighting') : 'Lighting',
-        run: () => { LightingWS._steps.rooms = 'fit'; switchWorkspace('lighting'); },
-        text: `${n} light fitting${n === 1 ? ' has' : 's have'} no luminaire, so the lighting calculation leaves ${n === 1 ? 'it' : 'them'} out`,
-        act: p ? `Give ${n === 1 ? 'it' : 'them'} ${p.name}` : null, actRun: p ? () => LightingWS.fixBare() : null });
+      for (const g of LightingWS.bareGroups()) {
+        const n = g.list.length, p = g.lum;
+        out.push({ key: 'light-bare:' + g.kind, sev: 'warn', ws: 'lighting', where: this.label ? this.label('lighting') : 'Lighting',
+          run: () => { LightingWS._steps.rooms = 'fit'; switchWorkspace('lighting'); },
+          text: `${n} ${g.label}${n === 1 ? ' has' : 's have'} no luminaire, so the lighting calculation leaves ${n === 1 ? 'it' : 'them'} out`,
+          act: p ? `Give ${n === 1 ? 'it' : 'them'} ${p.name}` : null, actRun: p ? () => LightingWS.fixBare(g.kind) : null });
+      }
+      for (const g of (typeof RoomLighting !== 'undefined' && RoomLighting.noTarget ? RoomLighting.noTarget() : [])) {
+        const n = g.rooms.length, names = g.rooms.slice(0, 3).map(r => r.name || 'Room').join(', ') + (n > 3 ? ` and ${n - 3} more` : '');
+        out.push({ key: 'light-notarget:' + g.floorId, sev: 'warn', ws: 'lighting', where: `${this.label ? this.label('lighting') : 'Lighting'}${g.floor ? ' › ' + g.floor : ''}`,
+          run: () => { switchWorkspace('lighting'); LightingWS.view = 'plan'; LightingWS.locate(g.rooms[0].id, g.floorId); },
+          text: `${n} room${n === 1 ? ' has' : 's have'} lights but no light target, so ${n === 1 ? 'it is' : 'they are'} not checked: ${names}`,
+          act: 'Suggest targets…', actRun: () => RoomLighting.offerTargets(g.floorId) });
+      }
     }
     if (this._vis('lighting') || this._vis('sports')) {
       for (const r of this.lightRows()) {
