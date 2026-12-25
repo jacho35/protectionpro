@@ -62,11 +62,14 @@ const PlanLayoutUI = {
     ['Corridor', [['route', 'select', [['blocks', 'the erf boundaries (road lines only say where the roads and junctions are)'], ['street', 'the road lines (how earlier layouts were made)']], 'Cables are routed along'],
       ['gapTol', 'range', 0, 40, 1, 'm', 'Erven this far apart are one block'], ['gapFace', 'range', 0, 80, 5, 'm', 'Erven facing the same road, this far apart, are one block'],
       ['kgeo', 'select', [['boundary', 'the erf boundary (the road line can be out)'], ['street', 'the road line (how earlier layouts were made)']], 'Kiosks and cables are placed from'],
+      ['strip', 'select', [['tight', 'a tight strip against the erf boundary (from the trench widths)'], ['std', 'the distances below, or the road section\'s']], 'Services are placed in'],
+      ['edge', 'range', 0, 1, 0.05, 'm', 'Tight strip: boundary to the first trench'], ['sgap', 'range', 0, 1, 0.05, 'm', 'Tight strip: between two trenches'],
       ['kd', 'range', 0, 4, 0.05, 'm', 'Corridor distance inside the boundary'], ['cwDef', 'range', 3, 12, 0.5, 'm', 'Carriageway width of a road with none set']]],
   ],
 
   // hover explanations for the settings that need one (native tooltip on the label and on the (?) mark)
   TIPS: {
+    strip: 'Tight strip: LV, fibre and MV are packed against the erf boundary, using only the trench widths of the project standard and the two distances below. It takes the least room from the civil services, wherever they turn out to be. It does not check any pipe.',
     bendFi: 'Radius of the curve a fibre duct takes round a corner, in metres (0 = a sharp corner). The starting value is provisional: set it to your duct maker\'s minimum bend radius. A corner too tight for it gets the largest curve that fits.',
     bendLv: 'Radius of the curve an LV or service cable takes round a corner, in metres (0 = sharp). Provisional starting value: use your cable maker\'s minimum bend radius. Lengths, volt drop and quantities use the curved path.',
     bendMv: 'Radius of the curve an MV cable takes round a corner, in metres (0 = sharp). Provisional starting value: use your cable maker\'s minimum bend radius.',
@@ -117,12 +120,13 @@ const PlanLayoutUI = {
   cfg() {
     const s = AppState.planMarkup.settings;
     const L = (s.layout && typeof s.layout === 'object') ? s.layout : (s.layout = {});
-    const D = PlanLayout.DEFAULTS, p = L.params = (L.params && typeof L.params === 'object') ? L.params : {};
+    const D = PlanLayout.DEFAULTS, p = L.params = (L.params && typeof L.params === 'object') ? L.params : {}, fresh = !Object.keys(p).length;
     if (Object.keys(p).length && p.xpref === undefined) p.xpref = 'few';           // a layout made before this keeps its fewest-crossings choice
     if (Object.keys(p).length && p.strN === undefined) p.strN = 0;
     if (Object.keys(p).length && p.strL === undefined) p.strL = 0;                    // a layout made before the string length limit keeps no limit                    // a layout made before strings existed keeps its one tree
     if (Object.keys(p).length && p.fentry === undefined) p.fentry = 'opp';         // a layout made before the fibre point could sit beside the power marker keeps it at the other corner
     if (Object.keys(p).length && p.kgeo === undefined) p.kgeo = 'street';          // a layout set up before the boundary corridor existed keeps running the way it did
+    if (p.strip === undefined) p.strip = fresh ? 'tight' : 'std';                  // a layout set up before the electrical strip existed keeps its offsets
     for (const [, rows] of this.CTRL) for (const r of rows) {
       const k = r[0], v = p[k];
       if (r[1] === 'tnum') { const n = parseFloat(v); p[k] = Number.isFinite(n) && n > 0 ? Math.max(r[2], Math.min(r[3], n)) : 0; }      // 0 = off, else within the range
@@ -1485,7 +1489,7 @@ const PlanLayoutUI = {
     const mhDrops = L.moves.mhs.filter(m => m.from).map(m => [m.from.x * f, m.from.y * f]), mhPins = L.moves.mhs.map(m => [m.to.x * f, m.to.y * f]);   // manholes moved or added by hand   // kiosks moved by hand
     // the kerb returns the plan draws at the street corners (road-reserve streets; radii dragged on the plan included), in metres
     let kerbReturns = []; try { const g = typeof PlanReserveUI !== 'undefined' && PlanReserveUI.planGeometry(); if (g && g.rets) kerbReturns = g.rets; } catch (e) { kerbReturns = []; }
-    return { f, input: { erven, streets, markers, fibreOffs, splits, kioskDrops, kioskPins, mhDrops, mhPins, ks, ksOwn, fs, fsOwn, civ, overrides: L.fronts, cuts: L.cuts, subPts, entryPt: L.entry ? [L.entry.x * f, L.entry.y * f] : null, sections: L.sections.on && typeof RoadSections !== 'undefined' ? RoadSections.forLayout(true) : null, kerbReturns, crossings: this.planCrossings(L.part) }, params: L.params };
+    return { f, input: { erven, streets, markers, fibreOffs, splits, kioskDrops, kioskPins, mhDrops, mhPins, ks, ksOwn, fs, fsOwn, civ, tight: PlanSides.strip(), overrides: L.fronts, cuts: L.cuts, subPts, entryPt: L.entry ? [L.entry.x * f, L.entry.y * f] : null, sections: L.sections.on && typeof RoadSections !== 'undefined' ? RoadSections.forLayout(true) : null, kerbReturns, crossings: this.planCrossings(L.part) }, params: L.params };
   },
 
   // ───────── one part at a time: Everything, the LV network or the fibre network ─────────

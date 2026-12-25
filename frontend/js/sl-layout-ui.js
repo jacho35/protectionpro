@@ -23,7 +23,7 @@ const SLLayoutUI = {
   step: 1,
   pend: [],            // new kiosks placed in Feeds (plan px), until Create
   roadPick: new Set(), // roads picked in Poles for *Place poles along roads* (none = every road)
-  pp: { spacing: null, arr: 'A', off: null }, // that placement's spacing, arrangement, distance from the centre (null = from the road)
+  pp: { spacing: null, arr: 'E', off: null }, // that placement's spacing, arrangement, distance from the centre (null = from the road)
   result: null,        // the last Run: { plan, circuits, unassigned, at }
   busy: false,
   COLORS: ['#2563eb', '#0b6e6e', '#7c3aed', '#b4501c', '#be185d', '#15803d', '#a16207', '#0369a1', '#9333ea', '#c2410c'],
@@ -56,8 +56,10 @@ const SLLayoutUI = {
     const f = this.f(), share = this.cfg().trench === 'share', RS = typeof RoadSections !== 'undefined' ? RoadSections : null;
     return this.streetRoutes().map(r => {
       let corr = null;
-      if (share && RS) { const w = RS.reserveOf(r.props).w, sec = RS.of(r), lv = sec ? RS.sizes(sec, 'off').lv : null; if (w > 0 && lv != null && w / 2 - lv > 0.3) corr = w / 2 - lv; }
-      return { id: r.id, name: (r.props && r.props.name) || 'Road', pts: r.points.map(p => [p.x * f, p.y * f]), corr };
+      const tight = share && typeof PlanSides !== 'undefined' ? PlanSides.strip() : null, civ = typeof PlanSides !== 'undefined' ? PlanSides.civOf(r.id).v : null;
+      if (tight && RS) { const w = RS.reserveOf(r.props).w; if (w > 0 && w / 2 - tight.lv > 0.3) corr = w / 2 - tight.lv; }
+      else if (share && RS) { const w = RS.reserveOf(r.props).w, sec = RS.of(r), lv = sec ? RS.sizes(sec, 'off').lv : null; if (w > 0 && lv != null && w / 2 - lv > 0.3) corr = w / 2 - lv; }
+      return { id: r.id, name: (r.props && r.props.name) || 'Road', pts: r.points.map(p => [p.x * f, p.y * f]), corr, civ: civ ? -civ : null };     // SLLayout's sign is the other way round
     });
   },
   _feeds() {
@@ -69,7 +71,7 @@ const SLLayoutUI = {
   preview() {
     const f = this.f(); if (!f) return null;
     const poles = this.poleEls().map(e => ({ id: e.id, x: e.x * f, y: e.y * f })), streets = this._streets(), feeds = this._feeds();
-    const c = this.cfg(), key = JSON.stringify([poles, streets.map(s => [s.pts, s.corr]), feeds.map(x => [x.id, x.x, x.y]), c.maxFeedM, c.joinSides]);
+    const c = this.cfg(), key = JSON.stringify([poles, streets.map(s => [s.pts, s.corr, s.civ]), feeds.map(x => [x.id, x.x, x.y]), c.maxFeedM, c.joinSides, c.maxPoles]);
     if (this._pv && this._pv.key === key) return this._pv.plan;
     const plan = this._plan({});
     this._pv = { key, plan };
@@ -80,7 +82,7 @@ const SLLayoutUI = {
     const f = this.f(), c = this.cfg();
     return SLLayout.plan({ poles: this.poleEls().map(e => ({ id: e.id, x: e.x * f, y: e.y * f })), streets: this._streets(),
       feeds: this._feeds().map(x => ({ id: x.id, x: x.x, y: x.y, name: x.name })),
-      o: Object.assign({ maxFeedM: +c.maxFeedM || 500, joinSides: !!c.joinSides }, extra || {}) });
+      o: Object.assign({ maxFeedM: +c.maxFeedM || 500, joinSides: !!c.joinSides, maxPoles: +c.maxPoles || 0 }, extra || {}) });
   },
   feedColor(id) { const ids = this._feeds().map(x => x.id), i = ids.indexOf(id); return this.COLORS[(i < 0 ? 0 : i) % this.COLORS.length]; },
 
@@ -181,7 +183,7 @@ const SLLayoutUI = {
     const out = [];
     for (const r of this.pickedRoads()) {
       const st = all.find(x => x.id === r.id), off = +this.pp.off > 0 ? +this.pp.off : this.autoOff(r);
-      for (const q of SLLayout.polesAlong(st, { spacing: this.spacing(), off, arr: this.pp.arr }, all.map(x => ({ id: x.id, pts: x.pts })).filter(x => x.id !== r.id), keep.concat(out.map(o => [o.x * f, o.y * f]))))
+      for (const q of SLLayout.polesAlong(st, { spacing: this.spacing(), off, arr: this.pp.arr === 'E' ? (typeof PlanSides !== 'undefined' && PlanSides.civOf(r.id).v === -1 ? 'B' : 'A') : this.pp.arr }, all.map(x => ({ id: x.id, pts: x.pts })).filter(x => x.id !== r.id), keep.concat(out.map(o => [o.x * f, o.y * f]))))
         out.push({ x: q.x / f, y: q.y / f, roadId: r.id });
     }
     return out;
@@ -336,7 +338,7 @@ const SLLayoutUI = {
     const roads = this.streetRoutes().length; if (!roads) return '';
     const picked = this.roadPick.size, n = this.draftPoles().length, pp = this.pp;
     const offs = [...new Set(this.pickedRoads().map(r => this.f2(this.autoOff(r))))];
-    const arr = [['A', 'One side: A (left of the road\'s direction)'], ['B', 'One side: B'], ['both', 'Both sides, opposite'], ['stagger', 'Both sides, staggered']];
+    const arr = [['E', 'One side: away from the civil services (A where none is set)'], ['A', 'One side: A (left of the road\'s direction)'], ['B', 'One side: B'], ['both', 'Both sides, opposite'], ['stagger', 'Both sides, staggered']];
     return `<div style="display:flex;flex-direction:column;gap:6px;border:1px solid var(--border,#e5e7eb);border-radius:8px;padding:8px 10px">
       <b>Place poles along roads</b>
       <span>${picked ? `${picked} road${picked === 1 ? '' : 's'} picked` : `All ${roads} road${roads === 1 ? '' : 's'}`} · click a road on the plan to pick it (again or Alt-click drops it).</span>

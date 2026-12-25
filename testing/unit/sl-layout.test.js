@@ -92,4 +92,19 @@ ok('poles along a street: spacing, the slack at both ends, one side / both / sta
   assert.ok(!ps.some(p => Math.abs(p.x - 100) < 3)); assert.ok(!ps.some(p => Math.abs(p.x - 20) < 3));
 });
 
+ok('a civil side: no cable along it, a change of side at a junction joins one circuit', () => {
+  // main road along x; a side road north from its middle. Water: north of the main road, east of the side road.
+  const S = [{ id: 'm', name: 'Main', pts: [[0, 0], [200, 0]], corr: 5, civ: 1 }, { id: 's', name: 'Side', pts: [[100, 0], [100, 120]], corr: 5, civ: -1 }];
+  const P = [20, 60, 140, 180].map((x, i) => ({ id: 'M' + i, x, y: -5 })).concat([30, 70, 110].map((y, i) => ({ id: 'S' + i, x: 95, y }))), F = [{ id: 'K', x: 10, y: -7 }];
+  const len = (r, f) => { let n = 0; for (const c of r.comps) for (const p of [c.feederPts].concat(c.spanPts)) if (p) for (let i = 1; i < p.length; i++) { const m = [(p[i][0] + p[i - 1][0]) / 2, (p[i][1] + p[i - 1][1]) / 2]; if (f(m)) n += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); } return n; };
+  const onCiv = m => (Math.abs(m[1] - 5) < 0.6 && (m[0] < 94 || m[0] > 106)) || (Math.abs(m[0] - 105) < 0.6 && m[1] > 6);
+  const r = SL.plan({ poles: P, streets: S, feeds: F, o: { joinSides: true } });
+  assert.strictEqual(r.unassigned.length, 0); assert.strictEqual(r.comps.length, 1); assert.strictEqual(r.comps[0].poles.length, 7);
+  assert.ok(len(r, onCiv) < 1, 'cable on the civil side: ' + len(r, onCiv));
+  // two groups over the pole limit stay apart
+  assert.strictEqual(SL.plan({ poles: P, streets: S, feeds: F, o: { joinSides: true, maxPoles: 5 } }).comps.length, 2);
+  // a pole standing on the civil side is still fed
+  const q = SL.plan({ poles: P.concat([{ id: 'X', x: 60, y: 5 }]), streets: S, feeds: F, o: { joinSides: true } }); assert.strictEqual(q.unassigned.length, 0);
+});
+
 console.log(n + ' passed');

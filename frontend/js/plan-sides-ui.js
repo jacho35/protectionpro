@@ -20,6 +20,22 @@ const PlanSides = {
   L() { return PlanLayoutUI.cfg(); },
   streets() { return PlanLayoutUI.streetsOnPlan(); },
   _pk(v) { return v === 1 || v === -1 ? v : null; },
+  // each civil service on its own: 1 / -1 = that side, 0 = under the road, none = not known
+  SVC: { w: 'Water', s: 'Sewer', d: 'Stormwater' },
+  _sv(o, k) { const v = o && o[k]; return v === 1 || v === -1 || v === 0 ? v : null; },
+  // the side the electrical services keep off: { v, auto, both, near }. `c` set by hand wins; else the side with more services, the water's
+  // side on a tie. `both` = there are services on both sides; `near` = the ones on the electrical side
+  civOf(id) {
+    const o = this.L().sides[id] || {}, K = Object.keys(this.SVC), on = v => K.filter(k => this._sv(o, k) === v), a = on(1), b = on(-1), c = this._pk(o.c);
+    const v = c || (a.length > b.length ? 1 : b.length > a.length ? -1 : a.length ? (this._pk(o.w) || 1) : null);
+    return { v, auto: !c && v != null, both: a.length > 0 && b.length > 0, near: v == null ? [] : on(-v) };
+  },
+  // the electrical strip of the layout (PlanLayout.tightStrip), or null when the layout uses set distances
+  strip() {
+    const L = this.L(), P = L.params || {}; if (P.strip !== 'tight' || P.kgeo === 'street') return null;
+    const RS = typeof RoadSections !== 'undefined' ? RoadSections : null;
+    return PlanLayout.tightStrip(RS ? RS.sizes(null, 'trench') : null, { edge: P.edge, gap: P.sgap, fibre: (L.trench || {}).fibre, kioskDepth: RS ? RS.sizes(null, 'kiosk').depth : null, mhWid: RS ? RS.sizes(null, 'mh').wid : null });
+  },
   _w(s) { return PlanLayoutUI._num(PlanLayoutUI._resOf(s), 6, 40, 12); },               // reserve width, m
   name(s, i) { return (s.props && s.props.name) || ('Street ' + ((i != null ? i : this.streets().indexOf(s)) + 1)); },
 
@@ -28,7 +44,7 @@ const PlanSides = {
     const L = this.L(), ga = L.sides['*'] || {}, pk = v => this._pk(v);
     const ks = {}, fs = {}, ksOwn = {}, fsOwn = {}, civ = {};
     streets.forEach(s => {
-      const sd = L.sides[s.id] || {}, c = pk(sd.c);
+      const sd = L.sides[s.id] || {}, c = this.civOf(s.id).v;
       if (c) civ[s.id] = c;
       ks[s.id] = pk(sd.k) || (c ? -c : pk(ga.k)) || 0;                                    // own side > away from the civil services > All streets > the layout's choice
       fs[s.id] = pk(sd.f) || (c ? -c : pk(ga.f));
@@ -38,8 +54,8 @@ const PlanSides = {
   },
   // the side each layer is on now: { v, auto } (v null = not known yet: the layout has not run; for c, null = none set)
   resolved(id, key) {
-    const L = this.L(), sd = L.sides[id] || {}, ga = L.sides['*'] || {}, c = this._pk(sd.c), r = PlanLayoutUI.result;
-    if (key === 'c') return { v: c, auto: false };
+    const L = this.L(), sd = L.sides[id] || {}, ga = L.sides['*'] || {}, cv = this.civOf(id), c = cv.v, r = PlanLayoutUI.result;
+    if (key === 'c') return { v: c, auto: cv.auto };
     const own = this._pk(sd[key]); if (own) return { v: own, auto: false };
     if (c) return { v: -c, auto: true };
     const g = this._pk(ga[key]); if (g) return { v: g, auto: true };
@@ -48,7 +64,7 @@ const PlanSides = {
     const kk = this._pk(sd.k) || kr; if (!kk) return { v: null, auto: true };
     return { v: (PlanLayoutUI.cfg().params || {}).fibre === 'opp' ? -kk : kk, auto: true };
   },
-  clash(id) { const sd = this.L().sides[id] || {}, c = this._pk(sd.c); if (!c) return []; return ['k', 'f'].filter(k => this._pk(sd[k]) === c); },
+  clash(id) { const sd = this.L().sides[id] || {}, c = this.civOf(id).v; if (!c) return []; return ['k', 'f'].filter(k => this._pk(sd[k]) === c); },
 
   // ── geometry (plan px) ──
   _dir(s) { const p = PlanLayoutUI._flat(s), a = p[0], b = p[p.length - 1]; return { x: b.x - a.x, y: b.y - a.y }; },
@@ -99,7 +115,7 @@ const PlanSides = {
   },
   flipStreet(s) {
     const sd = this.L().sides[s.id] || {}; let n = 0;
-    for (const key of ['k', 'f', 'c']) { const v = this._pk(sd[key]); if (v) { this.L().sides[s.id] = Object.assign(this.L().sides[s.id] || {}, { [key]: -v }); n++; } }
+    for (const key of ['k', 'f', 'c', 'w', 's', 'd']) { const v = this._pk(sd[key]); if (v) { this.L().sides[s.id] = Object.assign(this.L().sides[s.id] || {}, { [key]: -v }); n++; } }
     if (!n) for (const key of ['k', 'f']) { const r = this.resolved(s.id, key); if (r.v) { this.L().sides[s.id] = Object.assign(this.L().sides[s.id] || {}, { [key]: -r.v }); n++; } }
     if (!n) { UI.toast('Nothing to flip yet: run the layout, or set a side first.', 'info', 3500); return; }
     PlanLayoutUI.touched(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true });
@@ -161,7 +177,7 @@ const PlanSides = {
     for (const s of this.streets()) {
       const P = PlanLayoutUI._flat(s); if (P.length < 2) continue;
       const half = this._w(s) / 2 / f, line = (pts) => { ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.stroke(); };
-      const c = this._pk((L.sides[s.id] || {}).c);
+      const c = this.civOf(s.id).v;
       if (c) {                                                                     // the civil side: a brown hatched band along that verge
         ctx.strokeStyle = 'rgba(146,64,14,0.55)'; ctx.lineWidth = Math.max(1.4 / f, 5 * u); ctx.setLineDash([2.5 * u, 2.5 * u]);
         line(this._offset(P, c * Math.max(half - 1 / f, half * 0.7))); ctx.setLineDash([]);
@@ -200,10 +216,22 @@ const PlanSides = {
     const out = [], L = this.L(), sts = this.streets(), keep = (L.params || {}).civMode === 'keep';
     for (const s of sts) {
       const cl = this.clash(s.id); if (!cl.length) continue;
-      const c = this._pk(L.sides[s.id].c), other = this.word(s, -c);
+      const c = this.civOf(s.id).v, other = this.word(s, -c);
       out.push({ sev: 'warn', text: `${cl.map(k => this.LAY[k].label).join(' and ')} set on the civil side of ${this.name(s)}. The layout keeps your choice, but those runs share the verge with the water and sewer.`, ids: [],
         acts: [{ label: `Move to the ${other} side`, act: 'ps-move', val: { id: s.id, keys: cl, v: -c } }] });
     }
+    const T = this.strip(), f2 = v => v.toFixed(2), both = [], thin = [], none = [], known = [];
+    for (const s of sts) {
+      const cv = this.civOf(s.id); (cv.v == null && !Object.keys(this.SVC).some(k => this._sv(L.sides[s.id], k) != null) ? none : known).push(s);
+      if (cv.both) both.push(`${this.name(s)} (${cv.near.map(k => this.SVC[k].toLowerCase()).join(' and ')} on the ${this.word(s, -cv.v)} side with the electrical)`);
+      const cw = T && PlanLayoutUI._cwOf(s); if (!cw || !(cw.cw > 0)) continue;
+      const verge = v => this._w(s) / 2 - cw.cw / 2 + v * (+cw.off || 0), el = cv.v ? verge(-cv.v) : Math.min(verge(1), verge(-1));
+      if (el + 1e-6 < T.width) thin.push(`${this.name(s)} (${f2(el)} m)`);
+    }
+    const some = a => a.slice(0, 4).join(', ') + (a.length > 4 ? ` and ${a.length - 4} more` : '');
+    if (both.length) out.push({ sev: 'warn', text: `Civil services on both sides of ${both.length} road${both.length === 1 ? '' : 's'}: ${some(both)}. ${T ? `The electrical strip takes the first ${f2(T.width)} m from the boundary (${f2(T.widthMh)} m at a manhole).` : 'The layout uses set distances from the boundary, not the tight strip.'} Confirm with the civil engineer that it is clear.`, ids: [] });
+    if (thin.length) out.push({ sev: 'warn', text: `The verge is narrower than the electrical strip (${f2(T.width)} m) on ${thin.length} road${thin.length === 1 ? '' : 's'}: ${some(thin)}. Share a trench for fibre and LV, or use narrower trenches.`, ids: [] });
+    if (sts.length) out.push({ sev: 'info', text: `Clearance to pipes is not measured. Civil services: known by side on ${known.length} road${known.length === 1 ? '' : 's'}, not known on ${none.length}.`, ids: [] });
     const runs = (r && r.civRuns) || [];
     if (runs.length) {
       const by = {}; runs.forEach(x => { by[x.kind] = (by[x.kind] || 0) + 1; });
@@ -222,26 +250,27 @@ const PlanSides = {
   // ── the panel: a list of streets, the same three choices named by compass direction ──
   panelHtml(esc) {
     const L = this.L(), sts = this.streets(), P = L.params || {}, keep = P.civMode === 'keep', on = PlanLayoutUI.mode === 'sides';
-    const nSet = sts.filter(s => { const o = L.sides[s.id]; return o && (o.k != null || o.f != null || o.c != null); }).length;
+    const nSet = sts.filter(s => { const o = L.sides[s.id]; return o && ['k', 'f', 'c', 'w', 's', 'd'].some(k => o[k] != null); }).length;
     const seg = (s, key) => {
       const cur = this._pk((L.sides[s.id] || {})[key]), r = this.resolved(s.id, key), col = this.LAY[key].color;
       const b = (v, t, title) => { const pressed = v === 0 ? cur == null : cur === v; return `<button type="button" class="plan-btn" data-ps-set="${esc(s.id)}" data-k="${escHtml(key)}" data-v="${v}" aria-pressed="${pressed}" title="${esc(title)}" style="padding:2px 6px;font-size:12px;min-width:44px${pressed ? `;font-weight:600;outline:2px solid ${col}` : ''}">${t}</button>`; };
-      const autoT = key === 'c' ? 'None' : 'Auto' + (cur == null && r.v ? ` · ${this.word(s, r.v).slice(0, 1).toUpperCase()}` : '');
+      const autoT = key === 'c' ? (r.v && r.auto ? 'Auto · ' + this.word(s, r.v).slice(0, 1).toUpperCase() : 'None') : 'Auto' + (cur == null && r.v ? ` · ${this.word(s, r.v).slice(0, 1).toUpperCase()}` : '');
       return `<span style="display:inline-flex;gap:2px">${b(1, this.word(s, 1), `${this.LAY[key].label} on the ${this.word(s, 1)} side`)}${b(0, autoT, key === 'c' ? 'No civil side set' : 'The layout picks (away from the civil side when one is set)')}${b(-1, this.word(s, -1), `${this.LAY[key].label} on the ${this.word(s, -1)} side`)}</span>`;
     };
     const row = (s, i) => {
-      const o = L.sides[s.id]; if (this.onlySet && !(o && (o.k != null || o.f != null || o.c != null))) return '';
+      const o = L.sides[s.id]; if (this.onlySet && !(o && ['k', 'f', 'c', 'w', 's', 'd'].some(k => o[k] != null))) return '';
       const cl = this.clash(s.id);
       return `<div style="border-bottom:1px solid var(--border,#ddd);padding:5px 0;display:flex;flex-direction:column;gap:3px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><button type="button" class="plan-btn" data-ps-zoom="${esc(s.id)}" style="padding:1px 6px;font-weight:600" title="Zoom to it on the plan">${esc(this.name(s, i))}</button>${cl.length ? `<span style="color:#b91c1c;font-size:12px;font-weight:600" title="Set on the civil side">! on the civil side</span>` : ''}</div>
-        ${['k', 'f', 'c'].map(k => `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px"><span style="color:${escHtml(this.LAY[k].color)};font-weight:600">${this.LAY[k].label}</span>${seg(s, k)}</div>`).join('')}</div>`;
+        ${['k', 'f', 'c'].map(k => `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px"><span style="color:${escHtml(this.LAY[k].color)};font-weight:600">${k === 'c' ? 'Keep off side' : this.LAY[k].label}</span>${seg(s, k)}</div>`).join('')}
+        <div style="display:flex;gap:6px;flex-wrap:wrap;font-size:12px">${Object.entries(this.SVC).map(([k, t]) => { const v = this._sv(o, k), cur = v == null ? '' : String(v); return `<label style="flex:1 1 84px;display:flex;flex-direction:column;gap:1px"><span style="color:${escHtml(this.LAY.c.color)}">${t}</span><select data-ps-svc="${esc(s.id)}" data-k="${escHtml(k)}" style="font-size:12px;min-width:0">${[['', 'not known'], ['1', this.word(s, 1)], ['0', 'under the road'], ['-1', this.word(s, -1)]].map(([q, n]) => `<option value="${q}"${cur === q ? ' selected' : ''}>${escHtml(n)}</option>`).join('')}</select></label>`; }).join('')}</div></div>`;
     };
     const GA = L.sides['*'] || {}, gseg = key => [[0, 'Auto'], [1, 'Left'], [-1, 'Right']].map(([v, t]) => { const pressed = v === 0 ? GA[key] == null : GA[key] === v; return `<button type="button" class="plan-btn" data-ps-set="*" data-k="${escHtml(key)}" data-v="${v}" aria-pressed="${pressed}" style="padding:2px 6px;font-size:12px${pressed ? ';font-weight:600;outline:2px solid var(--accent,#2563eb)' : ''}">${t}</button>`; }).join('');
     const lyr = PlanLayoutUI.dxfLayers();
     return `<details${this._open ? ' open' : ''} data-ps-details><summary style="cursor:pointer;font-weight:600">Road sides <span style="font-weight:400;font-size:12px;color:var(--text-muted)">kiosks, fibre, civil services · ${nSet} of ${sts.length} set</span></summary>
       <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px">
         <div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="plan-btn" data-ps-act="plan" aria-pressed="${on}" style="font-weight:600${on ? ';outline:2px solid var(--accent,#2563eb)' : ''}">${on ? 'Setting on the plan · Done' : 'Set on the plan'}</button><button type="button" class="plan-btn" data-ps-act="auto">All to Auto</button>${lyr.length ? '<button type="button" class="plan-btn" data-ps-act="civdraw">Civil side from drawing…</button>' : ''}</div>
-        <div style="font-size:12px;color:var(--text-muted)">Click beside a road on the plan to set a side; or use the list. Auto keeps kiosks, LV and fibre away from the civil services.</div>
+        <div style="font-size:12px;color:var(--text-muted)">Click beside a road on the plan to set a side; or use the list. Auto keeps kiosks, LV and fibre away from the civil services. Set water, sewer and stormwater where you know them; <b>Keep off side</b> then follows the side with more of them (the water's side on a tie), unless you set it.</div>
         ${this.civDraw ? this.civDrawHtml(esc) : ''}
         <div role="radiogroup" aria-label="On the civil side" style="display:flex;flex-direction:column;gap:3px;font-size:12px;border:1px solid var(--border,#ddd);border-radius:6px;padding:5px 7px"><b>On the civil side</b>
           <label style="display:flex;gap:6px;align-items:flex-start"><input type="radio" name="ps-civmode" data-ps-mode="avoid"${keep ? '' : ' checked'}> <span><b>Avoid</b>: used only where the other side has no room or no corridor (listed in Checks)</span></label>
@@ -266,6 +295,7 @@ const PlanSides = {
     return false;
   },
   panelChange(t) {
+    if (t.dataset.psSvc) { this.set(t.dataset.psSvc, t.dataset.k, t.value === '' ? null : +t.value); return true; }
     if (t.dataset.psMode) { const P = this.L().params = this.L().params || {}; P.civMode = t.dataset.psMode; PlanLayoutUI.touched(); PlanMarkup.refreshProps(); return true; }
     if (t.dataset.psOnly != null) { this.onlySet = t.checked; PlanMarkup.refreshProps(); return true; }
     if (t.dataset.psLayer != null) { const C = this.civDraw; if (C) { if (t.checked) C.layers.add(t.dataset.psLayer); else C.layers.delete(t.dataset.psLayer); C.res = null; PlanMarkup.refreshProps(); } return true; }
@@ -274,7 +304,9 @@ const PlanSides = {
   },
 
   // ── Civil side from drawing: the pipe layers of a DXF ──
-  PIPE_RE: /water|sewer|sewage|storm|swr|wat\b|civil|pipe|drain|sanit|bulk/i,
+  PIPE_RE: /water|wter|sewer|sewr|sewage|storm|strm|(?:^|[^a-z])sw(?:[^a-z]|$)|swr|wat\b|civil|pipe|drain|sanit|bulk/i,
+  // which service a layer holds, from its name (stormwater first: its name can hold "water"); null = some other pipe
+  svcOf(l) { const n = String(l).replace(/_/g, ' '); return /storm|strm|\bsw\b/i.test(n) ? 'd' : /sew|swr|sanit/i.test(n) ? 's' : /water|wter|\bwat\b/i.test(n) ? 'w' : null; },
   civStart() {
     const lyr = PlanLayoutUI.dxfLayers(); if (!lyr.length) { UI.toast('Import the civil drawing as a DXF first.', 'info', 4000); return; }
     this.civDraw = { layers: new Set(lyr.filter(x => this.PIPE_RE.test(x.layer)).map(x => x.layer)), res: null };
@@ -283,10 +315,10 @@ const PlanSides = {
   civDrawHtml(esc) {
     const C = this.civDraw, lyr = PlanLayoutUI.dxfLayers(), seen = new Set();
     const list = lyr.filter(x => { if (seen.has(x.layer)) return false; seen.add(x.layer); return true; }).sort((a, b) => (this.PIPE_RE.test(b.layer) - this.PIPE_RE.test(a.layer)) || a.layer.localeCompare(b.layer));
-    const res = C.res ? `<div style="display:flex;flex-direction:column;gap:2px;font-size:12px;max-height:200px;overflow:auto">${C.res.length ? C.res.map(x => `<label style="display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--border,#ddd);padding:2px 0"><input type="checkbox" data-ps-use="${esc(x.id)}"${x.use ? ' checked' : ''}${x.side ? '' : ' disabled'}> <span style="flex:1">${esc(x.name)}</span><span style="${x.side ? '' : 'color:#b45309;font-weight:600'}">${x.side ? x.word + ' · ' + Math.round(x.share * 100) + ' %' : x.little ? 'only ' + Math.round(x.m) + ' m of pipe' : 'both · ' + Math.round(x.share * 100) + ' / ' + Math.round((1 - x.share) * 100) + ' %'}</span></label>`).join('') : '<div style="color:var(--text-muted)">No pipe on those layers runs along a road.</div>'}</div>
+    const res = C.res ? `<div style="display:flex;flex-direction:column;gap:2px;font-size:12px;max-height:200px;overflow:auto">${C.res.length ? C.res.map(x => `<label style="display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--border,#ddd);padding:2px 0"><input type="checkbox" data-ps-use="${esc(x.id)}"${x.use ? ' checked' : ''}${x.side || x.svc ? '' : ' disabled'}> <span style="flex:1">${esc(x.name)}</span><span style="${x.side || x.svc ? '' : 'color:#b45309;font-weight:600'}">${x.svc ? esc(x.txt) : x.side ? x.word + ' · ' + Math.round(x.share * 100) + ' %' : x.little ? 'only ' + Math.round(x.m) + ' m of pipe' : 'both · ' + Math.round(x.share * 100) + ' / ' + Math.round((1 - x.share) * 100) + ' %'}</span></label>`).join('') : '<div style="color:var(--text-muted)">No pipe on those layers runs along a road.</div>'}</div>
         <div style="display:flex;gap:6px"><button type="button" class="plan-btn" data-ps-act="civuse" style="font-weight:600"${C.res.some(x => x.use) ? '' : ' disabled'}>Use ${C.res.filter(x => x.use).length}</button><button type="button" class="plan-btn" data-ps-act="civcancel">Cancel</button></div>` : `<div style="display:flex;gap:6px"><button type="button" class="plan-btn" data-ps-act="civfind" style="font-weight:600"${C.layers.size ? '' : ' disabled'}>Find the sides</button><button type="button" class="plan-btn" data-ps-act="civcancel">Cancel</button></div>`;
     return `<div style="border:2px solid #92400e;border-radius:6px;padding:6px 8px;display:flex;flex-direction:column;gap:5px"><b>Civil side from drawing</b>
-      <div style="font-size:12px;color:var(--text-muted)">Tick the layers the water, sewer and stormwater are drawn on. Each road takes the side most of its pipe length runs along; one with pipes on both sides is left for you.</div>
+      <div style="font-size:12px;color:var(--text-muted)">Tick the layers the water, sewer and stormwater are drawn on. Each service takes the side most of its length runs along, when the layer name says which service it is. Other pipes set only the side to keep off.</div>
       <div style="max-height:130px;overflow:auto;font-size:12px">${list.map(x => `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-ps-layer="${esc(x.layer)}"${C.layers.has(x.layer) ? ' checked' : ''}> ${esc(x.layer)} <span style="color:var(--text-muted)">(${x.n})</span>${this.PIPE_RE.test(x.layer) ? ' ★' : ''}</label>`).join('')}</div>${res}</div>`;
   },
   // every line / polyline of the chosen layers, sampled every ~2 m: the length on each side of the street it runs beside (within the
@@ -302,7 +334,7 @@ const PlanSides = {
         const pts = []; for (let i = 0; i + 1 < r.p.length; i += 2) pts.push(PlanDxfImport.worldOf(d, r.p[i], r.p[i + 1]));
         for (let i = 1; i < pts.length; i++) {
           const a = pts[i - 1], b = pts[i], l = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.round(l / step));
-          for (let j = 0; j < n; j++) { const t = (j + 0.5) / n, h = this.hit({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, 8); if (!h) continue; const o = tally.get(h.s.id) || { 1: 0, '-1': 0 }; o[h.v] += l / n * f; tally.set(h.s.id, o); }
+          for (let j = 0; j < n; j++) { const t = (j + 0.5) / n, h = this.hit({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, 8); if (!h) continue; const o = tally.get(h.s.id) || { 1: 0, '-1': 0, by: {} }; o[h.v] += l / n * f; const sv = this.svcOf(r.l); if (sv) { const q = o.by[sv] = o.by[sv] || { 1: 0, 0: 0, '-1': 0 }; q[h.d * f < 1 ? 0 : h.v] += l / n * f; } tally.set(h.s.id, o); }
         }
       }
     }
@@ -310,13 +342,16 @@ const PlanSides = {
     C.res = this.streets().filter(s => tally.has(s.id)).map(s => { const o = tally.get(s.id), tot = o[1] + o[-1], v = o[1] >= o[-1] ? 1 : -1, share = Math.max(o[1], o[-1]) / (tot || 1);
       const P = PlanLayoutUI._flat(s); let len = 0; for (let i = 1; i < P.length; i++) len += Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y);
       const little = tot < Math.max(15, 0.25 * len * f), ok = share >= 0.65 && !little;
-      return { id: s.id, name: this.name(s), side: ok ? v : null, word: this.word(s, v), share, use: ok, m: tot, little }; })
+      // each service: the place that holds at least 65 % of its length, when it runs along a quarter of the road (15 m at least)
+      const svc = {}; for (const [k, q] of Object.entries(o.by)) { const t = q[1] + q[0] + q[-1], p = [1, 0, -1].reduce((m, x) => q[x] > q[m] ? x : m, 1); if (t >= Math.max(15, 0.25 * len * f) && q[p] / t >= 0.65) svc[k] = p; }
+      const any = Object.keys(svc).length > 0, txt = Object.keys(svc).map(k => `${this.SVC[k].toLowerCase()} ${svc[k] === 0 ? 'under the road' : this.word(s, svc[k])}`).join(', ');
+      return { id: s.id, name: this.name(s), side: ok ? v : null, word: this.word(s, v), share, use: ok || any, m: tot, little, svc: any ? svc : null, txt }; })
       .filter(x => !x.little || x.m >= 5);
     PlanMarkup.refreshProps();
   },
   civUse() {
     const C = this.civDraw; if (!C || !C.res) return;
-    const use = C.res.filter(x => x.use && x.side); use.forEach(x => { const o = this.L().sides[x.id] = this.L().sides[x.id] || {}; o.c = x.side; });
+    const use = C.res.filter(x => x.use && (x.side || x.svc)); use.forEach(x => { const o = this.L().sides[x.id] = this.L().sides[x.id] || {}; if (x.svc) { delete o.c; Object.assign(o, x.svc); } else o.c = x.side; });
     this.civDraw = null; PlanLayoutUI.touched(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ fg: true });
     UI.toast(`Civil side set on ${use.length} street${use.length === 1 ? '' : 's'} from the drawing.`, 'success', 4000);
   },

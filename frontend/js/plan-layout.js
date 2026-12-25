@@ -32,6 +32,7 @@ const PlanLayout = (() => {
     side: 4, depth: 4, corner: 'start', front: 'longest',      // marker: m from the side boundary and the front; which corner; corner erf's front
     fentry: 'beside', fgap: 1.5, fside: 'mid',                     // fibre point: beside the power marker (fgap m along the front, on its middle / corner side) or 'opp' = mirrored at the other front corner. fgap is PROVISIONAL
     cwDef: 5,                                                      // read by the UI: the carriageway width of a street that has none (one drawn as a centreline)
+    strip: 'std', edge: 0.1, sgap: 0.3,                            // read by the UI: 'tight' = the services packed against the boundary (`tightStrip`, passed in as input.tight)
     kgeo: 'boundary', kd: 2,                                       // cables + kiosks run kd m inside the erf boundary ('street' = the old street-line offset)
     kmode: 'opt', xpen: 300, xkiosk: false, n: 6, maxc: 70, worth: 170, knet: true,   // kiosks (n = the most erven one kiosk serves; knet = one solve over the whole street network)
     strN: 4, strE: 0, strL: 350, strMode: 'fewest', maxFeeds: 6,                                     // LV strings: most kiosks on one string off the mini-sub (0 = no limit); 'fewest' = fewest strings, 'even' = strings of similar size
@@ -51,6 +52,20 @@ const PlanLayout = (() => {
     const o1 = orient(a, b, c), o2 = orient(a, b, d), o3 = orient(c, d, a), o4 = orient(c, d, b);
     if (!(((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0)))) return null;
     const t = o3 / (o3 - o4); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  }
+
+  // ── the electrical strip ──
+  // The services packed against the erf boundary, from the trench widths alone: nothing is assumed about where the pipes are. `T` = the
+  // trench sizes ({ 'LV/SL': { w }, FI: { w }, MV: { w } }), o = { edge: boundary to the first trench, gap: between two trenches,
+  // fibre: 'own' | 'with' | 'off', kioskDepth, mhWid }. Offsets are trench centres from the boundary (m): { lv, fi, mv, kiosk, mh };
+  // `width` = how far the strip reaches with LV and fibre, `widthMv` with an MV cable too, `widthMh` at a manhole.
+  function tightStrip(T, o) {
+    const n = (v, d) => { const x = parseFloat(v); return Number.isFinite(x) && x >= 0 ? x : d; }, r = v => Math.round(v * 100) / 100, q = o || {};
+    const wl = n(((T || {})['LV/SL'] || {}).w, 0.5), wf = n(((T || {}).FI || {}).w, 0.3), wm = n(((T || {}).MV || {}).w, 0.6), gap = n(q.gap, 0.3);
+    const edge = Math.max(n(q.edge, 0.1), 0.3 - wl / 2), lv = edge + wl / 2, own = q.fibre !== 'with' && q.fibre !== 'off';      // the routing grid needs a line 0.3 m off the boundary
+    const e1 = edge + wl, fi = own ? e1 + gap + wf / 2 : lv, e2 = own ? fi + wf / 2 : e1, mv = e2 + gap + wm / 2, mw = n(q.mhWid, 1.2), kd = n(q.kioskDepth, 0.9);
+    const mh = q.fibre === 'off' ? fi : e1 + mw / 2, kiosk = edge + kd / 2;
+    return { lv: r(lv), fi: r(fi), mv: r(mv), kiosk: r(kiosk), mh: r(mh), width: r(Math.max(e2, edge + kd)), widthMv: r(mv + wm / 2), widthMh: r(q.fibre === 'off' ? e2 : Math.max(e2, mh + mw / 2)) };
   }
 
   // ───────────── streets: a centreline with stations ─────────────
@@ -186,7 +201,7 @@ const PlanLayout = (() => {
     // frontage(st, side) = samples [station, distance from the street line to the boundary] taken from the fronts of the erven on that side.
     // fd = that distance at a station (linear between samples; the drawn half-width where nothing fronts that side). mag = the corridor's
     // distance from the street line: kd inside the boundary, so a street line that is out moves nothing. 'street' mode keeps the old constants.
-    const byBoundary = P.kgeo !== 'street', KD = byBoundary ? Math.max(0, +P.kd || 0) : 2;
+    const byBoundary = P.kgeo !== 'street', TG = byBoundary && input.tight || null, KD = TG ? TG.lv : byBoundary ? Math.max(0, +P.kd || 0) : 2;
     function frontage(st, side) {
       const key = 'fr' + side; if (st[key] !== undefined) return st[key]; st[key] = null;                // (null while it is worked out: two empty sides joined end to end)
       const smp = [];
@@ -236,8 +251,8 @@ const PlanLayout = (() => {
       for (let i = ln.length - 1; i >= 0; i--) { const l = ln[i]; if (q >= Math.min(l.s0, l.s1) - 0.01 && q <= Math.max(l.s0, l.s1) + 0.01) { const x = secById(l.sec); if (x) return x; } }
       return secDef;
     }
-    const itemOff = (sec, kind) => !sec ? null : kind === 't' ? sec.items.fi.off : kind === 'm' ? sec.items.mv.off : kind === 'h' ? sec.items.mh.off : sec.items.lv.off;
-    const standOff = (st, q) => { const sc = secAt(st, q); return sc ? sc.items.kiosk.off + sc.items.kiosk.depth / 2 : KD; };
+    const itemOff = (sec, kind) => TG ? (kind === 't' ? TG.fi : kind === 'm' ? TG.mv : kind === 'h' ? TG.mh : TG.lv) : !sec ? null : kind === 't' ? sec.items.fi.off : kind === 'm' ? sec.items.mv.off : kind === 'h' ? sec.items.mh.off : sec.items.lv.off;
+    const standOff = (st, q) => { if (TG) return TG.kiosk; const sc = secAt(st, q); return sc ? sc.items.kiosk.off + sc.items.kiosk.depth / 2 : KD; };
     // a street with a carriageway width keeps every corridor line (and kiosk stand) clear of it: never closer to the street line than the kerb + 0.4 m
     // (`side`: the carriageway may be offset from the street line, so its kerb is nearer on one side than the other)
     const corridorFloor = (st, side) => st.cw > 0 ? Math.max(0.5, st.cw / 2 + side * (st.co || 0) + 0.4) : 0.5;
@@ -1627,7 +1642,7 @@ const PlanLayout = (() => {
     const PB = blocksLib(); if (!PB || !erven.length || !streets.length) return null;
     const strips = sideStrips(input, erven, streets);
     const sec = input.sections && input.sections.on !== false && Array.isArray(input.sections.list) && input.sections.list.length ? (input.sections.list.find(x => x.id === input.sections.def) || input.sections.list[0]) : null;
-    const KD = Math.max(0.3, P.kd != null ? +P.kd : 2), kdP = sec ? Math.max(0.3, +sec.items.lv.off) : KD, kdF = sec ? Math.max(0.3, +sec.items.fi.off) : Math.max(0.3, KD - 0.3);
+    const TG = input.tight || null, KD = Math.max(0.3, P.kd != null ? +P.kd : 2), kdP = TG ? Math.max(0.3, TG.lv) : sec ? Math.max(0.3, +sec.items.lv.off) : KD, kdF = TG ? Math.max(0.3, TG.fi) : sec ? Math.max(0.3, +sec.items.fi.off) : Math.max(0.3, KD - 0.3);
     const opt = { gap: +P.gapTol, gapFace: +P.gapFace, setback: +P.setback, rule: P.xrule, xpen: +P.xroute, xshare: 0 };
     const xin = (input.crossings || []).filter(c => c && Array.isArray(c.a) && Array.isArray(c.b)).map(c => ({ a: c.a.slice(0, 2), b: c.b.slice(0, 2), hand: !!c.hand }));
     const sig = JSON.stringify([kdP, kdF, opt, xin, (input.erven || []).filter(e => e.unserviced).map(e => e.id), strips.map(x => x.id + ':' + x.poly.length + ':' + x.poly[0]), streets.map(s => s.pts.length + ':' + s.pts[0] + ':' + s.pts[s.pts.length - 1])]);
@@ -1891,7 +1906,7 @@ const PlanLayout = (() => {
     if (!PB || !all.length || !streets.length) return null;
     findJunctions(streets);                                                          // where the open strips stop short
     const S = input.sections, sec = S && S.on !== false && Array.isArray(S.list) && S.list.length ? (S.list.find(x => x.id === S.def) || S.list[0]) : null;
-    const lvOff = Math.max(0.3, P.kd != null ? +P.kd : 2), kd = sec && sec.items && sec.items.mv ? Math.max(0.3, +sec.items.mv.off) : lvOff + 0.7;
+    const lvOff = Math.max(0.3, P.kd != null ? +P.kd : 2), kd = input.tight ? Math.max(0.3, input.tight.mv) : sec && sec.items && sec.items.mv ? Math.max(0.3, +sec.items.mv.off) : lvOff + 0.7;
     const xin = (input.crossings || []).filter(c => c && Array.isArray(c.a) && Array.isArray(c.b)).map(c => ({ a: c.a.slice(0, 2), b: c.b.slice(0, 2), hand: !!c.hand }));
     const M = PB.model({ erven: all.concat(sideStrips(input, [], streets, true)), lines: streets.map(s => s.pts), classes: { m: kd }, crossings: xin },
       { gap: +P.gapTol, gapFace: +P.gapFace, setback: +P.setback, rule: P.xrule, xpen: +P.xroute, xshare: 0 });
@@ -2478,7 +2493,7 @@ const PlanLayout = (() => {
     const bnd = x.st.byBoundary && typeof x.st.fd === 'function', hA = bnd ? x.st.fd(1, x.s) : x.st.w / 2, hB = bnd ? x.st.fd(-1, x.s) : x.st.w / 2;
     return { a: ptAt(x.st, x.s, hA).slice(0, 2), b: ptAt(x.st, x.s, -hB).slice(0, 2), hA, hB };
   }
-  return { reach, solve, trenches, mvRoutes, demandInput, TRENCH_DEFAULTS, TRENCH_SIZES, DEFAULTS, fillDepth, kerbFills, ptAt, project, verge, plen, fillet, relength, smooth, crossEnds, keepOut, carriage, carriageHits, routeAround };
+  return { reach, solve, trenches, mvRoutes, demandInput, TRENCH_DEFAULTS, TRENCH_SIZES, tightStrip, DEFAULTS, fillDepth, kerbFills, ptAt, project, verge, plen, fillet, relength, smooth, crossEnds, keepOut, carriage, carriageHits, routeAround };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = PlanLayout;
