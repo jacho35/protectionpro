@@ -95,7 +95,7 @@ const SLLayout = (() => {
       const c = st.corr, own = c && typeof c === 'object' ? c[side > 0 ? 'L' : 'R'] : c, mine = bySide.get(st.id + '|' + side), other = bySide.get(st.id + '|' + -side);
       const off = +own > 0 ? +own : mine ? median(mine) : other ? median(other) : 6;
       const pts = offset(st.pts, side * off);
-      corrs.push({ key: st.id + '|' + side, st, side, off, pts, L: len(pts), lo: 0, hi: len(pts), stops: [] });
+      corrs.push({ key: st.id + '|' + side, st, side, off, pts, L: len(pts), lo: 0, hi: len(pts), stops: [], civ: st.civ === side && !mine });     // `civ`: the civil services' side and no pole there
     }
     const cOf = new Map(corrs.map(c => [c.key, c]));
     // where corridors of different streets cross
@@ -169,7 +169,7 @@ const SLLayout = (() => {
         const A = c.stops[i - 1], B = c.stops[i]; if (B.s < c.lo - 1e-6 || A.s > c.hi + 1e-6) continue;
         const pts = dedupe(along(c.pts, A.s, B.s)), mid = at(c.pts, (A.s + B.s) / 2);
         const inRoad = streets.some(t => t !== c.st && project(mid, t.pts).d < Math.min(cOf.get(t.id + '|1').off, cOf.get(t.id + '|-1').off) - 0.25);
-        edge(A.n, B.n, B.s - A.s, 'run', pts.length > 1 ? pts : [nodes[A.n].pt, nodes[B.n].pt], { corr: c.key, s1: A.s, s2: B.s, inRoad });
+        edge(A.n, B.n, B.s - A.s, 'run', pts.length > 1 ? pts : [nodes[A.n].pt, nodes[B.n].pt], { corr: c.key, s1: A.s, s2: B.s, inRoad, civ: c.civ && B.s - A.s > 0.3 });
       }
     }
     return { nodes, edges, adj, corrs, poleNode, footOf, feedNode };
@@ -181,6 +181,7 @@ const SLLayout = (() => {
     const qx = b0[0] - a0[0], qy = b0[1] - a0[1], t = (qx * sy - qy * sx) / den, u = (qx * ry - qy * rx) / den;
     return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? { t, u, p: [a0[0] + rx * t, a0[1] + ry * t] } : null;
   }
+  const CIV_K = 60;                                                              // a run along the civil side counts as this many times its length
   const crossing = e => e.kind === 'cross' || (e.kind === 'run' && e.inRoad) || (e.kind === 'leg' && e.crosses);
   // shortest paths from a node: cost = length, + crossPen per crossing; `ok(e)` = the edges that may be used
   function dijkstra(G, src, ok, pen) {
@@ -194,7 +195,7 @@ const SLLayout = (() => {
       if (d > D[u]) continue;
       for (const eid of G.adj[u]) {
         const e = G.edges[eid]; if (ok && !ok(e)) continue;
-        const v = e.a === u ? e.b : e.a, w = e.len + (crossing(e) ? pen : 0);
+        const v = e.a === u ? e.b : e.a, w = e.len * (e.civ ? CIV_K : 1) + (crossing(e) ? pen : 0);
         if (D[u] + w < D[v] - 1e-9) { D[v] = D[u] + w; Lm[v] = Lm[u] + e.len; prev[v] = eid; push(D[v], v); }
       }
     }
@@ -230,7 +231,7 @@ const SLLayout = (() => {
     // components: union over the edges a circuit may use (no crossing)
     const par = G.nodes.map((_, i) => i), find = x => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
     const union = (a, b) => { a = find(a); b = find(b); if (a !== b) par[a] = b; };
-    for (const e of G.edges) if (e.kind === 'tail' || (e.kind === 'run' && !e.inRoad)) union(e.a, e.b);
+    for (const e of G.edges) if (e.kind === 'tail' || (e.kind === 'run' && !e.inRoad && !e.civ)) union(e.a, e.b);
     const groupOf = () => { const m = new Map(); for (const p of poles) { const r = find(G.poleNode.get(p.id)); if (!m.has(r)) m.set(r, []); m.get(r).push(p); } return m; };
     // each feed's shortest paths (every edge, crossings costed)
     const FR = new Map(); for (const f of feeds) if (G.feedNode.has(f.id)) FR.set(f.id, dijkstra(G, G.feedNode.get(f.id), null, o.crossPenM));
@@ -253,8 +254,16 @@ const SLLayout = (() => {
     const joined = new Set();
     if (o.joinSides || joinFor.size) {
       const feedOfRoot = new Map(A.filter(x => x.best).map(x => [x.root, x.best.f.id])), before = G.nodes.map((_, i) => find(i));
-      for (const e of G.edges) {
-        if (e.kind !== 'cross' || e.why !== 'end') continue;
+      // with a civil side set, the electrical side changes over at junctions: those crossings, and a corridor straight over a side
+      // street's mouth, join too (shortest first), never onto the civil side
+      const civil = streets.some(s => s.civ === 1 || s.civ === -1), onCiv = new Set(); if (civil) for (const c of G.corrs) if (c.civ) for (const q of c.stops) onCiv.add(q.n); 
+      // (a crossing that lands where an electrical corridor starts is on that corridor, not on the civil side)
+      if (civil) { const free = []; for (const c of G.corrs) if (!c.civ) for (const q of c.stops) free.push(G.nodes[q.n].pt); for (const n of [...onCiv]) if (free.some(p => dist(p, G.nodes[n].pt) < 0.3)) onCiv.delete(n); }
+      const size = n => { const r = find(n); let k = 0; for (const p of poles) if (find(G.poleNode.get(p.id)) === r) k++; return k; };
+      const may = e => civil ? ((e.kind === 'cross' || (e.kind === 'run' && e.inRoad && !e.civ)) && !onCiv.has(e.a) && !onCiv.has(e.b)) : e.kind === 'cross' && e.why === 'end';
+      for (const e of civil ? G.edges.slice().sort((p, q) => p.len - q.len) : G.edges) {
+        if (!may(e)) continue;
+        if (civil && o.maxPoles > 0 && find(e.a) !== find(e.b) && size(e.a) + size(e.b) > o.maxPoles) continue;     // two groups that would only be split again stay apart
         const fa = feedOfRoot.get(before[e.a]), fb = feedOfRoot.get(before[e.b]);
         if (!fa || fa !== fb || (joinFor && !joinFor.has(fa)) || find(e.a) === find(e.b)) continue;
         union(e.a, e.b); joined.add(e.id);
@@ -268,7 +277,7 @@ const SLLayout = (() => {
         continue;
       }
       const entry = best.p, inComp = new Set(ps.map(p => p.id));
-      const T = dijkstra(G, G.poleNode.get(entry.id), e => e.kind === 'tail' || (e.kind === 'run' && !e.inRoad) || joined.has(e.id), o.crossPenM);
+      const T = dijkstra(G, G.poleNode.get(entry.id), e => e.kind === 'tail' || (e.kind === 'run' && !e.inRoad && !e.civ) || joined.has(e.id), o.crossPenM);
       // each pole's parent: the first other pole whose foot lies on its path back to the entry
       const footPole = new Map(); for (const p of ps) footPole.set(G.footOf.get(p.id), p.id);
       const info = new Map();

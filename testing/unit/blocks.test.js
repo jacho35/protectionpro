@@ -106,6 +106,16 @@ ok('unserviced erven: no marker, kiosk, service or duct, every other erf served,
     assert(runsThru(gone, polys) > 0, ids + ': the fixture does not test it (runs go round open land too)');
   }
 });
+ok('tight electrical strip: offsets from the trench widths only; LV and fibre stay inside it, kiosks behind the boundary line', () => {
+  const T0 = { 'LV/SL': { w: 0.5 }, FI: { w: 0.3 }, MV: { w: 0.6 } }, t = L.tightStrip(T0, { edge: 0.1, gap: 0.3, fibre: 'own', kioskDepth: 0.9, mhWid: 1.2 });
+  assert.deepStrictEqual(t, { lv: 0.35, fi: 1.05, mv: 1.8, kiosk: 0.55, mh: 1.2, width: 1.2, widthMv: 2.1, widthMh: 1.8 });
+  assert.strictEqual(L.tightStrip(T0, { edge: 0.1, gap: 0.3, fibre: 'with', kioskDepth: 0.9 }).fi, 0.35);
+  assert(L.tightStrip({ 'LV/SL': { w: 0.8 }, FI: { w: 0.3 }, MV: { w: 0.6 } }, {}).width > t.width, 'wider trenches, wider strip');
+  const r = L.solve({ streets: T.streets, erven: T.erven, subPts: [[150, 66]], tight: t }, { maxc: 80 }); L.smooth(r, r.P);
+  const dB = p => Math.min(...T.erven.map(e => Math.min(...e.poly.map((a, i) => { const b = e.poly[(i + 1) % e.poly.length], dx = b[0] - a[0], dy = b[1] - a[1], u = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(a[0] + u * dx - p[0], a[1] + u * dy - p[1]); }))));
+  const share = (runs, lim) => { let n = 0, m = 0; for (const pts of runs) for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], l = dist(a, b); n += l; if (dB([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]) <= lim) m += l; } return m / n; };
+  assert(share(r.net.lv.map(l => l.pts), t.lv + 0.15) > 0.6, 'LV off its line'); assert(share(r.fibre.trunks.map(q => q.pts), t.fi + 0.15) > 0.5, 'fibre off its line');
+});
 ok('civil services side: kiosks on the other side, far less LV and fibre trunk along the civil verge, kiosk count and service limit kept; Keep off no worse than Avoid', () => {
   const base = solve(T), sum = a => a.reduce((t, x) => t + x, 0);
   // LV and fibre trunk length along the civil side of street `st`, measured on the result's lines (independent of the engine's own tally)
