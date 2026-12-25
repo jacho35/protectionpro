@@ -16,4 +16,8 @@ COPY js/ /usr/share/nginx/html/js/
 COPY img/ /usr/share/nginx/html/img/
 COPY samples/ /usr/share/nginx/html/samples/
 
+# Content hash in every js / css link, and a compressed copy of each text file (see nginx.conf)
+COPY stamp-assets.sh /tmp/stamp-assets.sh
+RUN sh /tmp/stamp-assets.sh /usr/share/nginx/html && rm /tmp/stamp-assets.sh
+
 EXPOSE 80
