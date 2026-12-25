@@ -148,10 +148,11 @@ const PlanDXF = {
 
   async _options() {
     const pm = AppState.planMarkup, st = pm.settings.dxfExport = Object.assign({ scale: 500, paperMm: 2.5, bg: true, paper: 'A1',
-      labels: 'circle', status: 'PRELIMINARY', numberPattern: '{project}-EL-{nn}', revisions: [], notes: '', lengths: true, ductCount: true }, pm.settings.dxfExport || {});
+      labels: 'circle', baseXY: true, status: 'PRELIMINARY', numberPattern: '{project}-EL-{nn}', revisions: [], notes: '', lengths: true, ductCount: true }, pm.settings.dxfExport || {});
     const tpl = await this._template();
     const papers = Object.keys(this.PAPERS).filter(p => p !== 'A4' || (tpl.available && tpl.papers && tpl.papers.A4));
     const ext = this._extents(pm, this._factor()), sheets = this._sheets(pm);
+    const base = this.baseGrid(this._factor());
     const bgs = typeof PlanDxfImport !== 'undefined' ? PlanDxfImport.list().filter(d => !d.hidden && PlanDxfImport.dataOf(d)) : [];
     const orig = bgs.filter(d => d.srcId != null).length;
     return new Promise(resolve => {
@@ -178,6 +179,7 @@ const PlanDXF = {
             <div id="pdx-revs" style="display:flex;flex-direction:column;gap:4px;margin-top:6px"></div>
             <button type="button" class="btn-small" data-rev-add style="margin-top:6px">+ Add revision</button></details>
           <label>Drawing notes (one per line, on every sheet's legend)<textarea id="pdx-notes" rows="3" style="width:100%">${escHtml(st.notes || '')}</textarea></label>
+          ${base ? `<label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="pdx-xy"${st.baseXY !== false ? ' checked' : ''}> <span>Place it at the coordinates of ${escHtml(base.name)}, in metres, so it lies on that drawing</span></label>` : ''}
           <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pdx-len"${st.lengths ? ' checked' : ''}> Cable lengths in the legend</label>
           <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="pdx-duct"${st.ductCount ? ' checked' : ''}> <span>Duct count on road crossings: a leader to a circle, 3L/4S = 3 large (160 mm) and 4 small (110 mm) ducts</span></label>
           ${bgs.length ? `<label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="pdx-bg"${st.bg ? ' checked' : ''}> <span>Include the background drawing${bgs.length === 1 ? '' : 's'} (${bgs.length}): what the plan shows, on BG- layers.${orig < bgs.length ? ` ${bgs.length - orig === bgs.length ? (bgs.length === 1 ? 'It was' : 'They were') : (bgs.length - orig) + ' of them were'} imported before the original was kept, so ${bgs.length - orig === 1 ? 'it is' : 'they are'} rebuilt from the plan's copy (no linetypes or hatch fills); import again to get the original exactly.` : ''}</span></label>` : ''}
@@ -228,7 +230,7 @@ const PlanDXF = {
       ov.addEventListener('change', hint); hint();
       const done = ok => { const r = ok ? { scale: +ov.querySelector('#pdx-scale').value, paperMm: +ov.querySelector('#pdx-h').value, paper: ov.querySelector('#pdx-paper').value, bg: !!(ov.querySelector('#pdx-bg') && ov.querySelector('#pdx-bg').checked),
           labels: ov.querySelector('#pdx-lab').value, status: ov.querySelector('#pdx-status').value, numberPattern: ov.querySelector('#pdx-no').value,
-          revisions: revs.filter(x => x.rev || x.desc), notes: ov.querySelector('#pdx-notes').value, lengths: ov.querySelector('#pdx-len').checked, ductCount: ov.querySelector('#pdx-duct').checked } : null;
+          revisions: revs.filter(x => x.rev || x.desc), notes: ov.querySelector('#pdx-notes').value, lengths: ov.querySelector('#pdx-len').checked, baseXY: ov.querySelector('#pdx-xy') ? ov.querySelector('#pdx-xy').checked : st.baseXY, ductCount: ov.querySelector('#pdx-duct').checked } : null;
         document.removeEventListener('keydown', key, true); ov.remove(); if (r) { Object.assign(st, r); PlanMarkup.markDirty(); } resolve(r); };
       const key = e => { if (e.key === 'Escape') { e.preventDefault(); done(false); } else if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'INPUT') { e.preventDefault(); done(true); } };
       document.addEventListener('keydown', key, true);
@@ -242,6 +244,15 @@ const PlanDXF = {
     });
   },
 
+  // The base drawing whose coordinates the export can take: { name, off: [x, y] m } or null. Coordinates are in metres; a base that is turned
+  // or stretched on the plan cannot be matched by a shift alone, so it is not offered.
+  baseGrid(factor) {
+    if (typeof PlanDxfImport === 'undefined') return null; const o = d => Math.hypot(d.origin[0], d.origin[1]) * d.unitM;
+    const d = PlanDxfImport.list().filter(q => !q.hidden && Array.isArray(q.origin) && q.unitM > 0 && q.k && Array.isArray(q.bbox)).sort((a, b) => o(b) - o(a))[0]; if (!d) return null;
+    const at = (x, y) => { const w = PlanDxfImport.worldOf(d, x, y); return [(d.origin[0] + x) * d.unitM - w.x * factor, (d.origin[1] + y) * d.unitM + w.y * factor]; };
+    const a = at(d.bbox[0], d.bbox[1]), b = at(d.bbox[2], d.bbox[3]); if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.005) return null;
+    return { name: d.name || 'the DXF drawing', off: a };
+  },
   // A background drawing as the export takes it: where the plan puts it (`m`: the parsed copy's coordinates → the export's metres),
   // its layers hidden on the plan, the entities already turned into plan items, the working area, colours set on the plan; the
   // original file when it was kept (`srcId`), else the stored parsed copy (`imageId`), else the copy itself (not yet stored).
@@ -483,13 +494,15 @@ const PlanDXF = {
     const sheets = this._sheets(pm);
     const legend = this._legend(pm, { elements, legRoutes, trenches, crossings, typical, FX, opt });
     const titleBlock = this._titleBlock(sheets, opt, af);
+    const base = opt.baseXY !== false ? this.baseGrid(factor) : null, off = base ? base.off : [0, 0], ext = this._extents(pm, factor);
+    if (base) backgrounds.forEach(b => { b.m = b.m.slice(); b.m[2] += off[0]; b.m[5] += off[1]; });
     const payload = {
-      factor, floorName: (af && af.name) || '', domain: pm.settings.domain || '',
+      factor, offset: off, floorName: (af && af.name) || '', domain: pm.settings.domain || '',
       fileName: ((AppState.projectName || 'plan').replace(/[^\w-]+/g, '_')) + (af && af.name ? '_' + af.name.replace(/[^\w-]+/g, '_') : ''),
       layers: Object.entries(layers).map(([name, color]) => ({ name, color, linetype: ltypes[name] || null })),
       extraLayers: { [FX.trench]: '#787878', [FX.crossing]: this._hex((PLAN_DEFS.crossings || {}).color) || '#f97316', [FX.room]: roomStroke, [FX.text]: '#111827', [FX.measurement]: dimCol, ...(wifiZones.length ? { [FX.wifi]: '#0e7490' } : {}), ...(cctvZones.length ? { [FX.cctv]: '#7c3aed' } : {}), ...(civ.strips.length ? { [FX.strip]: '#15803d' } : {}), ...(civ.crossings.length ? { [FX.xpos]: '#c2410c' } : {}), ...(walls ? { [FX.wall]: '#334155', [FX.opening]: '#334155' } : {}) },
       fixedLayers: FX, layerSheets, sheets, legend, titleBlock, crossingLabels, labels: { style: opt.labels || 'circle' },
-      layout: { paper: opt.paper || 'A1', margin: this.MARGIN_MM, scale: opt.scale, extents: this._extents(pm, factor) },
+      layout: { paper: opt.paper || 'A1', margin: this.MARGIN_MM, scale: opt.scale, extents: ext && [ext[0] + off[0], ext[1] + off[1], ext[2] + off[0], ext[3] + off[1]] },
       textH: H, ltscale: opt.scale / 100, scale: opt.scale,
       blocks, elements, routes, trenches, rooms, measurements, crossings, texts, backgrounds, wifiZones, cctvZones, stripZones: civ.strips, crossingZones: civ.crossings, ...(walls ? { walls } : {}),
     };
@@ -514,7 +527,7 @@ const PlanDXF = {
       a.href = url; a.download = payload.fileName + '.dxf';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      UI.toast(`DXF exported at 1 : ${opt.scale}, text ${opt.paperMm} mm, ${payload.sheets.length} layout sheet${payload.sheets.length === 1 ? '' : 's'} on ${payload.layout.paper}.${notes ? ' Background: ' + notes.split(' | ').join('; ') + '.' : ''}`, notes && /left out|rebuilt/.test(notes) ? 'warn' : 'success', 7000);
+      UI.toast(`DXF exported at 1 : ${opt.scale}, text ${opt.paperMm} mm, ${payload.sheets.length} layout sheet${payload.sheets.length === 1 ? '' : 's'} on ${payload.layout.paper}.${base ? ` At the coordinates of ${base.name}.` : ''}${notes ? ' Background: ' + notes.split(' | ').join('; ') + '.' : ''}`, notes && /left out|rebuilt/.test(notes) ? 'warn' : 'success', 7000);
     } catch (e) {
       UI.alert('DXF export failed: ' + (e && e.message ? e.message : e));
     } finally {

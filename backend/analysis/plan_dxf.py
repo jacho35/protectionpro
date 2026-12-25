@@ -520,11 +520,15 @@ def build_dxf(payload: Dict[str, Any], load_image=None, notes: List[str] | None 
         _ensure_layer(doc, extra, extras.get(extra))
         layer_hex.setdefault(extra, extras.get(extra) or "")
 
+    # `offset` (m): the plan placed at its base drawing's own coordinates; kept in PP_META so a re-import takes it off again
+    off = payload.get("offset") or [0.0, 0.0]
+    off_x, off_y = float(off[0]), float(off[1])
+
     def X(x):
-        return x * factor
+        return x * factor + off_x
 
     def Y(y):
-        return -y * factor
+        return -y * factor + off_y
 
     # Symbol blocks (one per variant, or one per LISP-named type).
     variants = payload.get("blocks", {})
@@ -774,9 +778,10 @@ def build_dxf(payload: Dict[str, Any], load_image=None, notes: List[str] | None 
         mb.add_attdef("FACTOR", dxfattribs={"height": 0.001, "flags": 1}).set_placement((0, 0))
         mb.add_attdef("FLOOR", dxfattribs={"height": 0.001, "flags": 1}).set_placement((0, -0.001))
         mb.add_attdef("DOMAIN", dxfattribs={"height": 0.001, "flags": 1}).set_placement((0, -0.002))
-    mref = msp.add_blockref(META_BLOCK, (0, 0), dxfattribs={"layer": META_BLOCK})
+        mb.add_attdef("OFFSET", dxfattribs={"height": 0.001, "flags": 1}).set_placement((0, -0.003))
+    mref = msp.add_blockref(META_BLOCK, (off_x, off_y), dxfattribs={"layer": META_BLOCK})
     mref.add_auto_attribs({"FACTOR": repr(float(factor)), "FLOOR": str(payload.get("floorName", "")),
-                           "DOMAIN": str(payload.get("domain", ""))})
+                           "DOMAIN": str(payload.get("domain", "")), "OFFSET": f"{off_x!r},{off_y!r}"})
     # Real-world units: the file is drawn in metres.
     doc.header["$INSUNITS"] = 6
 
@@ -918,6 +923,19 @@ def _meta_block(msp):
             except ValueError:
                 return None, "", ""
     return None, "", ""
+
+
+def _meta_offset(msp):
+    """Where the export placed the plan (m); (0, 0) in a file written before it was kept."""
+    for e in msp.query("INSERT"):
+        if e.dxf.name == META_BLOCK:
+            vals = {a.dxf.tag: a.dxf.text for a in e.attribs}
+            try:
+                x, y = (float(v) for v in vals.get("OFFSET", "0,0").split(","))
+                return x, y
+            except ValueError:
+                break
+    return 0.0, 0.0
 
 
 def _spline_pts(e):
@@ -1554,8 +1572,10 @@ def _parse_foreign(doc) -> Dict[str, Any]:
 def _parse_ours(doc, factor, floor_name, domain) -> Dict[str, Any]:
     msp = doc.modelspace()
 
+    off_x, off_y = _meta_offset(msp)
+
     def to_px(x, y):
-        return [x / factor, -y / factor]
+        return [(x - off_x) / factor, -(y - off_y) / factor]
 
     devices, routes, trenches, rooms, texts, measurements, crossings = [], [], [], [], [], [], []
     for e in msp.query("INSERT"):
