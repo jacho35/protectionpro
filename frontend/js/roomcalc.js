@@ -412,8 +412,12 @@ const RoomCalc = {
       const L = room.kind === 'outdoor' && typeof AreaCalc !== 'undefined' ? AreaCalc.readArea(room) : RoomLighting.read(room);
       if (mode === 'fc') {
         ctx.globalAlpha = cur ? 0.5 : 0.22;
-        const dxp = g.dx / f, dyp = g.dy / f;
-        for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+        const dxp = g.dx / f, dyp = g.dy / f, cells = r.res.stair && r.res.stair.cells;
+        for (const c of cells || []) {                     // a stair: the cells themselves, so the colours end on the step lines
+          ctx.fillStyle = this._color(c.E / top); ctx.beginPath();
+          c.p.forEach((q, k) => (k ? ctx.lineTo(q[0] / f, -q[1] / f) : ctx.moveTo(q[0] / f, -q[1] / f))); ctx.closePath(); ctx.fill();
+        }
+        if (!cells) for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
           const v = g.values[j * g.nx + i];
           if (v == null) continue;
           ctx.fillStyle = this._color(v / top);

@@ -596,7 +596,7 @@ def _patches(room: _Room):
     for z, nz, r, k in ((0.0, 1.0, room.rho["f"], 0), (room.H, -1.0, room.rho["c"], 1)):
         keep = np.ones(len(X), bool)
         Hc = _height_at(room, X, Y)
-        for b in room.boxes:                # floor under a box standing on it, ceiling above one reaching it
+        for b in ([] if getattr(room, "cut", None) else room.boxes):   # floor under a box standing on it, ceiling above one reaching it
             if k == 0 and b.z0 < 0.01:
                 keep &= ~b.covers(X, Y)
             elif k == 1:
@@ -647,7 +647,7 @@ def _patches(room: _Room):
         if room.openings:
             r = _opening_rho(room, r, p0, ex, ey, L, TT, PZ, L / ns / 2.0, HZ)
         keep = np.ones(len(PX), bool)
-        if room.boxes:                      # a box pushed against the wall hides that piece of it
+        if room.boxes and not getattr(room, "cut", None):   # a box pushed against the wall hides that piece of it
             keep = ~_in_boxes(room, PX + inx * 1e-2, PY + iny * 1e-2, PZ)
             if not keep.any():
                 keep[0] = True
@@ -856,6 +856,8 @@ def _near_field(room, webs, pos, nrm, du, dv, Ed):
 
 def _solve(room, webs):
     pos, nrm, area, rho, kind, du, dv, src = _patches(room)
+    if getattr(room, "cut", None):          # a stair: patches cut to the part its steps and slabs leave open
+        pos, nrm, area, rho, kind, du, dv, src = room.cut(pos, nrm, area, rho, kind, du, dv, src)
     Ed = _direct(room, webs, pos, nrm)
     Ed = _near_field(room, webs, pos, nrm, du, dv, Ed)
     F = _balanced_form_factors(room, pos, nrm, area)

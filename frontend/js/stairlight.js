@@ -1,6 +1,6 @@
 /* ProtectionPro — Lighting: a room that is a staircase.
  *
- * A stair room holds `room.stair` = { type 'half' | 'straight', turn 'left' | 'right', dir (degrees counter-clockwise from the plan's
+ * A stair room holds `room.stair` = { type 'half' | 'three' | 'straight', mid (risers of the flight across the end, three flights only), turn 'left' | 'right', dir (degrees counter-clockwise from the plan's
  * right, the way the first flight climbs), risers, going, width, start (depth of the floor landing), waist, slab, goes 'auto' | 'up' | 'top' }.
  * Lengths in metres; 0 = worked out from the outline. Absent = the room is calculated as a level room, as before.
  *
@@ -9,9 +9,9 @@
  * `shape`, `steps`, `walk` are pure and match the engine; node-tested: testing/unit/stairlight.test.js.
  */
 const StairLight = {
-  TYPES: { half: 'Half-landing stair (two flights)', straight: 'Straight stair (one flight)' },
+  TYPES: { half: 'Half-landing stair (two flights)', three: 'Three-flight stair (two quarter landings)', straight: 'Straight stair (one flight)' },
   DIRS: [[0, 'Right →'], [90, 'Up ↑'], [180, 'Left ←'], [270, 'Down ↓']],
-  LIM: { risers: [2, 60], going: [0.1, 1], width: [0, 10], start: [0, 10], waist: [0.05, 0.5], slab: [0.05, 0.6] },
+  LIM: { risers: [2, 60], mid: [0, 20], going: [0.1, 1], width: [0, 10], start: [0, 10], waist: [0.05, 0.5], slab: [0.05, 0.6] },
 
   on(room) { return !!(room && room.stair && this.TYPES[room.stair.type] && (!room.kind || room.kind === 'room')); },
   // Offer the settings where they make sense: a stair by use, task or name, or one already set.
@@ -22,8 +22,8 @@ const StairLight = {
 
   read(room) {
     const s = (room && room.stair) || {}, n = (k, d) => { const v = parseFloat(s[k]), [lo, hi] = this.LIM[k]; return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
-    return { type: s.type === 'straight' ? 'straight' : 'half', turn: s.turn === 'right' ? 'right' : 'left', dir: ((Math.round(parseFloat(s.dir) || 0) % 360) + 360) % 360,
-      risers: Math.round(n('risers', 18)), going: n('going', 0.28), width: n('width', 0), start: n('start', 0), waist: n('waist', 0.15), slab: n('slab', 0.2),
+    return { type: this.TYPES[s.type] ? s.type : 'half', turn: s.turn === 'right' ? 'right' : 'left', dir: ((Math.round(parseFloat(s.dir) || 0) % 360) + 360) % 360,
+      risers: Math.round(n('risers', 18)), mid: Math.round(n('mid', 0)), going: n('going', 0.28), width: n('width', 0), start: n('start', 0), waist: n('waist', 0.15), slab: n('slab', 0.2),
       goes: ['up', 'top'].includes(s.goes) ? s.goes : 'auto' };
   },
 
@@ -39,31 +39,51 @@ const StairLight = {
   shape(P, s) {
     const a = s.dir * Math.PI / 180, c = Math.cos(a), d = Math.sin(a), Q = P.map(([x, y]) => [x * c + y * d, -x * d + y * c]);
     const u0 = Math.min(...Q.map(q => q[0])), v0 = Math.min(...Q.map(q => q[1])), Lu = Math.max(...Q.map(q => q[0])) - u0, Lv = Math.max(...Q.map(q => q[1])) - v0;
-    const half = s.type === 'half', n1 = half ? Math.ceil(s.risers / 2) : s.risers, n2 = s.risers - n1, max = half ? Lv / 2 : Lv, g = s.going, run = (n1 - 1) * g;
-    let w = s.width > 0 ? s.width : (half ? max - 0.05 : max);
+    const two = s.type !== 'straight', three = s.type === 'three', max = two ? Lv / 2 : Lv, g = s.going;     // two: a flight up each side
+    let w = s.width > 0 ? s.width : 0, nm = 0;                                                               // nm: risers of the flight across the end
+    if (three) {
+      if (s.risers < 6) return { error: 'A three-flight stair needs at least 6 risers.' };
+      const most = s.risers - 4, side = m => (Lv - (m - 1) * g) / 2;
+      nm = s.mid || 0;
+      if (!nm && w) nm = Math.floor((Lv - 2 * w) / g + 1e-6) + 1;
+      else if (!nm) for (nm = Math.min(Math.max(Math.round(s.risers / 3), 2), most); nm > 2 && side(nm) < 0.9;) nm--;
+      nm = Math.min(Math.max(nm, 2), most);
+      if ((w || 0.3) > side(nm) + 1e-6) return { error: `Two side flights and ${nm - 1} goings of ${Math.round(g * 1000)} mm across do not fit: the stairwell is ${Lv.toFixed(2)} m wide.` };
+      w = w || side(nm);
+    }
+    const n1 = two ? Math.ceil((s.risers - nm) / 2) : s.risers, n2 = s.risers - nm - n1, run = (n1 - 1) * g;
+    w = w || (two ? max - 0.05 : max);
     if (w > max + 0.02) return { error: `A flight of ${w.toFixed(2)} m does not fit: the stairwell is ${Lv.toFixed(2)} m wide.` };
     w = Math.min(w, max);
-    const start = s.start > 0 ? s.start : (Lu - run) / 2, end = start + run;
+    const far = Lu - run - w, start = s.start > 0 ? s.start : three && far >= w ? far : (Lu - run) / 2, end = start + run;
     if (start < 0.3 || Lu - end < 0.3) return { error: `${n1 - 1} goings of ${Math.round(g * 1000)} mm are ${run.toFixed(2)} m long: too long, with the landings, for a stairwell of ${Lu.toFixed(2)} m.` };
-    const m = (Lv - w) / 2, va = !half ? [m, m + w] : s.turn === 'right' ? [Lv - w, Lv] : [0, w], vb = !half ? null : s.turn === 'right' ? [0, w] : [Lv - w, Lv];
-    return { half, n: s.risers, n1, n2, g, w, start, end, back: half ? end - (n2 - 1) * g : start, Lu, Lv, va, vb,
+    const m = (Lv - w) / 2, right = s.turn === 'right', va = !two ? [m, m + w] : right ? [Lv - w, Lv] : [0, w], vb = !two ? null : right ? [0, w] : [Lv - w, Lv];
+    return { two, three, right, n: s.risers, n1, nm, n2, q: three ? (Lv - (nm - 1) * g) / 2 : 0, g, w, start, end, back: two ? end - (n2 - 1) * g : start, Lu, Lv, va, vb,
       world: (u, v) => [(u + u0) * c - (v + v0) * d, (u + u0) * d + (v + v0) * c], local: (x, y) => [x * c + y * d - u0, -x * d + y * c - v0] };
   },
-  // Treads: [u0, u1, v0, v1, top, +1 | -1]
+  // Treads: [u0, u1, v0, v1, top]
   steps(S, up) {
     const r = up / S.n, out = [];
-    for (let k = 1; k < S.n1; k++) out.push([S.start + (k - 1) * S.g, S.start + k * S.g, S.va[0], S.va[1], k * r, 1]);
-    for (let k = 1; k < S.n2; k++) out.push([S.end - k * S.g, S.end - (k - 1) * S.g, S.vb[0], S.vb[1], (S.n1 + k) * r, -1]);
+    for (let k = 1; k < S.n1; k++) out.push([S.start + (k - 1) * S.g, S.start + k * S.g, S.va[0], S.va[1], k * r]);
+    for (let k = 1; k < S.nm; k++) { const a = S.q + (k - 1) * S.g, b = a + S.g; out.push([S.end, S.Lu, S.right ? S.Lv - b : a, S.right ? S.Lv - a : b, (S.n1 + k) * r]); }
+    for (let k = 1; k < S.n2; k++) out.push([S.end - k * S.g, S.end - (k - 1) * S.g, S.vb[0], S.vb[1], (S.n1 + S.nm + k) * r]);
     return out;
+  },
+  // Landings between floors: [u0, u1, v0, v1, top]
+  mids(S, up) {
+    const r = up / S.n, lo = [0, S.q], hi = [S.Lv - S.q, S.Lv];
+    if (S.three) return [[S.end, S.Lu, ...(S.right ? hi : lo), S.n1 * r], [S.end, S.Lu, ...(S.right ? lo : hi), (S.n1 + S.nm) * r]];
+    return S.two ? [[S.end, S.Lu, 0, S.Lv, S.n1 * r]] : [];
   },
   // Height of the walking surface above the floor, null over the open well.
   walk(S, up, u, v) {
     const e = 1e-6;
+    const on = t => u >= t[0] && u <= t[1] + e && v >= t[2] - e && v <= t[3] + e;
     if (up > 0) {
-      if (S.half && u >= S.end) return S.n1 * up / S.n;
-      for (const t of this.steps(S, up)) if (u >= t[0] && u < t[1] && v >= t[2] - e && v <= t[3] + e) return t[4];
+      for (const t of this.mids(S, up)) if (on(t)) return t[4];
+      for (const t of this.steps(S, up)) if (on(t) && u < t[1]) return t[4];
     }
-    return u <= S.start + e || (!S.half && u >= S.end - e) ? 0 : null;
+    return u <= S.start + e || (!S.two && u >= S.end - e) ? 0 : null;
   },
 
   // ── The floors ──
@@ -117,13 +137,13 @@ const StairLight = {
     const all = this.stack(room), up = this.climb(room, all), S = f ? this.shape(this._P(room, f), s) : null, i = all.findIndex(q => q.here), mm = v => Math.round(v * 1000);
     const dirs = this.DIRS.some(d => d[0] === s.dir) ? this.DIRS : this.DIRS.concat([[s.dir, `${s.dir}°`]]);
     const info = !S ? '' : S.error ? `<div style="font-size:12px;color:#a61b1b" role="alert">${e(S.error)}</div>`
-      : `<div style="font-size:12px;margin:6px 0">${up > 0 ? `Climbs <b>${e(up.toFixed(2))} m</b>: ${e(S.n)} risers of <b>${e(mm(up / S.n))} mm</b>. ` : 'Top floor: only its landing is calculated. '}Flight ${e(S.w.toFixed(2))} m wide, landings ${e(S.start.toFixed(2))} m and ${e((S.Lu - S.end).toFixed(2))} m deep.</div>`;
+      : `<div style="font-size:12px;margin:6px 0">${up > 0 ? `Climbs <b>${e(up.toFixed(2))} m</b>: ${e(S.n)} risers of <b>${e(mm(up / S.n))} mm</b>. ` : 'Top floor: only its landing is calculated. '}Flight ${e(S.w.toFixed(2))} m wide, landings ${e(S.start.toFixed(2))} m and ${e((S.Lu - S.end).toFixed(2))} m deep.${S.three ? ` Flights of ${e(S.n1)}, ${e(S.nm)} and ${e(S.n2)} risers.` : ''}</div>`;
     const with_ = [all[i - 1], all[i + 1]].filter(Boolean).map(q => q.fl.name);
     return `${kind}
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">
         <label class="plan-field"><span>First flight climbs</span><select data-st="dir" style="width:100%">${dirs.map(([v, t]) => opt(v, t, s.dir)).join('')}</select></label>
-        ${s.type === 'half' ? `<label class="plan-field"><span>At the landing turn</span><select data-st="turn" style="width:100%">${opt('left', 'Left', s.turn)}${opt('right', 'Right', s.turn)}</select></label>` : ''}
-        ${num('risers', 'Risers per storey', '', 1)}${num('going', 'Going', 'm', 0.005)}
+        ${s.type !== 'straight' ? `<label class="plan-field"><span>At the landing turn</span><select data-st="turn" style="width:100%">${opt('left', 'Left', s.turn)}${opt('right', 'Right', s.turn)}</select></label>` : ''}
+        ${num('risers', 'Risers per storey', '', 1)}${s.type === 'three' ? num('mid', 'Risers across the end', '', 1, 'automatic') : ''}${num('going', 'Going', 'm', 0.005)}
         ${num('width', 'Flight width', 'm', 0.05, 'automatic')}${num('start', 'Floor landing', 'm deep', 0.05, 'automatic')}
         ${num('waist', 'Flight thickness', 'm', 0.01)}${num('slab', 'Landing thickness', 'm', 0.01)}
       </div>
@@ -137,7 +157,8 @@ const StairLight = {
       if (!value) { delete room.stair; return; }
       const f = PlanEngine.factor();
       if (!room.stair) room.stair = this.defaults(room, f || 0.05, Number((AppState.planFloors().find(fl => fl.id === AppState.planMarkup.activeFloorId) || {}).height) || 3);
-      room.stair.type = value; return;
+      if (room.stair.type !== value) Object.assign(room.stair, { type: value, width: 0, start: 0, mid: 0 });   // sizes of another shape seldom fit
+      return;
     }
     if (!room.stair || !(field in this.read({ stair: room.stair }))) return;
     room.stair = this.read({ stair: Object.assign({}, room.stair, { [field]: value }) });
@@ -156,7 +177,7 @@ const StairLight = {
     const t = res && res.stair; if (!t) return [];
     const low = t.parts.reduce((a, b) => (a && a.Em <= b.Em ? a : b), null), out = [];
     if (low) out.push(['Darkest part', `${low.part}, ${Math.round(low.Em)} lx average`]);
-    for (const n of ['Landing', 'Half landing']) { const p = t.parts.find(q => q.part === n); if (p) out.push([n, `${Math.round(p.Em)} lx average, ${Math.round(p.Emin)} lx lowest`]); }
+    for (const n of ['Landing', 'Half landing', 'First quarter landing', 'Second quarter landing']) { const p = t.parts.find(q => q.part === n); if (p) out.push([n, `${Math.round(p.Em)} lx average, ${Math.round(p.Emin)} lx lowest`]); }
     const tr = t.parts.filter(q => /^Tread/.test(q.part)); if (tr.length) out.push(['Treads, average each', `${Math.round(Math.min(...tr.map(q => q.Em)))} to ${Math.round(Math.max(...tr.map(q => q.Em)))} lx`]);
     return out;
   },
@@ -170,9 +191,11 @@ const StairLight = {
       const W = (u, v) => { const [x, y] = S.world(u, v); return [x / f, -y / f]; }, line = (...q) => { ctx.beginPath(); q.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.stroke(); };
       ctx.save(); ctx.strokeStyle = '#475569'; ctx.lineWidth = 0.8 / zoom;
       for (let k = 0; k < S.n1; k++) line(W(S.start + k * S.g, S.va[0]), W(S.start + k * S.g, S.va[1]));
-      if (S.half) for (let k = 0; k < S.n2; k++) line(W(S.end - k * S.g, S.vb[0]), W(S.end - k * S.g, S.vb[1]));
+      for (let k = 0; k < S.nm; k++) { const v = S.right ? S.Lv - S.q - k * S.g : S.q + k * S.g; line(W(S.end, v), W(S.Lu, v)); }
+      for (let k = 0; k < S.n2; k++) line(W(S.end - k * S.g, S.vb[0]), W(S.end - k * S.g, S.vb[1]));
+      if (S.three) { const v = [S.va, S.vb].flat().sort((a, b) => a - b).slice(1, 3), b = Math.min(S.start, S.back); line(W(b, v[0]), W(S.end, v[0]), W(S.end, v[1]), W(b, v[1])); }   // the open well
       ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 1.6 / zoom;
-      const a = (S.va[0] + S.va[1]) / 2, b = S.half ? (S.vb[0] + S.vb[1]) / 2 : a, h = (S.end + S.Lu) / 2, way = S.half ? [[S.start / 2, a], [h, a], [h, b], [S.back - 0.15, b]] : [[S.start / 2, a], [S.end + 0.2, a]];
+      const a = (S.va[0] + S.va[1]) / 2, b = S.two ? (S.vb[0] + S.vb[1]) / 2 : a, h = (S.end + S.Lu) / 2, way = S.two ? [[S.start / 2, a], [h, a], [h, b], [S.back - 0.15, b]] : [[S.start / 2, a], [S.end + 0.2, a]];
       line(...way.map(p => W(...p)));
       const [t, p] = [way[way.length - 1], way[way.length - 2]], s = Math.sign(t[0] - p[0]) || 1; line(W(t[0] - s * 0.18, t[1] - 0.1), W(...t), W(t[0] - s * 0.18, t[1] + 0.1));
       ctx.restore();
@@ -183,18 +206,18 @@ const StairLight = {
     const s = this.read(room), S = this.shape(this._P(room, f), s), up = this.climb(room); if (S.error || !(up > 0)) return [];
     const r = up / S.n, wv = s.waist * Math.hypot(r, S.g) / S.g, box = (u0, u1, v0, v1, z0, z1) => ({ c: S.world((u0 + u1) / 2, (v0 + v1) / 2), w: u1 - u0, d: v1 - v0, z: Math.max(0, z0), h: z1 - Math.max(0, z0), rot: s.dir });
     const out = this.steps(S, up).map(t => box(t[0], t[1], t[2], t[3], t[4] - r - wv, t[4]));
-    if (S.half) out.push(box(S.end, S.Lu, 0, S.Lv, S.n1 * r - s.slab, S.n1 * r));
+    for (const t of this.mids(S, up)) out.push(box(t[0], t[1], t[2], t[3], t[4] - s.slab, t[4]));
     return out;
   },
-  height3D(room) { const up = this.climb(room); return up > 0 ? up * (this.read(room).type === 'half' ? 1.5 : 1.85) : 0; },
+  height3D(room) { const up = this.climb(room); return up > 0 ? up * ({ half: 1.5, three: 1.7 }[this.read(room).type] || 1.85) : 0; },
   // Height of a ceiling fitting above this floor, for the picture (the engine finds its own).
   lampZ(room, el, f, L) {
     const s = this.read(room), S = this.shape(this._P(room, f), s), up = this.climb(room); if (S.error || !(up > 0)) return null;
     const [u, v] = S.local(el.x * f, -el.y * f), b = this.walk(S, up, u, v); if (b == null) return null;
     if (el.props && el.props.mount === 'wall') return b + (Number(el.props.hangH) > 0 ? +el.props.hangH : 2);
     const all = this.stack(room), i = all.findIndex(q => q.here), last = !all[i + 2] && all[i + 1];       // over the last flight there is only the roof
-    if (last && !(u <= S.start || (!S.half && u >= S.end))) return up + RoomLighting.read(all[i + 1].room).ceilH - 0.05;
-    const level = u <= S.start || u >= S.end, r = up / S.n;
+    if (last && !(u <= S.start || (!S.two && u >= S.end))) return up + RoomLighting.read(all[i + 1].room).ceilH - 0.05;
+    const level = !this.steps(S, up).some(t => u >= t[0] && u < t[1] && v >= t[2] && v <= t[3]), r = up / S.n;
     return b + up - (level ? s.slab : r + s.waist * Math.hypot(r, S.g) / S.g) - 0.05;
   },
 };
