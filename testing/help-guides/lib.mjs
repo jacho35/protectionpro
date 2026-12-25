@@ -46,7 +46,16 @@ export async function openApp(browser, jwt, viewport = { width: 1440, height: 90
   const page = await context.newPage();
   page.errors = [];
   page.on('pageerror', e => page.errors.push(String(e)));
-  await page.goto(BASE_URL, { waitUntil: 'load' });
+  // A browser that has only just started can drop https requests (ERR_CERT_VERIFIER_CHANGED), which leaves
+  // scripts out of the page: load it again until none failed.
+  for (let go = 0; go < 4; go++) {
+    let lost = 0; const miss = () => { lost++; };
+    page.on('requestfailed', miss);
+    await page.goto(BASE_URL, { waitUntil: 'load' });
+    page.off('requestfailed', miss);
+    if (!lost) break;
+    await page.waitForTimeout(1500);
+  }
   await page.waitForFunction(() => typeof AppState !== 'undefined' && typeof Schedules !== 'undefined');
   await page.waitForFunction(() => typeof StartScreen === 'undefined' || StartScreen.settled, null, { timeout: 15000 }).catch(() => {});
   if (!startScreen) await page.evaluate(() => { if (typeof StartScreen !== 'undefined') StartScreen.close(); });
