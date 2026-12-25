@@ -62,6 +62,8 @@ const Deliverables = {
       { id: 'findings', group: 'Design report', title: 'Open findings', note: () => 'Everything that fails, needs a check or is out of date', why: lib, make: () => this._findingsPdf() },
       { id: 'plans', group: 'Drawings', title: 'Floor plans', note: () => { const n = this.sheets().length; return this.cfg().planScale ? `A3, ${n} floor and layer drawing${n === 1 ? '' : 's'}, in parts when one sheet is too small` : `${n} A3 sheet${n === 1 ? '' : 's'}: one per floor and layer`; }, detail: true,
         why: () => (this.sheets().length ? '' : 'Nothing is drawn on the plan.'), make: ctx => this._plans(ctx) },
+      { id: 'civil', group: 'Drawings', title: 'Civil coordination', note: () => 'For the civil engineer: the electrical strip along each road and every crossing with its coordinates',
+        why: () => lib() || (typeof CivilSheet !== 'undefined' && CivilSheet.has() ? '' : 'No roads with cables or crossings on the plan.'), make: ctx => CivilSheet.pdf(ctx) },
       { id: 'dbsld', group: 'Drawings', title: 'Board single lines', note: () => `${boards().length} board${boards().length === 1 ? '' : 's'}`,
         why: () => (boards().length ? '' : 'No distribution boards.'), make: () => this.capture(() => DBDrawing.exportSheet(true)) },
       { id: 'ga', group: 'Drawings', title: 'Board general arrangements',

@@ -299,3 +299,21 @@ def test_measure_area_is_a_closed_polyline_a_measurement_stays_open():
                                                   {"pts": [[0, 0], [100, 0], [100, 50]], "color": "#0ea5e9"}])))
     dims = [e for e in doc.modelspace().query("LWPOLYLINE") if e.dxf.layer == "EL_DIM"]
     assert sorted(e.closed for e in dims) == [False, True]
+
+
+def test_electrical_strip_and_crossing_positions_have_their_own_layers():
+    strip = [{"pts": [[0, 0], [100, 0], [100, 10], [0, 10]], "closed": True, "color": "#15803d", "label": "Electrical strip 1.20 m, Main Road"}]
+    cross = [{"pts": [[50, 0], [50, 60]], "closed": False, "color": "#c2410c", "label": "X1 2 x 110 mm, position to be confirmed"}]
+    doc = _read(build_dxf(_payload(stripZones=strip, crossingZones=cross, extraLayers={"EL_TRENCH": "#787878", "EL_TEXT": "#111827", "EL_STRIP": "#15803d", "EL_CROSSING_POS": "#c2410c"})))
+    msp = doc.modelspace()
+    by = {lay: [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == lay] for lay in ("EL_STRIP", "EL_CROSSING_POS")}
+    assert [len(v) for v in by.values()] == [1, 1] and by["EL_STRIP"][0].closed and not by["EL_CROSSING_POS"][0].closed
+    assert [t.dxf.text for t in msp.query("TEXT") if t.dxf.layer == "EL_CROSSING_POS"] == ["X1 2 x 110 mm, position to be confirmed"]
+    # they are for reading: a re-import makes no trench, room or crossing of them
+    buf = io.StringIO()
+    doc.write(buf)
+    plain = io.StringIO()
+    _read(build_dxf(_payload())).write(plain)
+    a, b = parse_dxf(buf.getvalue().encode("utf-8")), parse_dxf(plain.getvalue().encode("utf-8"))
+    for k in ("trenches", "rooms", "crossings", "routes", "measurements"):
+        assert len(a.get(k) or []) == len(b.get(k) or []), k

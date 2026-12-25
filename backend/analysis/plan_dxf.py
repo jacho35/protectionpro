@@ -62,7 +62,7 @@ CROSSING_LABEL_BLOCK = "EL_DUCTCOUNT_"      # a leader + circle + COUNT attribut
 ATTR_TAGS = ["REF", "TYPE", "DBFED", "CIRCUIT", "PHASE", "LOAD_VA", "CABLE"]
 
 # Layers of the plan items that are not symbols or routes (frontend PLAN_DXF_LAYERS.fixed sends the same names as `fixedLayers`).
-FIXED_LAYERS = {"trench": "EL_TRENCH", "crossing": "EL_DUCTS", "room": "EL_ROOMS", "measurement": "EL_DIM", "text": "EL_TEXT", "wifi": "EL_WIFI_COVERAGE", "cctv": "EL_CCTV_COVERAGE",
+FIXED_LAYERS = {"trench": "EL_TRENCH", "crossing": "EL_DUCTS", "room": "EL_ROOMS", "measurement": "EL_DIM", "text": "EL_TEXT", "wifi": "EL_WIFI_COVERAGE", "cctv": "EL_CCTV_COVERAGE", "strip": "EL_STRIP", "xpos": "EL_CROSSING_POS",
                 "wall": "EL_WALLS", "opening": "EL_DOORS"}
 WALL_HATCH = ("ANSI31", 0.015)   # pattern and scale in metres: lines about 48 mm apart, like the plan's hatch
 # What the importer reads by layer when an entity carries no KIND: the current name and the one used before.
@@ -686,6 +686,17 @@ def build_dxf(payload: Dict[str, Any], load_image=None, notes: List[str] | None 
         if z.get("label"):
             lab = msp.add_text(str(z["label"]), dxfattribs={"height": H * 0.7, "layer": L_CCTV, "style": TEXT_STYLE, **_color_attribs(z.get("color"), layer_hex.get(L_CCTV))})
             lab.set_placement(pts[0], align=TextEntityAlignment.BOTTOM_LEFT)
+    # For the civil engineer: the strip the electrical services take along each road (closed outlines) and each crossing's centre line.
+    for key, lay, kind in (("stripZones", fixed["strip"], "electrical_strip"), ("crossingZones", fixed["xpos"], "crossing_position")):
+        for z in payload.get(key, []):
+            pts = [(X(p[0]), Y(p[1])) for p in z.get("pts", [])]
+            if len(pts) < 2:
+                continue
+            ent = msp.add_lwpolyline(pts, close=bool(z.get("closed")), dxfattribs={"layer": lay, **_color_attribs(z.get("color"), layer_hex.get(lay))})
+            _set_meta(ent, {"KIND": kind, "NAME": z.get("label")})
+            if z.get("label"):
+                lab = msp.add_text(str(z["label"]), dxfattribs={"height": H * 0.6, "layer": lay, "style": TEXT_STYLE, **_color_attribs(z.get("color"), layer_hex.get(lay))})
+                lab.set_placement(pts[0], align=TextEntityAlignment.BOTTOM_LEFT)
     for c in payload.get("crossings", []):
         p1, p2 = c.get("p1"), c.get("p2")
         if p1 and p2:
@@ -1570,6 +1581,8 @@ def _parse_ours(doc, factor, floor_name, domain) -> Dict[str, Any]:
         layer = e.dxf.layer
         meta = _get_meta(e)
         kind = meta.get("KIND")
+        if kind in ("wifi_coverage", "cctv_coverage", "electrical_strip", "crossing_position"):
+            continue      # worked out from the plan for the reader of the drawing: not an item of it (read back it would become a cable)
         if t == "SPLINE":
             pts = [to_px(x, y) for x, y in _spline_pts(e)]
             if len(pts) >= 2:
