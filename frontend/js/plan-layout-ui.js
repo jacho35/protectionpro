@@ -1508,6 +1508,7 @@ const PlanLayoutUI = {
   // an item a Create of `part` replaces: only what Auto layout made, and of that part (the trenches are all rebuilt)
   _ownedBy(x, kind, part) {
     if (!x || x.auto !== 'layout') return false;
+    if (kind === 'crossing' && (x.fix || x.posOk)) return false;                          // moved or confirmed: it stays, and the layout uses it like one you drew
     if (part === 'all' || kind === 'trench') return true;
     if (kind === 'crossing') return this._xPart(x) === part;
     return this._FIB.includes(x.type) ? part === 'fibre' : part === 'lv';
@@ -1529,7 +1530,7 @@ const PlanLayoutUI = {
       // the centre line: every duct taken the same way round as the first
       const ends = m.map(x => (dir(x)[0] * d0[0] + dir(x)[1] * d0[1]) < 0 ? [x.p2, x.p1] : [x.p1, x.p2]), n = ends.length;
       const avg = i => [ends.reduce((t, e) => t + e[i].x, 0) / n * f, ends.reduce((t, e) => t + e[i].y, 0) / n * f];
-      out.push({ a: avg(0), b: avg(1), hand: m.some(x => x.auto !== 'layout' && x.auto !== 'mvdesign'), n110: m.filter(x => String(x.size) !== '160').length, n160: m.filter(x => String(x.size) === '160').length,
+      out.push({ a: avg(0), b: avg(1), hand: m.some(x => (x.auto !== 'layout' && x.auto !== 'mvdesign') || x.fix || x.posOk), n110: m.filter(x => String(x.size) !== '160').length, n160: m.filter(x => String(x.size) === '160').length,
         ids: m.map(x => x.id), key: k, name: m[0].gname || (n === 1 ? m[0].name : '') || m[0].trench || m[0].name || '' });
     }
     return out;

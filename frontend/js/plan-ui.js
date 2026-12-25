@@ -888,6 +888,7 @@ const PlanUI = {
     if (kind === 'element' && item.type === 'bd_light' && PlanMarkup.context === 'plan' && typeof LightingWS !== 'undefined' && this.lightsInLighting(AppState.planMarkup.settings.domain)) this._pendingCrossNote = LightingWS.fittingCardHtml(item);   // its luminaire and room, edited in Lighting
     if (kind === 'element' && typeof PlanLoads !== 'undefined') html += PlanLoads.summaryHtml(item);
     if (kind === 'element' && typeof PlanReroute !== 'undefined') html += PlanReroute.propsHtml(item);
+    if (kind === 'crossing' && typeof PlanCrossMove !== 'undefined' && PlanCrossings.members(item).length === 1) html += PlanCrossMove.html([item]);
     html += this._defaultCableButton(item, kind);
     this._pendingVerdicts = '';
     html += this._demandBlock(item, kind);
@@ -1116,6 +1117,7 @@ const PlanUI = {
       <div style="display:flex;gap:6px;margin:8px 0">${PLAN_DEFS.crossings.sizes.map(z => `<button type="button" class="plan-btn" data-xg="add" data-size="${z}" style="flex:1">+ ${z} mm duct</button>`).join('')}</div>
       <label class="plan-field" style="display:flex;align-items:center;justify-content:space-between;gap:8px">Spacing between ducts <span><input type="number" min="0.2" max="2" step="0.1" data-xg-sp="1" value="${PlanCrossings.spacing(list)}" style="width:60px"> m</span></label>
       <div style="font-size:12px;color:var(--text-secondary);margin:4px 0 8px">A click on the plan selects the whole crossing; click the same spot again to pick one duct. Drag the end handles to turn or stretch it.</div>
+      ${typeof PlanCrossMove !== 'undefined' ? PlanCrossMove.html(list) : ''}
       <button type="button" class="plan-btn" data-xg="ungroup">Ungroup the ducts</button>
       <button class="plan-props-delete" data-role="delete">Delete the crossing (${list.length} ducts)</button>`;
   },
