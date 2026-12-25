@@ -575,3 +575,21 @@ class TestMaxFaultLevel:
         p = _board_project([_way()], board_props={
             "way_install": {"conductor": "Cu", "insulation": "XLPE"}})
         assert _rows(run_db_circuit_check(p))["w1"]["cable_k"] == 143.0
+
+
+class TestRunsAlone:
+    """Grouping set to 1 circuit: a way that would fail with a second circuit beside it says so."""
+    def _run(self, install, **way):
+        return _rows(run_db_circuit_check(_board_project([_way(**way)], {"way_install": install})))["w1"]
+
+    def test_passes_only_alone(self):
+        r = self._run({"circuits": 1})                         # 2.5 mm2, B1, two loaded: 24 A alone, 19.2 A with one more
+        assert r["coordination_status"] == "pass" and r["alone_only"] and r["iz_two_a"] == pytest.approx(19.2)
+        assert "runs alone" in r["coordination_message"] and "19.2 A" in r["coordination_message"]
+        two = self._run({"circuits": 2})
+        assert two["coordination_status"] == "fail" and not two["alone_only"]
+
+    def test_no_note_with_room_to_spare_or_counted_grouping(self):
+        assert not self._run({"circuits": 1}, cable_mm2=4)["alone_only"]
+        assert not self._run({})["alone_only"]                   # grouping counted from the ways, not typed
+        assert not self._run({"circuits": 1}, type="feeder_db")["alone_only"]

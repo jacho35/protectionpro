@@ -120,6 +120,44 @@ const RoomLighting = {
     };
   },
 
+  // Has this room a target of its own (a task, typed values or a use)? Without one `read` falls back to the office default.
+  hasTarget(room) {
+    const l = room && room.lighting;
+    return !!(room && ((l && typeof l === 'object' && (l.task || l.edited)) || (typeof RoomUses !== 'undefined' && room.use)));
+  },
+  // A task from the room's name, only where the name is plain; null = the user picks.
+  SUGGEST: [
+    [/\bstair/i, 'gen_stairs'], [/\b(corridor|passage|hallway)\b/i, 'gen_corridor'], [/\b(lobby|entrance|foyer|reception)\b/i, 'gen_lobby'],
+    [/\b(switch ?room|electrical|plant ?room|pump ?room|generator)\b/i, 'gen_plant'], [/\b(store|store ?room|storage|cleaner)\b/i, 'gen_store'],
+    [/\b(toilets?|washroom|ablutions?|wc)\b/i, 'gen_wc'], [/\b(canteen|pantry)\b/i, 'gen_canteen'], [/\b(meeting|boardroom|conference)\b/i, 'off_meeting'],
+    [/\bclassroom\b/i, 'edu_class'], [/\boffices?\b/i, 'off_writing'],
+  ],
+  suggest(name) { const h = this.SUGGEST.find(([re]) => re.test(name || '')); return h && ROOM_TASKS[h[1]] ? h[1] : null; },
+  // Rooms with light fittings but no target, floor by floor: [{ floor, floorId, rooms }].
+  noTarget() {
+    if (!AppState.planMarkup || typeof RoomCalc === 'undefined') return [];
+    return AppState.planFloors().map(fl => {
+      const d = fl.data || {}, lights = (d.elements || []).filter(e => RoomCalc._isCalcLight(e));
+      const rooms = (d.rooms || []).filter(r => (!r.kind || r.kind === 'room') && (r.points || []).length >= 3 && !this.hasTarget(r) && lights.some(e => PlanEngine._pointInPoly({ x: e.x, y: e.y }, r.points)));
+      return { floor: fl.name || '', floorId: fl.id, rooms };
+    }).filter(g => g.rooms.length);
+  },
+  // Shows what the room names suggest and sets it once the user agrees (one undo step). Returns how many rooms were set.
+  async offerTargets(floorId) {
+    const g = this.noTarget().find(q => q.floorId === floorId); if (!g) return 0;
+    const hit = g.rooms.map(r => [r, this.suggest(r.name)]).filter(q => q[1]), rest = g.rooms.filter(r => !this.suggest(r.name));
+    const names = rest.slice(0, 8).map(r => r.name || 'Room').join(', ') + (rest.length > 8 ? ` and ${rest.length - 8} more` : '');
+    if (!hit.length) { await UI.alert(`No target can be suggested from these names: ${names}.\n\nSelect each room on the Lighting tab and choose its task.`); return 0; }
+    const list = hit.map(([r, k]) => { const T = this.task(k); return `${r.name}: ${T.name}, ${T.em} lx`; }).join('\n');
+    if (!(await UI.confirm(`Set these light targets on ${g.floor || 'this floor'}?\n\n${list}${rest.length ? `\n\nChoose these yourself: ${names}.` : ''}`))) return 0;
+    if (AppState.planMarkup.activeFloorId !== floorId) AppState.switchFloor(floorId);
+    const ids = new Map(hit.map(([r, k]) => [r.id, k]));
+    for (const r of AppState.planMarkup.rooms || []) if (ids.has(r.id)) this.applyTask(r, ids.get(r.id));
+    PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps(); PlanEngine.requestDraw({ all: true });
+    if (typeof Issues !== 'undefined' && Issues.kick) Issues.kick();
+    return hit.length;
+  },
+
   // Task change: targets come from the table; geometry/finish are kept.
   applyTask(room, key) {
     const cur = this.read(room);

@@ -114,30 +114,57 @@ const LightingWS = {
     }
     return out;
   },
-  // Give every bare fitting the default luminaire (one undo step). Returns how many changed.
-  fixBare() {
-    const id = this.defaultLum(), p = id && PhotoLib.get(id);
-    if (!p) return 0;
-    const bare = this.bareFittings();
-    if (!bare.length) return 0;
-    const ids = new Set(bare.map(e => e.id));
-    const all = (AppState.planMarkup.elements || []).concat(AppState.planAllElements());
-    for (const e of all) if (ids.has(e.id)) { e.props = e.props || {}; e.props.photoId = id; if (p.watts) e.props.watts = Math.round(p.watts); }
+  KIND_LABEL: { ceiling: 'ceiling light', downlight: 'downlight', batten: 'batten', wall: 'wall light', highbay: 'high-bay light' },
+  // A luminaire that suits a kind of fitting: the one most used on that kind in this project, else one whose name or shape says so. Null = the user picks.
+  lumFor(kind) {
+    const use = new Map();
+    for (const e of (AppState.planMarkup.elements || []).concat(AppState.planAllElements())) {
+      const id = e.props && e.props.photoId;
+      if (id && PhotoLib.get(id) && RoomCalc._isCalcLight(e) && (e.props.kind || 'ceiling') === kind) use.set(id, (use.get(id) || 0) + 1);
+    }
+    if (use.size) return [...use].sort((a, b) => b[1] - a[1])[0][0];
+    const long = p => !!(p.sizeM && p.sizeM.length >= 0.5 && p.sizeM.length >= 4 * p.sizeM.width);
+    const says = { wall: /wall|bulkhead/i, batten: /batten|linear|vapou?r|channel/i, highbay: /bay/i, downlight: /down ?light/i };
+    const any = Object.values(says), nm = p => `${p.name || ''} ${p.fileName || ''}`;
+    const suits = p => p.group !== 'road' && (kind === 'ceiling' ? !long(p) && !any.some(re => re.test(nm(p))) : says[kind] ? says[kind].test(nm(p)) || (kind === 'batten' && long(p)) : false);
+    const own = this.lum && PhotoLib.get(this.lum);
+    if (own && suits(own)) return own.id;
+    const hit = PhotoLib.list().find(suits);
+    return hit ? hit.id : null;
+  },
+  // The bare fittings by kind, each with the luminaire that suits it (or null): [{ kind, label, list, lum }].
+  bareGroups() {
+    const by = new Map();
+    for (const e of this.bareFittings()) { const k = (e.props && e.props.kind) || 'ceiling'; if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
+    return [...by].map(([kind, list]) => ({ kind, label: this.KIND_LABEL[kind] || 'light fitting', list, lum: PhotoLib.get(this.lumFor(kind)) }));
+  },
+  // Give the bare fittings (of one kind, or of all) the luminaire that suits their kind (one undo step). Returns how many changed.
+  fixBare(kind) {
+    const set = new Map();
+    for (const g of this.bareGroups()) if (g.lum && (!kind || g.kind === kind)) for (const e of g.list) set.set(e.id, g.lum);
+    if (!set.size) return 0;
+    for (const e of (AppState.planMarkup.elements || []).concat(AppState.planAllElements())) {
+      const p = set.get(e.id); if (!p) continue;
+      e.props = e.props || {}; e.props.photoId = p.id; if (p.watts) e.props.watts = Math.round(p.watts);
+    }
     PlanMarkup.snapshot(); PlanMarkup.markDirty();
     if (typeof RoomCalc !== 'undefined' && RoomCalc.invalidate) RoomCalc.invalidate();
     if (typeof PlanUI !== 'undefined') { PlanUI.renderPalette(); PlanUI.renderProps(); }
     if (typeof PlanEngine !== 'undefined') PlanEngine.requestDraw({ all: true });
     this.liveKick && this.liveKick(0);
     if (typeof Issues !== 'undefined' && Issues.kick) Issues.kick();
-    if (typeof UI !== 'undefined' && UI.toast) UI.toast(`${bare.length} fitting${bare.length === 1 ? ' now uses' : 's now use'} ${p.name}.`);
-    return bare.length;
+    const names = [...new Set([...set.values()].map(p => p.name))];
+    if (typeof UI !== 'undefined' && UI.toast) UI.toast(`${set.size} fitting${set.size === 1 ? ' now uses' : 's now use'} ${names.join(' or ')}.`);
+    return set.size;
   },
   bareHtml() {
-    const n = this.bareFittings().length, p = n && PhotoLib.get(this.defaultLum());
-    if (!n || !p) return '';
+    const G = this.bareGroups();
+    if (!G.length || !PhotoLib.list().length) return '';
+    const n = G.reduce((t, g) => t + g.list.length, 0);
     return `<div class="lw-bare" role="status"><b>${n} fitting${n === 1 ? '' : 's'} without a luminaire</b>
       <small>Drawn before the luminaire was set, or from a DXF. The calculation leaves ${n === 1 ? 'it' : 'them'} out.</small>
-      <button type="button" class="plan-btn" data-lwp-fixbare>Give ${n === 1 ? 'it' : 'them'} ${escHtml(p.name)}</button></div>`;
+      ${G.map(g => { const t = `${g.list.length} ${g.label}${g.list.length === 1 ? '' : 's'}`;
+        return g.lum ? `<button type="button" class="plan-btn" data-lwp-fixbare="${escHtml(g.kind)}">Give ${escHtml(t)} ${escHtml(g.lum.name)}</button>` : `<small>${escHtml(t)}: no luminaire in this project suits. Add one, then select the fittings and pick it.</small>`; }).join('')}</div>`;
   },
   // A light fitting selected on Floor plans: its luminaire and its room's verdict, with the way to Lighting.
   fittingCardHtml(el) {
@@ -556,7 +583,7 @@ const LightingWS = {
   // The palette's own controls (luminaire pick, data sheet, calculate, PDF).
   onPaletteClick(e) {
     const lum = e.target.closest('[data-lwp-lum]');
-    if (e.target.closest('[data-lwp-fixbare]')) { this.fixBare(); return true; }
+    const fb = e.target.closest('[data-lwp-fixbare]'); if (fb) { this.fixBare(fb.dataset.lwpFixbare || undefined); return true; }
     const em = e.target.closest('[data-lwp-place]');
     if (em) { PlanTools.set('place', { type: 'bd_light', lightKind: em.dataset.lwpPlace }); PlanUI.renderPalette(); return true; }
     if (e.target.closest('[data-lwp-circuit]')) { this.toCircuits(); return true; }
