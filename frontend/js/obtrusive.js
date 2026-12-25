@@ -81,6 +81,7 @@ const ObtrusiveCalc = {
     for (const l of lums) photometry[l.photometryId] = PhotoLib.get(l.photometryId);
     RoomCalc.busy(true, 'Calculating obtrusive light…');
     let out;
+    const sigs = new Map(list.map(r => [r.id, this.signature(r)]));   // what this result belongs to: taken before the request, so an edit made while it runs shows as out of date
     try {
       out = await API.request('/analysis/obtrusive-light', 'POST', { luminaires: lums, photometry, checks: list.map(r => this._req(r, f)) });
     } catch (e) {
@@ -90,8 +91,7 @@ const ObtrusiveCalc = {
     let pass = 0, fail = 0;
     for (const r of out.checks) {
       if (r.error) { UI.toast(r.error, 'warn', 6000); continue; }
-      const room = list.find(x => x.id === r.id);
-      RoomCalc.results[r.id] = { res: r, sig: room ? this.signature(room) : '' };
+      RoomCalc.results[r.id] = { res: r, sig: sigs.get(r.id) || '' };
       if (r.pass === true) pass++; else if (r.pass === false) fail++;
     }
     if (!RoomCalc.quiet) UI.toast(`Obtrusive light: ${pass} pass, ${fail} fail · installation RUL ${out.rul.rul.toFixed(2)} %${!lums.length ? ' · no outdoor luminaires placed' : ''}.`, fail ? 'warn' : 'success', 6000);

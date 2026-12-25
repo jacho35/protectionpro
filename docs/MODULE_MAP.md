@@ -12,7 +12,7 @@ The browser scripts share one global scope, so a link means "this file uses a na
 | Overhead lines | 17 | Single line diagram (4), Results, issues and reports (2), Plan drawing (2), WiFi and CCTV (1), Network studies (1), Cables (1) | Network studies (7), Faults and arc flash (3), Single line diagram (2), Cables (2), Plan drawing (1) |
 | Solar and batteries | 19 | Plan drawing (24), Site, rooms and walls (5), Results, issues and reports (3), Network studies (3), Single line diagram (1) | Plan drawing (16), Site, rooms and walls (6), Results, issues and reports (5), Quantities and prices (4) |
 | Street and road lighting | 19 | Plan drawing (20), Reticulation and auto layout (11), Cables (4), Indoor, area and sports lighting (3), Results, issues and reports (2) | Plan drawing (13), Indoor, area and sports lighting (9), Results, issues and reports (8), Reticulation and auto layout (5), Quantities and prices (2), Accounts, sharing and libraries (2), Cables (1), Help (1) |
-| Indoor, area and sports lighting | 22 | Plan drawing (38), Street and road lighting (9), Site, rooms and walls (8), Results, issues and reports (2), Single line diagram (1) | Plan drawing (11), Results, issues and reports (7), Site, rooms and walls (7), WiFi and CCTV (3), Street and road lighting (3), Accounts, sharing and libraries (1), Building services design (1) |
+| Indoor, area and sports lighting | 24 | Plan drawing (40), Street and road lighting (9), Site, rooms and walls (8), Results, issues and reports (2), Single line diagram (1) | Plan drawing (11), Results, issues and reports (7), Site, rooms and walls (7), WiFi and CCTV (3), Street and road lighting (3), Accounts, sharing and libraries (1), Building services design (1) |
 | WiFi and CCTV | 8 | Plan drawing (10), Site, rooms and walls (6), Indoor, area and sports lighting (3), Results, issues and reports (2) | Plan drawing (10), Site, rooms and walls (7), Quantities and prices (1), Overhead lines (1) |
 | Earthing and lightning | 8 | Single line diagram (1), Results, issues and reports (1), Faults and arc flash (1) | Network studies (2), Single line diagram (1), Results, issues and reports (1) |
 | Protection and curves | 34 | Single line diagram (6), Network studies (2), Results, issues and reports (1), Faults and arc flash (1) | Single line diagram (5), Results, issues and reports (4), Faults and arc flash (3), Network studies (3), Distribution boards (2), Cables (1), Reticulation and auto layout (1), Accounts, sharing and libraries (1) |
@@ -21,7 +21,7 @@ The browser scripts share one global scope, so a link means "this file uses a na
 | Reticulation and auto layout | 27 | Plan drawing (47), Cables (9), Street and road lighting (5), Results, issues and reports (5), Distribution boards (4), Single line diagram (3), Quantities and prices (1), Site, rooms and walls (1), Building services design (1), Protection and curves (1), Faults and arc flash (1), Network studies (1) | Plan drawing (36), Street and road lighting (11), Results, issues and reports (6), Quantities and prices (2), Building services design (2), Cables (1), Accounts, sharing and libraries (1), Site, rooms and walls (1) |
 | Building services design | 8 | Plan drawing (10), Site, rooms and walls (6), Distribution boards (3), Reticulation and auto layout (2), Indoor, area and sports lighting (1), Single line diagram (1) | Plan drawing (13), Quantities and prices (1), Distribution boards (1), Reticulation and auto layout (1), Site, rooms and walls (1) |
 | Site, rooms and walls | 11 | Plan drawing (34), Indoor, area and sports lighting (7), WiFi and CCTV (7), Solar and batteries (6), Results, issues and reports (2), Reticulation and auto layout (1), Building services design (1) | Plan drawing (18), Indoor, area and sports lighting (8), WiFi and CCTV (6), Building services design (6), Solar and batteries (5), Reticulation and auto layout (1) |
-| Plan drawing | 22 | Reticulation and auto layout (36), Site, rooms and walls (18), Solar and batteries (16), Street and road lighting (13), Building services design (13), Indoor, area and sports lighting (11), WiFi and CCTV (10), Accounts, sharing and libraries (3), Single line diagram (3), Cables (2), Quantities and prices (1), Results, issues and reports (1), Distribution boards (1), Overhead lines (1) | Reticulation and auto layout (47), Indoor, area and sports lighting (38), Site, rooms and walls (34), Solar and batteries (24), Street and road lighting (20), WiFi and CCTV (10), Building services design (10), Results, issues and reports (8), Accounts, sharing and libraries (5), Quantities and prices (4), Distribution boards (2), Help (2), Overhead lines (2) |
+| Plan drawing | 22 | Reticulation and auto layout (36), Site, rooms and walls (18), Solar and batteries (16), Street and road lighting (13), Building services design (13), Indoor, area and sports lighting (11), WiFi and CCTV (10), Accounts, sharing and libraries (3), Single line diagram (3), Cables (2), Quantities and prices (1), Results, issues and reports (1), Distribution boards (1), Overhead lines (1) | Reticulation and auto layout (47), Indoor, area and sports lighting (40), Site, rooms and walls (34), Solar and batteries (24), Street and road lighting (20), WiFi and CCTV (10), Building services design (10), Results, issues and reports (8), Accounts, sharing and libraries (5), Quantities and prices (4), Distribution boards (2), Help (2), Overhead lines (2) |
 | Network studies | 42 | Faults and arc flash (16), Results, issues and reports (15), Overhead lines (7), Single line diagram (6), Distribution boards (6), Protection and curves (3), Cables (3), Earthing and lightning (2) | Results, issues and reports (17), Single line diagram (5), Faults and arc flash (4), Solar and batteries (3), Cables (2), Distribution boards (2), Protection and curves (2), Accounts, sharing and libraries (1), Overhead lines (1), Reticulation and auto layout (1) |
 | Faults and arc flash | 5 | Network studies (4), Protection and curves (3), Overhead lines (3), Distribution boards (2), Cables (2) | Network studies (16), Cables (2), Distribution boards (1), Protection and curves (1), Earthing and lightning (1), Results, issues and reports (1), Reticulation and auto layout (1), Single line diagram (1) |
 | Single line diagram | 20 | Cables (9), Results, issues and reports (7), Distribution boards (6), Network studies (5), Protection and curves (5), Overhead lines (2), Help (1), Earthing and lightning (1), Faults and arc flash (1) | Distribution boards (11), Results, issues and reports (8), Network studies (6), Protection and curves (6), Cables (5), Accounts, sharing and libraries (5), Overhead lines (4), Plan drawing (3), Reticulation and auto layout (3), Earthing and lightning (1), Building services design (1), Indoor, area and sports lighting (1), Solar and batteries (1) |
@@ -132,26 +132,28 @@ Rooms, outdoor areas, sports fields, emergency and obtrusive light.
 |---|---|---|---|
 | `area3d.js` | Outdoor area in 3D | 1 files | `areacalc.js`, `sportslight.js`, `plan-defs.js`, `plan-engine.js`, `roomcalc.js`, `plan.js`, `plan-space.js`, `sports3d.js` |
 | `areacalc.js` | Plan › Lighting for outdoor areas and perimeters | 9 files | `plan-defs.js`, `plan-engine.js`, `plan-space.js`, `photolib.js`, `sportslight.js`, `roomcalc.js`, `plan.js`, `roomlighting.js` and 1 more |
-| `emergcalc.js` | Emergency lighting | 4 files | `roomlighting.js`, `plan-defs.js`, `plan-engine.js`, `photolib.js`, `roomcalc.js`, `plan.js`, `analysis/emergency_lighting.py` |
-| `light3d.js` | Room in 3D | 5 files | `plan-engine.js`, `lightws.js`, `plan.js`, `roomlighting.js`, `roomsection.js`, `plan-defs.js`, `photolib.js`, `area3d.js` and 4 more |
-| `lightreport.js` | Lighting report | 6 files | `sportslight.js`, `areacalc.js`, `roomlighting.js`, `roomcalc.js`, `obtrusive.js`, `plan-defs.js`, `emergcalc.js`, `plan-engine.js` and 6 more |
+| `emergcalc.js` | Emergency lighting | 5 files | `roomlighting.js`, `plan-defs.js`, `plan-engine.js`, `photolib.js`, `roomcalc.js`, `plan.js`, `stairlight.js`, `analysis/emergency_lighting.py` |
+| `light3d.js` | Room in 3D | 5 files | `plan-engine.js`, `lightws.js`, `plan.js`, `roomlighting.js`, `roomsection.js`, `stairlight.js`, `plan-defs.js`, `photolib.js` and 5 more |
+| `lightreport.js` | Lighting report | 6 files | `sportslight.js`, `areacalc.js`, `roomlighting.js`, `roomcalc.js`, `obtrusive.js`, `plan-defs.js`, `emergcalc.js`, `plan-engine.js` and 7 more |
 | `lightsection.js` | Room section with light curves | 3 files | `roomlighting.js`, `roomsection.js`, `plan-engine.js`, `roomcalc.js`, `photolib.js`, `photoview.js` |
 | `lightws.js` | Lighting workspace | 20 files | `plan-tools.js`, `plan-ui.js`, `sportslight.js`, `plan-engine.js`, `photolib.js`, `plan.js`, `roomcalc.js`, `issues.js` and 10 more |
 | `obtrusive.js` | Lighting › Obtrusive light (EN 12464-2:2024 §5.5) | 4 files | `plan-engine.js`, `areacalc.js`, `photolib.js`, `roomcalc.js`, `plan.js`, `roomlighting.js`, `analysis/obtrusive_light.py` |
 | `photolib.js` | Shared photometry library | 16 files | `streetlight.js`, `photoview.js`, `plan-engine.js`, `plan.js`, `roadlight.js`, `plan-ui.js`, `lightws.js`, `roadplan.js` and 1 more |
 | `photoview.js` | Pictures of one luminaire's photometry | 7 files |  |
-| `roomcalc.js` | Room lighting calculation | 14 files | `areacalc.js`, `plan-defs.js`, `roomlighting.js`, `plan-engine.js`, `photolib.js`, `roomsection.js`, `light3d.js`, `sportslight.js` and 8 more |
-| `roomlighting.js` | Room lighting data | 16 files | `room-uses.js`, `emergcalc.js`, `areacalc.js`, `sportslight.js`, `obtrusive.js`, `plan-engine.js`, `roomsection.js`, `lightws.js` and 4 more |
+| `roomcalc.js` | Room lighting calculation | 15 files | `areacalc.js`, `plan-defs.js`, `photolib.js`, `roomlighting.js`, `plan-engine.js`, `roomsection.js`, `light3d.js`, `stairlight.js` and 9 more |
+| `roomlighting.js` | Room lighting data | 17 files | `room-uses.js`, `emergcalc.js`, `areacalc.js`, `sportslight.js`, `obtrusive.js`, `plan-engine.js`, `roomsection.js`, `lightws.js` and 5 more |
 | `sports3d.js` | Sports field in 3D | 2 files | `plan-engine.js`, `sportslight.js`, `roomcalc.js`, `photolib.js`, `plan.js` |
 | `sportslight.js` | Lighting › Sports fields (floodlit pitches and courts) | 9 files | `light3d.js`, `plan-engine.js`, `photolib.js`, `areacalc.js`, `roomcalc.js`, `plan.js`, `plan-ui.js`, `lightws.js` and 5 more |
+| `stairlight.js` | Lighting: a room that is a staircase | 5 files | `plan-engine.js`, `roomlighting.js`, `roomcalc.js`, `emergcalc.js`, `plan.js` |
 | `analysis/area_lighting.py` | Outdoor area lighting | 5 files | `analysis/road_lighting.py`, `analysis/room_lighting.py` |
 | `analysis/emergency_lighting.py` | Emergency lighting | 2 files | `analysis/road_lighting.py`, `analysis/room_lighting.py` |
 | `analysis/obtrusive_light.py` | Obtrusive light from outdoor lighting: EN 12464-2:2024 §5.5 | 2 files | `analysis/area_lighting.py`, `analysis/road_lighting.py`, `analysis/room_lighting.py` |
 | `analysis/photometry.py` | Luminaire photometry for road lighting: IES LM-63 and EULUMDAT (.ldt) | 3 files |  |
 | `analysis/relux_reference.py` | Read a Relux "Simulation Results" PDF into per-room reference figures (comparison only) | 2 files |  |
-| `analysis/room_lighting.py` | Room lighting: direct + interreflected illuminance, UGR and energy for an interior of any polygon… | 8 files | `analysis/road_lighting.py` |
+| `analysis/room_lighting.py` | Room lighting: direct + interreflected illuminance, UGR and energy for an interior of any polygon… | 9 files | `analysis/road_lighting.py`, `analysis/stair_lighting.py` |
 | `analysis/sports_aiming.py` | Sports floodlight aiming: standard patterns and the optimiser | 3 files | `analysis/area_lighting.py`, `analysis/road_lighting.py`, `analysis/room_lighting.py` |
 | `analysis/sports_lighting.py` | Sports field lighting: floodlit pitches and courts (EN 12193 style) | 2 files | `analysis/area_lighting.py`, `analysis/road_lighting.py`, `analysis/room_lighting.py`, `analysis/sports_aiming.py` |
+| `analysis/stair_lighting.py` | Staircase lighting | 1 files | `analysis/room_lighting.py` |
 
 ## WiFi and CCTV
 
@@ -347,7 +349,7 @@ The plan canvas, drawing tools, layers, images and DXF import and export.
 | `plan-dxf-import.js` | Plan DXF import | 21 files | `plan-dxf-area.js`, `plan-defs.js`, `plan-engine.js`, `plan-circuits.js`, `plan.js`, `plan-ui.js`, `plan-substation.js`, `plan-roomdetect.js` and 2 more |
 | `plan-dxf-manager.js` | DXF manager (Site plan + Floor plans) | 2 files | `plan-defs.js`, `plan-circuits.js`, `plan-dxf-import.js`, `plan-ui.js`, `plan-engine.js`, `plan-tools.js`, `plan.js`, `plan-workarea.js` |
 | `plan-dxf.js` | Plan DXF export | 1 files | `plan-substation.js`, `plan-defs.js`, `wifi.js`, `cctv.js`, `plan-dxf-import.js`, `auth.js`, `plan.js`, `plan-workarea.js` and 9 more |
-| `plan-engine.js` | Plan drawing surface | 70 files | `plan-sync.js`, `plan-ui.js`, `retic.js`, `cablelib.js`, `contextmenu.js`, `plan.js`, `plan-images.js`, `plan-dxf-import.js` and 23 more |
+| `plan-engine.js` | Plan drawing surface | 71 files | `plan-sync.js`, `plan-ui.js`, `retic.js`, `cablelib.js`, `contextmenu.js`, `plan.js`, `plan-images.js`, `plan-dxf-import.js` and 23 more |
 | `plan-export.js` | Plan annotated-plan export (PNG + PDF sheet) | 2 files | `plan-engine.js`, `deliverables.js` |
 | `plan-images.js` | Plan image manager | 9 files | `plan-engine.js`, `plan.js`, `plan-dxf-import.js` |
 | `plan-layers.js` | Plan layers. | 6 files | `plan.js`, `plan-engine.js`, `plan-defs.js`, `plan-loads.js` |
@@ -355,7 +357,7 @@ The plan canvas, drawing tools, layers, images and DXF import and export.
 | `plan-tools.js` | Plan drawing tools and snapping | 30 files | `plan-aids.js`, `plan.js`, `plan-engine.js`, `plan-solar.js`, `plan-walls.js`, `plan-firezones.js`, `plan-substation.js`, `plan-dxf-import.js` and 15 more |
 | `plan-ui.js` | Plan palette and properties | 29 files | `plan.js`, `plan-mvnet.js`, `plan-engine.js`, `plan-mverf.js`, `plan-walls.js`, `plan-walldetect.js`, `roadsections-ui.js`, `photolib.js` and 35 more |
 | `plan-workarea.js` | Plan working area (clip) | 11 files | `plan.js`, `plan-roomdetect.js`, `plan-engine.js`, `plan-ui.js`, `plan-dxf-import.js` |
-| `plan.js` | Plan tab | 72 files | `solar-bar.js`, `plan-engine.js`, `plan-images.js`, `plan-ui.js`, `plan-tools.js`, `contextmenu.js`, `plan-mvnet.js`, `solar-report.js` and 28 more |
+| `plan.js` | Plan tab | 73 files | `solar-bar.js`, `plan-engine.js`, `plan-images.js`, `plan-ui.js`, `plan-tools.js`, `contextmenu.js`, `plan-mvnet.js`, `solar-report.js` and 28 more |
 | `analysis/dxf_worker.py` | Read an uploaded DXF in a process of its own | 4 files | `analysis/line_terrain.py`, `analysis/plan_dxf.py` |
 | `analysis/plan_dxf.py` | Plan DXF import and export | 4 files | `analysis/plan_dxf_sheets.py` |
 | `analysis/plan_dxf_sheets.py` | Plan DXF export | 3 files |  |
@@ -534,7 +536,7 @@ The project in memory, saving and opening, tabs, undo and the server start-up. A
 | `savebackup.js` | The browser copy of unsaved work, and settling a save against a newer server version | 6 files | `collab.js` |
 | `savestate.js` | The save-state chip and autosave | 7 files |  |
 | `startscreen.js` | The start screen (Project › New, and the first sign-in) | 5 files | `issues.js`, `stale-results.js`, `overview.js` |
-| `state.js` | The project in memory | 190 files | `plan-defs.js`, `cases.js`, `stale-results.js`, `resultspanel.js`, `sidebar.js`, `plan-engine.js`, `standard-data.js`, `annotations.js` and 14 more |
+| `state.js` | The project in memory | 191 files | `plan-defs.js`, `cases.js`, `stale-results.js`, `resultspanel.js`, `sidebar.js`, `plan-engine.js`, `standard-data.js`, `annotations.js` and 14 more |
 | `sync.js` | Keeps the tabs in step with each other | 12 files | `plan.js`, `canvas.js`, `schedules.js`, `collab-data.js`, `plan-sync.js`, `roadplan.js`, `streetlight.js`, `plan-circuits.js` and 2 more |
 | `undo.js` | Undo/Redo Manager | 32 files | `earthgrid.js`, `canvas.js`, `properties.js`, `tcc.js` |
 | `undonames.js` | Names for the undo of the plan, Demand and the road plan | 3 files |  |
@@ -564,7 +566,7 @@ Messages, editable tables, search boxes and the 3D viewer.
 | `geom3d.js` | Pure helpers shared by the 3D views (View3D, its WebGL backend, Roof3D, Light3D, Road3D) | 1 files |  |
 | `grid.js` | Excel-style editing for every table you type into | 10 files |  |
 | `searchselect.js` | Search box for long lists | 10 files |  |
-| `ui.js` | Shared UI helpers | 138 files |  |
+| `ui.js` | Shared UI helpers | 139 files |  |
 | `view3d-gl.js` | The WebGL2 backend of View3D | 1 files |  |
 | `view3d.js` | An orbit-camera 3D view on a 2D canvas | 7 files |  |
 

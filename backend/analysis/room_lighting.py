@@ -655,8 +655,11 @@ def _patches(room: _Room):
         add(np.stack([PX[keep], PY[keep], PZ[keep]], axis=1), [inx, iny, 0.0], (L / ns) * 2.0 * HZ[keep], r[keep], 2,
             np.tile([ex * L / ns / 2.0, ey * L / ns / 2.0, 0.0], (m, 1)),
             np.stack([np.zeros(m), np.zeros(m), HZ[keep]], axis=1))
-    for bi, b in enumerate(room.boxes):
-        _box_patches(room, b, bi, cs, add)
+    if getattr(room, "mesh", None):              # a stair brings the faces of its steps itself (stair_lighting.py)
+        room.mesh(cs, add)
+    else:
+        for bi, b in enumerate(room.boxes):
+            _box_patches(room, b, bi, cs, add)
     pos = np.vstack(pos); nrm = np.vstack(nrm)
     area = np.concatenate(area); rho = np.concatenate(rho); kind = np.concatenate(kind)
     du = np.vstack(du); dv = np.vstack(dv); src = np.concatenate(src)
@@ -1257,6 +1260,10 @@ def run_room_lighting(req: dict) -> dict:
     out = []
     for r in (req.get("rooms") or []):
         try:
+            if isinstance(r.get("stair"), dict):
+                from .stair_lighting import evaluate_stair
+                out.append(evaluate_stair(r, webs, detail))
+                continue
             room = _Room(r, webs, detail)
             out.append(evaluate_room(room, webs, with_ugr=bool(req.get("ugr", True)), with_cyl=bool(req.get("cylindrical", True))))
         except ValueError as e:

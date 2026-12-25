@@ -547,7 +547,7 @@ const V3D = {
   rgb(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; },
   shade(h, f) { return 'rgb(' + this.rgb(h).map(v => Math.round(Math.min(255, v * f))).join(',') + ')'; },
   // A box standing on the plan: centre c, w along its own x turned rot°, d across,
-  // from z0 up h. o: { color, under, stroke, lw, dash, alpha, pick, outline, noCull, layer }.
+  // from z0 up h. o: { color, under, stroke, lw, dash, alpha, pick, outline, noCull, noTop, layer }.
   box(v, c, w, d, z0, h, rot, o) {
     const a = rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
     const P = (u, w2) => [c[0] + u * ca - w2 * sa, c[1] + u * sa + w2 * ca];
@@ -563,6 +563,7 @@ const V3D = {
       { n: [-uy[0], -uy[1], 0], q: [[...cs[0], z0], [...cs[1], z0], [...cs[1], z1], [...cs[0], z1]], f: 0.9 },
     ];
     for (const fc of faces) {
+      if (o.noTop && fc.n[2] > 0.5) continue;                // the caller paints the top itself
       if (o.outline) { v.line({ pts: fc.q.concat([fc.q[0]]), stroke: o.stroke, lw: o.lw, layer: 2, pick: o.pick }); continue; }
       if (!o.alpha && o.alpha !== undefined) continue;
       const fill = o.lit ? o.color : fc.under && o.under ? o.under : this.shade(o.color, fc.f);       // `lit`: the view shades each face by the light instead of the fixed factors

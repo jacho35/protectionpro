@@ -106,6 +106,7 @@ const EmergCalc = {
     for (const b of built) for (const l of b.req.luminaires) photometry[l.photometryId] = PhotoLib.get(l.photometryId);
     RoomCalc.busy(true, 'Checking emergency lighting…');
     let out;
+    const sigs = new Map(built.map(b => [b.room.id, this.signature(b.room)]));   // what this result belongs to: taken before the request, so an edit made while it runs shows as out of date
     try {
       out = await API.request('/analysis/emergency-lighting', 'POST', { items: built.map(b => b.req), photometry });
     } catch (e) {
@@ -115,8 +116,7 @@ const EmergCalc = {
     let pass = 0, fail = 0;
     for (const r of out.items) {
       if (r.error) { UI.toast(`${r.name}: ${r.error}`, 'warn', 6000); continue; }
-      const b = built.find(x => x.room.id === r.id);
-      RoomCalc.results['em:' + r.id] = { res: r, sig: b ? this.signature(b.room) : '' };
+      RoomCalc.results['em:' + r.id] = { res: r, sig: sigs.get(r.id) || '' };
       if (r.pass) pass++; else fail++;
     }
     if (!RoomCalc.quiet) UI.toast(`Emergency lighting: ${pass} pass, ${fail} fail.`, fail ? 'warn' : 'success', 5000);
@@ -171,6 +171,7 @@ const EmergCalc = {
         <label class="plan-field"><span>Width (m)</span><input type="number" data-em="width" value="${L.width}" min="0.3" max="20" step="0.1"></label>
         <label class="plan-field"><span>Maintenance factor</span><input type="number" data-em="mf" value="${numAttr(L.mf)}" min="0.3" max="1" step="0.01"></label></div>
       ${this.resultHtml(room)}
+      ${typeof StairLight !== 'undefined' && room.points.some(p => { const h = this._roomAt(p); return h && StairLight.on(h); }) ? '<div style="font-size:12px;color:#8a5a00">This line is on a flat floor. The stair room checks its own route, up the flights: use that result.</div>' : ''}
       <div style="font-size:11px;color:var(--text-muted)">${this.note()}</div></div>`;
   },
 
