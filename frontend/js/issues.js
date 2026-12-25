@@ -140,6 +140,7 @@ const Issues = {
     add(this._lighting);
     add(this._sync);
     add(this._roadSections);
+    add(this._civil);
     add(this._mvNetworks);
     add(this._quantities);
     const rank = { fail: 0, warn: 1, stale: 2 };
@@ -431,6 +432,12 @@ const Issues = {
       text: `${(m.route.props && m.route.props.name) || 'A road'}: its own reserve width is ${m.own.toFixed(1)} m, its road section "${m.sec.name}" is ${m.want.toFixed(1)} m.${m.near ? ` "${m.near.name}" is ${(+m.near.reserve).toFixed(1)} m.` : ''}`,
       act: m.near ? `Give it ${m.near.name}` : 'Use the section\'s', actRun: () => { if (m.near) RoadSections.assign([m.route], m.near.id); else delete m.route.props.width; if (typeof PlanMarkup !== 'undefined') { PlanMarkup.snapshot(); PlanMarkup.markDirty(); } this.kick(); } });
     this._capped(out, items);
+  },
+
+  // ── Civil services (civil-pipes.js): closer to a known pipe than the clearance, cables over a pipe, runs along the civil side ──
+  _civil(out) {
+    if (typeof CivilPipes === 'undefined' || !this._vis('plan') || !AppState.planMarkup) return;
+    this._capped(out, CivilPipes.issues(), (n) => ({ key: 'civil:more', sev: 'fail', ws: 'plan', where: this.label('plan'), run: () => switchWorkspace('plan'), text: `${n} more place${n === 1 ? '' : 's'} near civil pipes: see Known pipes under Auto layout, Road sides, or the Civil coordination sheet.` }));
   },
 
   // ── MV networks (plan-mvnet.js): a ring with no open point, a minisub with no MV cable ──

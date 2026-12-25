@@ -159,6 +159,7 @@ const PlanCrossMove = (() => {
       <label style="display:flex;gap:6px;align-items:center;min-height:28px"><input type="checkbox" data-xm="ok"${ok ? ' checked' : ''}> Confirmed with the civil engineer</label>
       <label style="display:flex;gap:6px;align-items:center;min-height:28px"><input type="checkbox" data-xm="fix"${fix ? ' checked' : ''}${ok ? ' disabled' : ''}> Keep here when Auto layout runs again</label>
       <div style="display:flex;gap:6px;align-items:center;margin-top:4px">Slide along the road <button type="button" class="plan-btn" data-xm="-0.5">−0.5 m</button><button type="button" class="plan-btn" data-xm="0.5">+0.5 m</button></div>
+      ${typeof CivilPipes !== 'undefined' ? CivilPipes.crossHtml(list) : ''}
       <div style="color:var(--text-muted);margin-top:6px">Drag it to move it with its cables and trench. Hold Alt to move the ducts only.</div></div>`;
   }
   let bound = false;

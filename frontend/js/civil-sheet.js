@@ -99,6 +99,9 @@ const CivilSheet = (() => {
 
   // ── the PDF: a plan (A3), then the tables ──
   const NOTE = 'Not checked against any pipe. The electrical services were laid out from the sides given for the civil services, not from pipe positions.';
+  // what the sheet may say about clearance: only the pipes that were given, and what was not measured
+  const known = () => (typeof CivilPipes !== 'undefined' ? CivilPipes.result() : null);
+  const note = () => { const R = known(); return R ? `Measured in plan against ${R.n} known pipe lines only, least clearance ${R.clear} m: ${R.clashes.length} place${R.clashes.length === 1 ? '' : 's'} closer. Pipes not on those layers and all levels are not checked.` : NOTE; };
   async function pdf(ctx) {
     const V = Deliverables, D = data(); if (!D) return null; const L = SheetPrint.layout({ paper: 'a3', landscape: true, titleBlock: 'formal' }), A = { x: L.draw.x, y: L.draw.y, w: L.draw.w - V.LEGEND_MM - 3, h: L.draw.h }, dpmm = ctx.dpi / 25.4;
     if (!(await V._backgrounds())) ctx.warn('A background drawing did not load, so the civil coordination plan shows the design without it.');
@@ -106,7 +109,7 @@ const CivilSheet = (() => {
     const all = D.streets.flatMap(q => q.st.pts).concat(D.strips.flatMap(s => s.bands.flatMap(b => b.pts)), D.X.flatMap(x => [x.p1, x.p2].map(p => [p.x * D.f, p.y * D.f]))), xs = all.map(p => p[0]), ys = all.map(p => p[1]), PAD = 6;
     const x0 = Math.min(...xs) - PAD, x1 = Math.max(...xs) + PAD, y0 = Math.min(...ys) - PAD, y1 = Math.max(...ys) + PAD, ww = x1 - x0, wh = y1 - y0, fit = V.scaleFor(ww, wh, A.w, A.h), cut = fit > MAX_SCALE, N = cut ? MAX_SCALE : fit, mm = D.f * 1000 / N;
     const out = [], shots = [], pm = AppState.planMarkup, keep = { e: pm.elements, r: pm.routes, t: pm.trenches, m: pm.measurements, x: pm.texts, c: pm.crossings }, SHOW = new Set(['erf', 'kiosk', 'manhole', 'minisub', 'rmu', 'substation']);
-    const legend = [{ line: '#15803d', text: 'Electrical strip, from the erf boundary' }, { line: OK, text: 'Road crossing, position confirmed' }, { line: '#c2410c', text: 'Road crossing, position to be confirmed' }];
+    const legend = [{ line: '#15803d', text: 'Electrical strip, from the erf boundary' }, { line: OK, text: 'Road crossing, position confirmed' }, { line: '#c2410c', text: 'Road crossing, position to be confirmed' }]; if (known() && known().clashes.length) legend.push({ line: '#dc2626', text: `Closer than ${known().clear} m to a known pipe`, n: known().clashes.length });
     for (const t of ['kiosk', 'manhole', 'minisub', 'rmu', 'substation']) { const E = pm.elements.filter(e => e.type === t); if (E.length) legend.push({ el: E[0], pic: V._symbol(E[0]), text: (PLAN_DEFS.element(t) || {}).name || t, n: E.length }); }
     // no await in here: the plan is drawn without its cables, then given back
     try {
@@ -124,7 +127,7 @@ const CivilSheet = (() => {
       const no = `${d.projectNumber || 'DWG'}-E-CIV-01${shots.length > 1 ? '-' + (i + 1) : ''}`, title = `Civil coordination${shots.length > 1 ? `, part ${i + 1} of ${shots.length}` : ''}`, svg = SheetPrint._svgRoot(L);
       svg.innerHTML = SheetPrint._frameSVG(L) + SheetPrint._titleBlockSVG(L, { titleBlock: 'formal', paper: 'a3', landscape: true }, { title, sub: `Scale 1:${s.N} on A3`, no: i + 1, dwgNo: no, scale: `1:${s.N}` }, info);
       await VectorPDF.draw(doc, svg, L.pw, L.ph); doc.addImage(s.img, 'JPEG', A.x, A.y, A.w, A.h); V._legendOn(doc, A.x + A.w + 3, A.y, s);
-      doc.setTextColor(179, 38, 30); doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.text(doc.splitTextToSize(V.t(NOTE), V.LEGEND_MM - 8), A.x + A.w + 7, A.y + A.h - 22); doc.setTextColor(27, 31, 36);
+      doc.setTextColor(179, 38, 30); doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.text(doc.splitTextToSize(V.t(note()), V.LEGEND_MM - 8), A.x + A.w + 7, A.y + A.h - 22); doc.setTextColor(27, 31, 36);
       out.push({ title: `${title} (${no})`, blob: doc.output('blob') });
     }
     out.push({ title: 'Civil coordination: strips and crossings', blob: tables(D) }); return out;
@@ -132,6 +135,7 @@ const CivilSheet = (() => {
   function draw(g, D, W, k) {                                         // k = canvas px per mm on paper
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.lineJoin = 'round';
     for (const s of D.strips) for (const b of s.bands) { g.beginPath(); b.pts.forEach((p, i) => { const q = W(p); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }); g.closePath(); g.fillStyle = 'rgba(21,128,61,.28)'; g.fill(); g.strokeStyle = '#15803d'; g.lineWidth = 0.18 * k; g.stroke(); }
+    const K = known(); if (K) { g.strokeStyle = '#dc2626'; g.lineWidth = 0.35 * k; for (const z of K.clashes) { const q = W(z.p); g.beginPath(); g.arc(q[0], q[1], 1.6 * k, 0, 6.2832); g.stroke(); } }
     const F = D.f, H = 1.9 * k, used = []; g.font = `bold ${H}px Helvetica, Arial, sans-serif`; g.textBaseline = 'middle'; g.textAlign = 'center';
     const L = D.X.map(x => ({ x, a: W([x.p1.x * F, x.p1.y * F]), b: W([x.p2.x * F, x.p2.y * F]), c: x.ok ? OK : '#c2410c' }));
     for (const q of L) { g.strokeStyle = q.c; g.lineWidth = 0.5 * k; g.beginPath(); g.moveTo(...q.a); g.lineTo(...q.b); g.stroke(); }
@@ -144,13 +148,19 @@ const CivilSheet = (() => {
   }
   function tables(D) {
     const V = Deliverables, doc = V._doc(true), m2 = v => v.toFixed(2), nOk = D.X.filter(x => x.ok).length; V._head(doc, 'Civil coordination');
-    doc.setFontSize(9); doc.setTextColor(179, 38, 30); doc.text(V.t(NOTE), 14, 34); doc.setTextColor(0, 0, 0);
+    doc.setFontSize(9); doc.setTextColor(179, 38, 30); doc.text(V.t(note()), 14, 34); doc.setTextColor(0, 0, 0);
     const b = D.rows.flatMap(r => (r.sides.length ? r.sides : [null]).map((s, i) => [i ? '' : r.name, i ? '' : m2(r.w), s ? s.word + (s.civil ? ' (civil side)' : '') : 'None', s ? `0 to ${m2(s.usual)}` : '-', s ? (s.width > s.usual + 0.049 ? `${m2(s.width)}, ${s.widest} m from road start` : m2(s.width)) : '-', s && s.at.manhole ? m2(s.at.manhole) : '-', s && s.at.kiosk ? m2(s.at.kiosk) : '-', s ? String(Math.round(s.len)) : '-', i ? '' : (r.civ.join('; ') || 'Not known') + (r.both ? '. Services on both sides: please confirm the strip is clear.' : '')]));
     let y = V._tbl(doc, 40, ['Road', 'Reserve (m)', 'Side', 'Electrical strip from the erf boundary, 90 % of the length (m)', 'Widest place (m)', 'At a manhole (m)', 'At a kiosk (m)', 'Length (m)', 'Civil services, as given to us'], b, { columnStyles: { 0: { cellWidth: 40 }, 8: { cellWidth: 66 } } });
     y += 6; doc.setFontSize(9); const T = doc.splitTextToSize(V.t(`Please keep pipes, manholes and connections out of the strip, or tell us where that is not possible. ${D.X.length} road crossing${D.X.length === 1 ? '' : 's'}: ${nOk} confirmed, ${D.X.length - nOk} to be confirmed. ` + (D.grid ? `Coordinates are X and Y of the drawing "${D.grid.name}", in metres, at the two ends of each crossing's centre line.` : 'The plan has no drawing with coordinates, so crossings are given by their distance along the road only.')), 265);
     if (y > 175) { doc.addPage(); y = 20; } doc.text(T, 14, y); y += T.length * 4.2 + 2;
     const c = p => (p ? [p[0].toFixed(2), p[1].toFixed(2)] : ['-', '-']);
     if (D.X.length) V._tbl(doc, y, ['Crossing', 'Road', 'From road start (m)', 'End 1 X', 'End 1 Y', 'End 2 X', 'End 2 Y', 'Length (m)', 'Ducts', 'Position'], D.X.map(x => [x.ref, x.street, x.s.toFixed(1), ...c(x.xy && x.xy[0]), ...c(x.xy && x.xy[1]), x.len.toFixed(1), x.ducts, x.ok ? 'Confirmed' : 'To be confirmed']), { rowPageBreak: 'avoid' });
+    const K = known(); if (K) {
+      doc.addPage(); V._head(doc, 'Clearance to known pipes'); doc.setFontSize(9); doc.text(doc.splitTextToSize(V.t(note()), 265), 14, 34); const cc = p => { const e = D.grid && D.grid.at({ x: p[0] / D.f, y: p[1] / D.f }); return e ? [e[0].toFixed(2), e[1].toFixed(2)] : ['-', '-']; };
+      const row = z => [z.road, z.s == null ? '-' : String(z.s), CivilPipes.NAME[z.svc], ...cc(z.p)];
+      let yy = V._tbl(doc, 44, ['Closer than the clearance: road', 'From road start (m)', 'Pipe', 'X', 'Y', 'Distance (m)', 'Along (m)', 'What'], K.clashes.length ? K.clashes.map(z => [...row(z), z.d.toFixed(2), z.len >= 0.3 ? z.len.toFixed(1) : '-', CivilPipes.what(z)]) : [['None', '', '', '', '', '', '', '']]);
+      if (K.over.length) { if (yy > 170) { doc.addPage(); yy = 14; } V._tbl(doc, yy + 8, ['Cables cross over a pipe, level not checked: road', 'From road start (m)', 'Pipe', 'X', 'Y', 'Cables and ducts'], K.over.map(z => [...row(z), String(z.ids.length)])); }
+    }
     return doc.output('blob');
   }
   return { boundary, strips, grid, data, has, dxf, pdf, tables, NOTE };
