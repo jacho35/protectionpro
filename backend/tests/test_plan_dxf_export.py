@@ -317,3 +317,17 @@ def test_electrical_strip_and_crossing_positions_have_their_own_layers():
     a, b = parse_dxf(buf.getvalue().encode("utf-8")), parse_dxf(plain.getvalue().encode("utf-8"))
     for k in ("trenches", "rooms", "crossings", "routes", "measurements"):
         assert len(a.get(k) or []) == len(b.get(k) or []), k
+
+
+def test_offset_places_the_plan_at_its_base_drawing_and_a_reimport_takes_it_off():
+    off = [-8200.5, -3695260.25]
+    a, b = build_dxf(_payload()), build_dxf(_payload(offset=off))
+    pa = [p for e in _read(a).modelspace().query("LWPOLYLINE") for p in e.get_points("xy")]
+    pb = [p for e in _read(b).modelspace().query("LWPOLYLINE") for p in e.get_points("xy")]
+    assert len(pa) == len(pb) > 0
+    assert all(abs(q[0] - p[0] - off[0]) < 1e-6 and abs(q[1] - p[1] - off[1]) < 1e-6 for p, q in zip(pa, pb))
+    ra, rb = parse_dxf(a), parse_dxf(b)
+    for k in ("devices",):
+        assert [(round(d["x"], 3), round(d["y"], 3)) for d in ra[k]] == [(round(d["x"], 3), round(d["y"], 3)) for d in rb[k]]
+    for x, y in zip(ra["routes"], rb["routes"]):
+        assert all(abs(p[0] - q[0]) < 1e-3 and abs(p[1] - q[1]) < 1e-3 for p, q in zip(x["pts"], y["pts"]))
