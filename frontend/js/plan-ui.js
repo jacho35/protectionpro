@@ -169,7 +169,7 @@ const PlanUI = {
   // Everything the Draw panel offers, split by what you do with it: Place (parts), Route (lines, trenches, crossings), Auto (detect and layout tools),
   // and the two cross-cutting tools (Text, Measure) that live in the footer.
   ROUTE_GROUPS: {
-    retic: [['Cables', ['mv', 'lv', 'service', 'sl']], ['Fibre', ['fibreBB', 'fibreErf']], ['Roads, trenches and crossings', ['street', '@trench', '@crossing']]],
+    retic: [['Cables', ['mv', 'lv', 'service', 'sl']], ['Fibre', ['fibreBB', 'fibreErf']], ['Roads, trenches and crossings', ['street', 'pipe', '@trench', '@crossing']]],
     building: [['Circuits', ['feeder', 'circuit', 'lighting_ckt', 'ground_conductor']], ['Containment', ['conduit', 'cable_tray', 'power_skirting']],
       ['Data, fire and control', ['data_cable', 'fire_cable', 'dali_bus', 'fibre_duct']], ['Trenches and crossings', ['@trench', '@crossing']]],
   },

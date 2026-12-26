@@ -66,7 +66,7 @@ const PLAN_DXF_LAYERS = {
   // routes (route type → [layer, sheets]); each cable layer's labels go on <layer>_LABELS, on the same sheets
   routes: {
     mv: ['EL_MV', ['MV', 'LV']], lv: ['EL_LV', ['MV', 'LV']], service: ['EL_LV', ['MV', 'LV']], sl: ['EL_SL', ['SL']],
-    street: ['EL_STREETS', 'all'], fibreBB: ['EL_FI', ['FIBRE']], fibreErf: ['EL_FI', ['FIBRE']],
+    street: ['EL_STREETS', 'all'], pipe: ['EL_CIVIL_PIPE', ['DUCTS']], fibreBB: ['EL_FI', ['FIBRE']], fibreErf: ['EL_FI', ['FIBRE']],
     feeder: ['EL_FEEDER', ['LV']], circuit: ['EL_FINAL_CIRCUIT', ['POWER', 'LV']], lighting_ckt: ['EL_LIGHTING_CIRCUIT', ['LIGHTING']],
     conduit: ['EL_CONDUIT', ['POWER', 'LIGHTING', 'LV']], cable_tray: ['EL_CABLE_TRAY', ['MV', 'LV']],
     data_cable: ['EL_DATA_CABLE', ['ELV']], fire_cable: ['EL_FIRE_CABLE', ['FIRE']], dali_bus: ['EL_DALI_BUS', ['ELV']],
@@ -350,6 +350,14 @@ const PLAN_DEFS = {
       fields: [{ key: 'name', label: 'Road name', type: 'text' },
         { key: 'section', label: 'Road section', type: 'select', get options() { return typeof RoadSections !== 'undefined' ? RoadSections.options(true) : [{ value: '', label: 'Default' }]; } },
         { key: 'width', label: 'Reserve width (m, blank = from the road section)', type: 'number', unit: 'm', min: 6, max: 40, step: 0.5 }, { key: 'carriageW', label: 'Carriageway width (m, 0 = from the road section)', type: 'number', unit: 'm', min: 0, max: 40, step: 0.5 }, { key: 'cwOffset', label: 'Carriageway offset (m, + = left)', type: 'number', unit: 'm', min: -20, max: 20, step: 0.5 }],
+    },
+    // a water, sewer or stormwater pipe whose position is known: information only, the clearance check measures against it (civil-pipes.js)
+    pipe: {
+      name: 'Civil pipe (known)', domain: 'retic', color: '#0e7490', width: 2, lineStyle: 'dashed',
+      cableVoltage: null, schedule: null, requiresEndpoints: false, noTakeoff: true,
+      defaults: { svc: 'w' },
+      fields: [{ key: 'svc', label: 'Service', type: 'select', options: [{ value: 'w', label: 'Water' }, { value: 's', label: 'Sewer' }, { value: 'd', label: 'Stormwater' }, { value: 'o', label: 'Other' }] },
+        { key: 'od', label: 'Outside diameter (mm, blank = not known)', type: 'number', unit: 'mm', min: 0, max: 3000, step: 5 }],
     },
     fibreBB: {
       name: 'Fibre Backbone', domain: 'retic', color: '#a855f7', width: 1.5, lineStyle: 'dashed',
