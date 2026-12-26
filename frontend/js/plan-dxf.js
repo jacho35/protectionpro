@@ -474,6 +474,9 @@ const PlanDXF = {
     if (!wifiZones.length) delete layerSheets[FX.wifi];
     const cctvZones = typeof CctvWS !== 'undefined' ? CctvWS.dxfZones() : [];      // the CCTV tab's DORI zone outlines, in plan px
     if (!cctvZones.length) delete layerSheets[FX.cctv];
+    const civ = typeof CivilSheet !== 'undefined' ? CivilSheet.dxf() : { strips: [], crossings: [] };      // the electrical strip and the crossing positions, in plan px
+    if (!civ.strips.length) delete layerSheets[FX.strip];
+    if (!civ.crossings.length) delete layerSheets[FX.xpos];
     const walls = typeof PlanWalls !== 'undefined' ? PlanWalls.dxfData() : null;    // walls: hatched pieces, outline, doors / windows (plan px)
     if (!walls) { delete layerSheets[FX.wall]; delete layerSheets[FX.opening]; }
     const af = (typeof AppState.planActiveFloor === 'function') && AppState.planActiveFloor();
@@ -484,11 +487,11 @@ const PlanDXF = {
       factor, floorName: (af && af.name) || '', domain: pm.settings.domain || '',
       fileName: ((AppState.projectName || 'plan').replace(/[^\w-]+/g, '_')) + (af && af.name ? '_' + af.name.replace(/[^\w-]+/g, '_') : ''),
       layers: Object.entries(layers).map(([name, color]) => ({ name, color, linetype: ltypes[name] || null })),
-      extraLayers: { [FX.trench]: '#787878', [FX.crossing]: this._hex((PLAN_DEFS.crossings || {}).color) || '#f97316', [FX.room]: roomStroke, [FX.text]: '#111827', [FX.measurement]: dimCol, ...(wifiZones.length ? { [FX.wifi]: '#0e7490' } : {}), ...(cctvZones.length ? { [FX.cctv]: '#7c3aed' } : {}), ...(walls ? { [FX.wall]: '#334155', [FX.opening]: '#334155' } : {}) },
+      extraLayers: { [FX.trench]: '#787878', [FX.crossing]: this._hex((PLAN_DEFS.crossings || {}).color) || '#f97316', [FX.room]: roomStroke, [FX.text]: '#111827', [FX.measurement]: dimCol, ...(wifiZones.length ? { [FX.wifi]: '#0e7490' } : {}), ...(cctvZones.length ? { [FX.cctv]: '#7c3aed' } : {}), ...(civ.strips.length ? { [FX.strip]: '#15803d' } : {}), ...(civ.crossings.length ? { [FX.xpos]: '#c2410c' } : {}), ...(walls ? { [FX.wall]: '#334155', [FX.opening]: '#334155' } : {}) },
       fixedLayers: FX, layerSheets, sheets, legend, titleBlock, crossingLabels, labels: { style: opt.labels || 'circle' },
       layout: { paper: opt.paper || 'A1', margin: this.MARGIN_MM, scale: opt.scale, extents: this._extents(pm, factor) },
       textH: H, ltscale: opt.scale / 100, scale: opt.scale,
-      blocks, elements, routes, trenches, rooms, measurements, crossings, texts, backgrounds, wifiZones, cctvZones, ...(walls ? { walls } : {}),
+      blocks, elements, routes, trenches, rooms, measurements, crossings, texts, backgrounds, wifiZones, cctvZones, stripZones: civ.strips, crossingZones: civ.crossings, ...(walls ? { walls } : {}),
     };
 
     // UX-10: disable the trigger + show a busy overlay for the backend round-trip.
