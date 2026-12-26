@@ -54,6 +54,7 @@ const PlanLayoutUI = {
       ['setback', 'range', 0, 10, 0.5, 'm', 'Junction crossing past the end of the splay'], ['xroute', 'range', 0, 100, 5, 'm', 'A road crossing counts as this much cable when routing'],
       ['share', 'check', 'Share road crossings between services, fibre and LV'],
       ['xpref', 'select', [['near', 'at the erf\'s own boundary (cable stays on the kiosk side)'], ['few', 'at as few places as possible']], 'Services cross the road'],
+      ['xown', 'check', 'On the civil side: cross straight opposite each erf (more crossings)'],
       ['xmode', 'select', [['bound', 'on any erf boundary'], ['kiosk', 'only at kiosk stations']], 'Crossings may be put'],
       ['junct', 'check', 'Lay ducts across every road at all junctions, even with no cables'],
       ['j110', 'range', 0, 4, 1, '', '110 mm ducts at an empty junction'], ['j160', 'range', 0, 2, 1, '', '160 mm ducts at an empty junction'],
@@ -105,6 +106,7 @@ const PlanLayoutUI = {
     xroute: 'How many metres of cable one road crossing is worth when a cable is routed. Lower crosses more readily; higher walks further to a crossing that is already used. A service that would come out longer than the maximum is laid by the shortest path instead.',
     gapTol: 'Erven closer than this, with no road line between them, are joined into one block, so the cables run along their fronts across the gap. Set it to the gap between houses in an estate where the erven do not touch.',
     gapFace: 'Erven that face the same road line from the same side, with no junction between them, are joined into one block up to this far apart, so a road with erven spread along it still has one continuous corridor.',
+    xown: 'For an erf on the side you gave to the civil services. Off: its service and fibre duct cross at the erf boundary and run the last few metres along that side, which can be along a pipe. On: each crosses the road straight opposite its own entry, so it goes over the civil services and not along them. This makes more road crossings: usually one for power and one for fibre at each such erf. A crossing you drew, moved or confirmed is still used. Levels over a pipe are not checked.',
     xpref: 'Where a service for an erf across the road crosses. At the erf\'s own boundary: the cable runs along the kiosk\'s side of the road and crosses at the erf boundary nearest the erf, so the far verge only carries the last stretch. Services whose nearest boundary is the same share that crossing. At as few places as possible: fewer crossings, but the cable may cross at the kiosk and run along the far verge.',
     subBal: 'When you place the mini-subs yourself each kiosk goes to the nearest one, so one transformer can carry far more than another. Set this to cap each mini-sub at that multiple of an even share of the erven (1.3 = 30 % above even); the kiosks nearest the border move to the neighbour with room. 0 = off, nearest wins.',
     xpen: 'How many metres of cable one road crossing counts for when erven are given to kiosks. Higher keeps services on their own side of the road.',
@@ -197,7 +199,8 @@ const PlanLayoutUI = {
     const tgt = k => { const v = M.verts[k]; return v ? [v.x * f, v.y * f] : null; };
     const XS = [];                                                                      // road crossings: their ends, and the ones moved by hand
     ((r.net && r.net.cross) || []).forEach(c => {
-      c.key = c.user != null ? 'plan|' + c.user : c.st.id + '|' + Math.round(c.s); const E = PlanLayout.crossEnds(c), mv = c.user != null ? null : M.xs[c.key];   // a crossing on the plan is moved on the plan, not here
+      c.key = c.user != null ? 'plan|' + c.user : c.st.id + '|' + Math.round(c.s); if (c.user == null) for (let i = 1; r.net.cross.some(q => q !== c && q.key === c.key); i++) c.key = c.st.id + '|' + (Math.round(c.s) + i);      // two crossings within a metre: each its own key
+      const E = PlanLayout.crossEnds(c), mv = c.user != null ? null : M.xs[c.key];   // a crossing on the plan is moved on the plan, not here
       c.ends0 = [E.a, E.b]; c.hA = E.hA; c.hB = E.hB; c.ends = null;
       if (mv) { c.ends = [[E.a[0] + mv.a.x * f, E.a[1] + mv.a.y * f], [E.b[0] + mv.b.x * f, E.b[1] + mv.b.y * f]]; XS.push({ c, a: [mv.a.x * f, mv.a.y * f], b: [mv.b.x * f, mv.b.y * f] }); }
     });

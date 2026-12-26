@@ -116,6 +116,19 @@ ok('tight electrical strip: offsets from the trench widths only; LV and fibre st
   const share = (runs, lim) => { let n = 0, m = 0; for (const pts of runs) for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], l = dist(a, b); n += l; if (dB([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]) <= lim) m += l; } return m / n; };
   assert(share(r.net.lv.map(l => l.pts), t.lv + 0.15) > 0.6, 'LV off its line'); assert(share(r.fibre.trunks.map(q => q.pts), t.fi + 0.15) > 0.5, 'fibre off its line');
 });
+ok('straight in (xown): off changes nothing; on, runs into erven on the civil side cross opposite their entry; power and fibre apart; a kept crossing is still used', () => {
+  const b0 = L.solve({ streets: T.streets, erven: T.erven, subPts: [[150, 66]] }, { route: 'blocks', n: 7, maxc: 90 }), c = {}, ks = {}, fs = {}; for (const id in b0.ks) { c[id] = -b0.ks[id]; ks[id] = b0.ks[id]; fs[id] = b0.ks[id]; }
+  const run = (P, x) => L.solve(Object.assign({ streets: T.streets, erven: T.erven, subPts: [[150, 66]], civ: c, ks, fs }, x), Object.assign({ route: 'blocks', n: 7, maxc: 90, civMode: 'keep' }, P));
+  const civ = r => r.erven.reduce((t, e) => t + (e.civLen || 0) + (e.ductCivLen || 0), 0), key = r => JSON.stringify([r.erven.map(e => [e.route, e.duct]), r.net.cross.map(x => [x.a, x.b])]);
+  const off = run({}), on = run({ xown: true }); assert.strictEqual(key(off), key(run({ xown: false })));
+  assert(civ(on) < 0.6 * civ(off), `along the civil side ${civ(on).toFixed(0)} m vs ${civ(off).toFixed(0)} m`); assert(on.net.cross.length > off.net.cross.length);
+  assert.strictEqual(on.over.length, off.over.length); assert.strictEqual(on.kiosks.length, off.kiosks.length);
+  const own = on.net.cross.filter(x => x.kind === 'own'); assert(own.length > 0 && own.every(x => !(x.svc && x.fib)), 'power and fibre do not share a crossing');
+  for (const x of own) for (const y of own) if (x !== y && x.st === y.st) assert(Math.abs(x.s - y.s) > 1, 'crossings at least 1 m apart');
+  const none = L.solve({ streets: T.streets, erven: T.erven, subPts: [[150, 66]] }, { route: 'blocks', n: 7, maxc: 90, xown: true }); assert(!none.net.cross.some(x => x.kind === 'own'), 'no civil side: nothing to do');
+  const k = own.find(x => x.svc), t = L.ptAt(k.st, k.s + 4, 0), t0 = L.ptAt(k.st, k.s, 0), d = [t[0] - t0[0], t[1] - t0[1]], kept = run({ xown: true }, { crossings: [{ a: [k.a[0] + d[0], k.a[1] + d[1]], b: [k.b[0] + d[0], k.b[1] + d[1]], hand: true, n110: 1 }] });
+  assert(kept.net.cross.some(x => x.user === 0 && x.svc > 0), 'the crossing on the plan is used'); assert(!kept.net.cross.some(x => x.kind === 'own' && x.svc && x.st.id === k.st.id && Math.abs(x.s - k.s) < 1), 'and none made in its old place');
+});
 ok('civil services side: kiosks on the other side, far less LV and fibre trunk along the civil verge, kiosk count and service limit kept; Keep off no worse than Avoid', () => {
   const base = solve(T), sum = a => a.reduce((t, x) => t + x, 0);
   // LV and fibre trunk length along the civil side of street `st`, measured on the result's lines (independent of the engine's own tally)

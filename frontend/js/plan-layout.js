@@ -38,7 +38,7 @@ const PlanLayout = (() => {
     strN: 4, strE: 0, strL: 350, strMode: 'fewest', maxFeeds: 6,                                     // LV strings: most kiosks on one string off the mini-sub (0 = no limit); 'fewest' = fewest strings, 'even' = strings of similar size
     kside: 'count', subBal: 0, civMode: 'avoid',                                                                    // kiosk side of each street; the mini-sub balance (0 = off)
     m: 8, mhmerge: false, maxmh: 120, fibre: 'opp', topo: 'ring',              // fibre
-    share: true, xmode: 'bound', xpref: 'near', junct: false, j110: 2, j160: 1, spare: 0,   // crossings
+    share: true, xmode: 'bound', xpref: 'near', xown: false, junct: false, j110: 2, j160: 1, spare: 0,   // crossings
     route: 'blocks', xrule: 'leg', setback: 3, xroute: 20, gapTol: 4, gapFace: 40,       // routing: 'blocks' = along the erf boundaries, roads as topology only (PlanBlocks); 'street' = the street-line corridors
     bendFi: 1, bendLv: 1.5, bendMv: 2,                                                 // smooth bends: radius (m) of fibre, LV / service and MV runs round a corner; 0 = sharp. PROVISIONAL: set to the cable / duct maker's minimum bend radius
   };
@@ -1711,6 +1711,29 @@ const PlanLayout = (() => {
     const simpKeep = (pts, sites) => { const ends = (sites || []).flatMap(x => [x.a, x.b]); if (!ends.length) return simp(pts);
       const out = []; let from = 0; for (let i = 1; i < pts.length; i++) if (i === pts.length - 1 || ends.some(q => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]) < 0.3)) { const piece = simp(pts.slice(from, i + 1)); out.push(...(out.length ? piece.slice(1) : piece)); from = i; }
       return out; };
+    // `xown` (off unless ticked): an erf on the civil-services side of its street, fed from the other side, gets a crossing straight opposite its own
+    // entry, so its service or duct goes over the civil services and never along them. Costs more crossings. Power and fibre keep a crossing
+    // each; one within 1.1 m of another moves up to 1.5 m along. A crossing on the plan (drawn, moved or confirmed) that the run would use stays its way in.
+    const owns = [];
+    const straightIn = (g, cls, from, q, e, ov, lim) => {
+      const st = e.road, civ = input.civ && st && input.civ[st.id]; if (!P.xown || !civ || from == null || !q) return null;
+      const nq = g.attachInto(q, blk(e), e.id); if (nq == null) return null; const pn = project(st, g.nodes[nq].p[0], g.nodes[nq].p[1]); if (pn.side !== civ) return null;
+      const base = g.route(from, nq, ov); if (!base || !base.sites.length || !(base.civLen > 0.5)) return null;
+      if (base.sites.some(x => x.kind === 'user' && Math.abs(project(st, (x.a[0] + x.b[0]) / 2, (x.a[1] + x.b[1]) / 2).s - pn.s) <= 12)) return null;
+      const bLen = plen(base.pts);
+      for (const d of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) {
+        const s = pn.s + d; if (s < 0.5 || s > st.len - 0.5) continue;
+        const same = owns.find(o => o.st === st && o.x.cls === cls && Math.abs(o.s - s) <= 0.3); if (!same && owns.some(o => o.st === st && Math.abs(o.s - s) < 1.1)) continue;
+        const n = d ? g.attach(ptAt(st, s, pn.side * pn.d).slice(0, 2), blk(e)) : nq, h = g.attach(ptAt(st, s, -pn.side * (st.w / 2 - g.kd)).slice(0, 2)); if (n == null || h == null || g.nodes[h].R.block === g.nodes[n].R.block) continue;
+        const a = g.nodes[h].p, b = g.nodes[n].p, pa = project(st, a[0], a[1]), pb = project(st, b[0], b[1]);
+        if (pa.side === pb.side || Math.abs(pa.s - pb.s) > 0.8 || Math.hypot(a[0] - b[0], a[1] - b[1]) > st.w + 6 || M.crossesBlock(a, b)) continue;
+        const near = g.route(from, h, ov), end = n === nq ? { pts: [b], sites: [], civLen: 0, farLen: 0, commit() {} } : g.route(n, nq); if (!near || !end || end.sites.length) continue;
+        const pts = [...near.pts, ...end.pts], len = plen(pts); if (len > bLen + 10 || (lim && len + Math.hypot(b[0] - q[0], b[1] - q[1]) > lim) || near.civLen + end.civLen > base.civLen - 0.5) continue;
+        const own = same || { st, s, x: { cls, kind: 'own', a: a.slice(), b: b.slice(), used: [] } };
+        return { pts, sites: [...near.sites, own.x], civLen: near.civLen + end.civLen, farLen: near.farLen + end.farLen, commit(tag) { near.commit(tag); if (!same) { owns.push(own); kx.push(own.x); } own.x.used.push(tag); } };
+      }
+      return null;
+    };
     let moved = 0, kept = 0, keptRuns = 0, slid = 0;
     // a kiosk with a service over the limit (the solve put it on a junction corner, its erf diagonally across) first slides along its own
     // corridor, up to 40 m each way, to the stand where the fewest of its erven are over the limit, then the least service cable
@@ -1736,6 +1759,10 @@ const PlanLayout = (() => {
           .map(q => ({ q, rt: svc(e, q) })).filter(x => x.rt && x.rt.len <= maxc).sort((a, b) => a.rt.len - b.rt.len)[0];
         if (alt) { k.members.splice(k.members.indexOf(e), 1); alt.q.members.push(e); e.kiosk = alt.q; rt = alt.rt; moved++; }
         else { const r3 = svc(e, k, { farOk: true }); if (r3 && (!rt || r3.len < rt.len)) rt = r3; }   // no kiosk reaches it on its own side within the limit: the far corridor
+      }
+      if (e.kiosk && !e.kiosk.xjoin && rt && !rt.own && !rt.xsite) {
+        const q = e.kiosk, s = straightIn(G, 'p', q.bnode, e.marker, e, { home: G.nodes[q.bnode].R.block, far: svcFar }, maxc);
+        if (s) { s.full = [[q.x, q.y], ...s.pts.slice(1), e.marker.slice()]; s.len = plen(s.full); rt = s; }
       }
       if (!rt) { kept++; continue; }                                                // no path on the rings: the solve's own route stays
       rt.commit('svc'); if (rt.xsite) rt.xsite.used.push('svc'); else if (!rt.own && e.kiosk && e.kiosk.xjoin) e.kiosk.xjoin.used.push('svc');
@@ -1794,6 +1821,8 @@ const PlanLayout = (() => {
       for (const e of r.erven) {
         if (!e.mh || !e.fibrePt || e.mh.bnode == null) continue;
         const m = e.mh, st = m.road;
+        const so = m.xjoin ? null : straightIn(GF, 'f', m.bnode, e.fibrePt, e, null, 0);
+        if (so) { so.commit('fib'); e.duct = simpKeep([[m.x, m.y], ...so.pts.slice(1), e.fibrePt.slice()], so.sites); e.ductLen = plen(e.duct); e.fibX = null; e.ductCivLen = so.civLen; continue; }
         if ((m.xjoin || m.hand || (st && input.fsOwn && input.fsOwn[st.id])) && st && e.road === st && e.fe) {
           const pk = at(st, m), off = pk.side * pk.d, pf = project(st, e.fibrePt[0], e.fibrePt[1]);
           const span = s1 => { const v = m.verge || (m.verge = { st, off, lo: pk.s, hi: pk.s }); v.lo = Math.min(v.lo, s1); v.hi = Math.max(v.hi, s1); };
@@ -1855,7 +1884,7 @@ const PlanLayout = (() => {
       const cnt = t => x.used.filter(u => u === t).length;
       if (x.kind === 'user' && prov) continue;                                        // a crossing on the plan no cable uses: it stays as it is
       // a crossing on the plan is one crossing whatever uses it (each cable class has its own site there); nothing else joins it
-      let g = x.kind === 'user' ? cross.find(c => c.user === x.user) : shareAll && !prov ? cross.find(c => !c.prov && c.user == null && c.st === ns.st && Math.abs(c.s - s) <= 3 && Math.hypot(c.mid[0] - mid[0], c.mid[1] - mid[1]) <= 4) : null;
+      let g = x.kind === 'user' ? cross.find(c => c.user === x.user) : shareAll && !prov && x.kind !== 'own' ? cross.find(c => !c.prov && c.user == null && c.kind !== 'own' && c.st === ns.st && Math.abs(c.s - s) <= 3 && Math.hypot(c.mid[0] - mid[0], c.mid[1] - mid[1]) <= 4) : null;
       if (!g) { g = { st: ns.st, s, s0: s, ss: [], sum: 0, n: 0, svc: 0, fib: 0, lv: 0, mv: 0, jn: 0, prov, a: x.a.slice(), b: x.b.slice(), mid, kind: x.kind, sites: [] }; if (x.kind === 'user') { g.user = x.user; g.hand = x.hand; g.a = x.ends[0].slice(); g.b = x.ends[1].slice(); } cross.push(g); }
       g.sites.push(x); g.ss.push(s);
       g.svc += cnt('svc'); g.fib += cnt('fib'); g.lv += cnt('lv'); if (prov) g.jn++;
