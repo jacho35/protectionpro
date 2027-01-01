@@ -270,6 +270,18 @@ const Light3D = {
     this.view.onDraw = (v) => this._draw(v);
     this.view.onPick = (id, e) => this._pick(id, e);
     this.view.onHover = (id) => this._hoverCell(id);
+    this.view.selection = {
+      current: () => this.sel, accepts: id => !String(id).startsWith('g:'),
+      select: id => {
+        this.sel = id; this.renderSide(); this.view.redraw();
+        const room = this.room();
+        if (!room || !id) return;
+        const item = Sports3D.is(room) ? Sports3D._selected(room, id)?.item
+          : Area3D.is(room) ? Area3D._selected(id) : this._selected(room)?.item;
+        return item?.name || item?.kind;
+      },
+    };
+    this.view.onFit = () => this.fit();
     this.view.onClick = (id) => { if (id == null) { this.sel = null; this.renderSide(); this.view.redraw(); } };
     this.view.canvas.addEventListener('keydown', (e) => this._key(e));
     host.addEventListener('click', (e) => this._onClick(e));
@@ -785,6 +797,7 @@ const Light3D = {
           s.item.off = Math.max(0, Math.min(e0.len - s.item.w, snap(off0 + d)));
           this.view.redraw();
         },
+        cancel: V3D.rollback([[s.item, ['off']]], () => v.redraw()),
         up: (ev, moved) => { if (moved) this._commit(); },
       };
     }
@@ -802,6 +815,10 @@ const Light3D = {
         if (s.type === 'l') PlanEngine.requestDraw({ fg: true });
         this.view.redraw();
       },
+      cancel: V3D.rollback([[s.item, ['x', 'y']]], () => {
+        if (s.type === 'l') PlanEngine.requestDraw({ fg: true });
+        v.redraw();
+      }),
       up: (ev, moved) => { if (moved) this._commit({ plan: true }); },
     };
   },
