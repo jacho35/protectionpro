@@ -73,6 +73,10 @@ jobs:
         run: node testing/unit/solar-import.test.js
       - name: 3D view helpers (fit, lighting, triangulation, labels)
         run: node testing/unit/geom3d.test.js
+      - name: building3d regression checks
+        run: node testing/unit/building3d.test.js
+      - name: building3d-entry regression checks
+        run: node testing/unit/building3d-entry.test.js
       - name: view3d-controls regression checks
         run: node testing/unit/view3d-controls.test.js
       - name: Solar roofs (plan geometry, array list)

@@ -1,0 +1,45 @@
+/* Read-only Plan building dialog. Keep View3D's two canvases coincident. */
+#building3d[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0,1fr) auto;
+  width: 96vw; height: 94dvh; max-width: none; max-height: none;
+  margin: auto; padding: 0; overflow: hidden;
+  background: var(--bg-primary); color: var(--text-primary);
+  font: 13px/1.4 var(--font-family);
+  border: 1px solid var(--border-color); border-radius: 12px;
+  box-shadow: 0 16px 70px #0004;
+}
+#building3d::backdrop { background: #0d1b2b99; }
+#building3d :is(header,.b3-row,#b3-layers,#b3-tour,label) {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+}
+#building3d :is(header,footer,.b3-tools) { padding: 9px 14px; }
+#building3d header { border-bottom: 1px solid var(--border-color); }
+#building3d header strong { font-size: 16px; }
+#building3d header span { color: var(--text-secondary); margin-right: 8px; }
+#building3d .b3-tools {
+  display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap;
+  max-height: 29dvh; overflow: auto; background: var(--bg-secondary);
+}
+#building3d #b3-layers { gap: 5px 13px; }
+#building3d :is(button,select) {
+  font: inherit; color: inherit; background: var(--bg-primary);
+  padding: 4px 9px; min-height: 30px; border: 1px solid var(--border-color);
+  border-radius: 5px; cursor: pointer; max-width: 45vw;
+}
+#building3d button:hover:not(:disabled) { border-color: var(--accent); }
+#building3d button:disabled { cursor: default; opacity: .48; }
+#building3d button[aria-pressed=true] { background: var(--accent); color: white; }
+#building3d [hidden] { display: none !important; }
+#building3d input { accent-color: var(--accent); cursor: pointer; }
+#building3d input[type=range] { width: 92px; }
+#b3-close { margin-left: auto; }
+#b3-stage { position: relative; min-height: 0; overflow: hidden; }
+#building3d footer { max-height: 19dvh; overflow: auto; font-variant-numeric: tabular-nums; }
+#b3-notes { color: var(--text-secondary); font-size: 12px; }
+@media (max-width: 720px), (max-height: 550px) {
+  #building3d[open] { width: 100vw; height: 100dvh; border-radius: 0; font-size: 12px; }
+  #building3d :is(header,footer,.b3-tools) { padding: 5px 7px; }
+  #building3d header span { display: none; }
+  #building3d #b3-floor { max-width: 30vw; }
+}
