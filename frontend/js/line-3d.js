@@ -128,11 +128,11 @@ const Line3D = {
     this.view = new View3D(box.querySelector('.l3-view'), { gl: true, animate: true, cube: true, cubePos: 'bl', cubeHome: [-35, 28], yaw: -35, pitch: 28, labelLayout: true, sky: ['#cfe3f5', '#f4f8fb'], label: 'Rotatable 3D view of the line. Drag to turn, right-drag to move, wheel to zoom. Click a pole for its details.' });
     this.view.cubeLabels = { '-y': 'Front', '+y': 'Back', '+x': 'Right', '-x': 'Left', top: 'Top' };
     this.view.onDraw = (v) => this._draw(v);
+    this.view.selection = {
+      current: () => this.sel, accepts: Number.isInteger, select: id => this.pick(id, id != null),
+    };
+    this.view.onFit = () => this._whole(false);
     this.view.onClick = (id) => this.pick(id == null ? null : id, false);
-    this.view.canvas.addEventListener('keydown', (e) => {
-      const k = { ArrowLeft: () => this.view.rotate(-8), ArrowRight: () => this.view.rotate(8), '+': () => this.view.zoomBy(1.2), '=': () => this.view.zoomBy(1.2), '-': () => this.view.zoomBy(1 / 1.2) }[e.key];
-      if (k) { e.preventDefault(); k(); }
-    });
     box.onclick = (e) => {
       const b = e.target.closest('button[data-l3]'), n = this._s ? this._s.poles.length : 0;
       if (!b || !n) return;

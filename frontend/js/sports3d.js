@@ -246,6 +246,7 @@ const Sports3D = {
         PlanEngine.requestDraw({ fg: true });
         v.redraw();
       },
+      cancel: V3D.rollback([[s.item, ['x', 'y']]], () => { PlanEngine.requestDraw({ fg: true }); v.redraw(); }),
       up: (ev, moved) => { if (moved) this._commit(L3); },
     };
   },

@@ -15,7 +15,7 @@
  * World frame: x east, y north, z up, metres. Input is native Pointer Events:
  * drag empty space to orbit, right-drag / Shift-drag / two fingers to pan,
  * wheel or pinch to zoom; a press on something pickable goes to the owner's
- * onPick(id, e) — return a drag handler { move(e), up(e) } to take the drag.
+ * onPick(id, e) — return a drag handler { move(e), up(e), cancel() } to take the drag.
  */
 
 class View3D {
@@ -25,9 +25,14 @@ class View3D {
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'v3d-canvas';
     this.canvas.tabIndex = 0;
-    this.canvas.setAttribute('role', 'img');
-    if (opts.label) this.canvas.setAttribute('aria-label', opts.label);
+    this.canvas.setAttribute('role', 'application');
+    this.selection = null;
+    this.canvas.setAttribute('aria-label', opts.label || '3D view');
     host.appendChild(this.canvas);
+    this._status = document.createElement('span');
+    this._status.className = 'sr-only';
+    this._status.setAttribute('role', 'status');
+    host.appendChild(this._status);
     this.ctx = this.canvas.getContext('2d');
     // WebGL2 backend (opts.gl): a second canvas under this one takes the polygons; this canvas stays for input, labels and glows.
     // Off with localStorage 'pp-3d-renderer' = '2d' (support / tests), and it falls back to the 2D painter if the context is lost.
@@ -60,7 +65,8 @@ class View3D {
     c.addEventListener('pointerdown', (e) => this._down(e));
     c.addEventListener('pointermove', (e) => this._move(e));
     c.addEventListener('pointerup', (e) => this._up(e));
-    c.addEventListener('pointercancel', (e) => this._up(e));
+    for (const type of ['pointercancel', 'lostpointercapture']) c.addEventListener(type, (e) => this._cancel(e));
+    c.addEventListener('keydown', (e) => this._key(e));
     c.addEventListener('wheel', (e) => this._wheel(e), { passive: false });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('pointerleave', () => { if (this._cubeHover) { this._cubeHover = null; this.redraw(); } if (this.hoverId != null) { this.hoverId = null; c.style.cursor = ''; if (this.onHover) this.onHover(null); } });
@@ -76,7 +82,12 @@ class View3D {
   // ─── Camera ────────────────────────────────────────────────────────────
   // Frame a box: the whole of it inside the viewport at the current yaw / pitch and aspect (Geom3D.fitCamera). It is refitted when the
   // view is resized or given a named view while the camera is still where the fit put it; once the user orbit-zooms / pans it stays.
+  fitAll() {
+    if (this.onFit) this.onFit();
+    else if (this._fitBox) this.fit(...this._fitBox);
+  }
   fit(min, max) {
+    this._stopAnim();
     this.target = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
     this.radius = Math.max(0.5, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2);
     this.pan = [0, 0];
@@ -384,7 +395,7 @@ class View3D {
   cubeGo(key) {
     if (this.onCubeView && this.onCubeView(key)) return;
     const n = this.cubeNorth || 0, H = this.opts.cubeHome || [150, 32];
-    if (key === 'home') this.setView(H[0] + n, H[1]);
+    if (key === 'home') { this.fitAll(); this.setView(H[0] + n, H[1]); }
     else if (key === 'top') this.setView(0, 89);                                 // plan up, as the Top button
     else this.setView({ '+y': 180, '-y': 0, '+x': -90, '-x': 90 }[key] + n, this.opts.cubeSidePitch || 25);
   }
@@ -448,13 +459,12 @@ class View3D {
       return;
     }
     if (this._ptrs.size > 2) return;
-    const cube = e.button === 0 ? this._cubeAt(x, y) : null;
+    const panMode = e.button !== 0 || e.shiftKey;
+    const cube = !panMode ? this._cubeAt(x, y) : null;
     if (cube) { this._drag = { mode: 'cube', key: cube, x, y, yaw: this.yaw, pitch: this.pitch, moved: false }; return; }
-    const panMode = e.button === 2 || e.button === 1 || e.shiftKey;
     const id = panMode ? null : this.pickAt(x, y);
     const h = id != null && this.onPick ? this.onPick(id, e) : null;
     if (h) { this._drag = { mode: 'obj', handler: h, x, y, moved: false }; return; }
-    if (!panMode && this.opts.orbitCursor !== false) this._pivot(x, y);
     this._drag = { mode: panMode ? 'pan' : 'orbit', x, y, yaw: this.yaw, pitch: this.pitch, pan: this.pan.slice(), moved: false, id };
   }
 
@@ -502,8 +512,11 @@ class View3D {
       return;
     }
     const dx = x - d.x, dy = y - d.y;
-    if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
-    if (!d.moved) return;
+    if (!d.moved) {
+      if (Math.abs(dx) + Math.abs(dy) <= 3) return;
+      d.moved = true;
+      if (d.mode === 'orbit' && this.opts.orbitCursor !== false) this._pivot(d.x, d.y);
+    }
     if (d.mode === 'cube') {                                                      // dragging the cube orbits the scene (a click on a face is a jump)
       this.yaw = d.yaw + dx * 0.5; this.pitch = Math.max(5, Math.min(89.5, d.pitch + dy * 0.4));
       if (this._cubeHover) this._cubeHover = null;
@@ -515,15 +528,76 @@ class View3D {
     this.redraw();
   }
 
+  // Selection never routes through onClick/onPick: those can place or drag objects.
+  set selection(owner) {
+    this._selection = owner;
+    const keys = 'Arrow keys orbit, Shift + arrows pan, plus and minus zoom. Home fits the scene. Escape cancels a drag.';
+    this.canvas.setAttribute('aria-description', keys + (owner ? ' Page Up and Page Down select objects. Escape clears selection.' : ''));
+  }
+  get selection() { return this._selection; }
+
+  _stepSelection(step) {
+    const s = this.selection, ids = new Set();
+    for (const { pick } of this._items) {
+      if (pick != null && s.accepts(pick)) ids.add(pick);
+    }
+    if (!ids.size) return;
+    const list = [...ids], i = list.indexOf(s.current());
+    const next = i < 0 ? (step > 0 ? 0 : list.length - 1) : (i + step + list.length) % list.length;
+    const label = s.select(list[next]) || 'Object';
+    this._status.textContent = `${label}, ${next + 1} of ${list.length} selected`;
+  }
+
+  _key(e) {
+    if (e.key === 'Escape' && this._drag) {
+      this._cancel();
+      e.preventDefault(); e.stopImmediatePropagation();
+      return;
+    }
+    if (this._drag || e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (dir && this.onArrow) {
+      this.onArrow(e);
+      if (e.defaultPrevented) { e.stopPropagation(); return; }
+    }
+    if (e.altKey) return;
+    if (dir) {
+      this._stopAnim();
+      if (e.shiftKey) this.pan = this.pan.map((p, i) => p + 32 * dir[i]);
+      else if (dir[0]) this.rotate(8 * dir[0]);
+      else this.pitch = Math.max(5, Math.min(89.5, this.pitch - 5 * dir[1]));
+      this.redraw();
+    } else if (this.selection && (e.key === 'PageDown' || e.key === 'PageUp')) {
+      this._stepSelection(e.key === 'PageDown' ? 1 : -1);
+    } else if (e.key === 'Escape' && this.selection && this.selection.current() != null) {
+      this.selection.select(null);
+      this._status.textContent = 'Selection cleared';
+      e.preventDefault(); e.stopImmediatePropagation(); return;
+    } else if (e.key === 'Home') {
+      this.fitAll();
+    } else if (['+', '=', '-'].includes(e.key)) {
+      this._stopAnim(); this.zoomBy(e.key === '-' ? 1 / 1.2 : 1.2);
+    } else return;
+    e.preventDefault(); e.stopPropagation();
+  }
+
+  _cancel(e) {
+    if (e && !this._ptrs.has(e.pointerId)) return;
+    const d = this._drag;
+    this._ptrs.clear();
+    this._drag = null;
+    if (d?.handler?.cancel) d.handler.cancel();
+  }
+
   _up(e) {
-    this._ptrs.delete(e.pointerId);
+    if (!this._ptrs.delete(e.pointerId)) return;
     const d = this._drag;
     if (!d) return;
     if (d.mode === 'pinch') { if (!this._ptrs.size) this._drag = null; return; }
     this._drag = null;
     if (d.mode === 'cube') { if (!d.moved) this.cubeGo(d.key); return; }
     if (d.mode === 'obj') { if (d.handler.up) d.handler.up(e, d.moved); return; }
-    if (!d.moved && this.onClick) this.onClick(d.id, e);
+    if (d.mode === 'orbit' && !d.moved && this.onClick) this.onClick(d.id, e);
   }
 
   _wheel(e) {
@@ -539,11 +613,31 @@ class View3D {
     this.redraw();
   }
 
-  destroy() { this._stopAnim(); if (this._hoverRaf) cancelAnimationFrame(this._hoverRaf); this._ro.disconnect(); if (this.gl) { this.gl.destroy(); this.gl = null; } if (this.glCanvas) this.glCanvas.remove(); this.canvas.remove(); }
+  destroy() {
+    this._cancel(); this._stopAnim();
+    if (this._raf) cancelAnimationFrame(this._raf);
+    if (this._hoverRaf) cancelAnimationFrame(this._hoverRaf);
+    this._ro.disconnect();
+    if (this.gl) { this.gl.destroy(); this.gl = null; }
+    if (this.glCanvas) this.glCanvas.remove();
+    this._status.remove(); this.canvas.remove();
+  }
 }
 
 // Colour helpers shared by the 3D views.
 const V3D = {
+  // Restore only the fields previewed by a drag, preserving references and absent defaults.
+  rollback(entries, refresh) {
+    const saved = entries.map(([item, keys]) => [item, keys.map(k => [k, Object.hasOwn(item, k), item[k]])]);
+    return () => {
+      for (const [item, fields] of saved) {
+        for (const [key, present, value] of fields) {
+          if (present) item[key] = value; else delete item[key];
+        }
+      }
+      refresh();
+    };
+  },
   rgb(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; },
   shade(h, f) { return 'rgb(' + this.rgb(h).map(v => Math.round(Math.min(255, v * f))).join(',') + ')'; },
   // A box standing on the plan: centre c, w along its own x turned rot°, d across,

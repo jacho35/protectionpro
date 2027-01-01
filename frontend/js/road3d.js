@@ -96,6 +96,15 @@ const Road3D = {
     this.view.cubeLabels = { '-y': 'Front', '+y': 'Back', '+x': 'Right', '-x': 'Left', top: 'Top' };      // plan directions: the road plan has no north of its own
     this.view.onDraw = (v) => this._draw(v);
     this.view.onPick = (id, e) => this._pick(id, e);
+    this.view.selection = {
+      current: () => this.sel, accepts: () => true,
+      select: id => {
+        this.sel = id; RoadPlan.renderPanel(); this.view.redraw();
+        const item = this._selected()?.item;
+        return item?.name || item?.kind;
+      },
+    };
+    this.view.onFit = () => this.fit();
     this.view.onClick = (id) => { if (id == null) { this.sel = null; RoadPlan.renderPanel(); this.view.redraw(); } };
     this.view.canvas.addEventListener('keydown', (e) => this._key(e));
     host.addEventListener('click', (e) => this._onCam(e));
@@ -349,6 +358,7 @@ const Road3D = {
         s.item.x = snap(x0 + p[0] - start[0]); s.item.y = snap(y0 + p[1] - start[1]);
         this.view.redraw();
       },
+      cancel: V3D.rollback([[s.item, ['x', 'y']]], () => v.redraw()),
       up: (ev, moved) => { if (moved) this._commit(); },
     };
   },

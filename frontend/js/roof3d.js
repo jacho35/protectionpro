@@ -565,7 +565,6 @@ const Roof3D = {
     if (redrawPanel) this._fire('onPanel');
   },
   _live() {                                      // an edit in progress: redraw the plan and this view without an undo step
-    if (typeof PlanMarkup !== 'undefined') PlanMarkup.markDirty();
     if (typeof PlanEngine !== 'undefined') PlanEngine.requestDraw({ fg: true });
     this._rebuild(false);
   },
@@ -596,8 +595,14 @@ const Roof3D = {
     this.view = new View3D(host, { gl: true, labelLayout: true, animate: true, cube: true, sky: ['#d3e4f3', '#f1f4f8'], label: 'Rotatable 3D view of the roofs. Drag empty space to orbit, right-drag to pan, wheel to zoom; with a tool picked, drag a handle, the gizmo or an object.', yaw: 150, pitch: 32, bg: '#eef0f3' });
     this.view.onDraw = (v) => this.draw(v);
     this.view.onPick = (id, e) => this._pick(id, e);
+    this.view.selection = {
+      current: () => !this.sel ? null : this.sel.obj ? 'o:' + this.sel.obj : `p:${this.sel.roof}:${this.sel.plane ?? 0}`,
+      accepts: id => /^(p|o):/.test(id),
+      select: id => this._select(id),
+    };
+    this.view.onFit = () => this.fit();
     this.view.onClick = (id, e) => this._click(id, e);
-    this.view.canvas.addEventListener('keydown', (e) => this._nudge(e));
+    this.view.onArrow = (e) => this._nudge(e);
     this.view.onHover = (id) => { this.hover = id; if (this.view) this.view.redraw(); };
     this.view.onDblClick = (id) => this._focus(id);
     this.fit();
@@ -774,27 +779,36 @@ const Roof3D = {
   _capture(t) { return t.kind === 'obj' ? { x: t.o.x, y: t.o.y, h: t.o.h, w: t.o.w, d: t.o.d, rot: t.o.rot || 0 } : { pts: t.roof.points.map(q => ({ x: q.x, y: q.y })), obj: (t.roof.objects || []).map(o => ({ x: o.x, y: o.y, w: o.w, d: o.d, h: o.h, rot: o.rot || 0 })), az: +t.roof.azimuth || 0, eave: RoofPlanes.eave(t.roof) }; },
 
   // A drag that moves, lifts, turns or scales the target. `kind`: 'g' gizmo, 's' scale handle.
+  _rollbackTarget(t) {
+    const fields = t.kind === 'obj' ? [[t.o, ['x', 'y', 'h', 'w', 'd', 'rot']]] : [
+      [t.roof, ['azimuth', 'eave']],
+      ...t.roof.points.map(p => [p, ['x', 'y']]),
+      ...(t.roof.objects || []).map(o => [o, ['x', 'y', 'rot']]),
+    ];
+    return V3D.rollback(fields, () => this._live());
+  },
   _gizmoDrag(kind, axis, e) {
     const t = this._target(), v = this.view, f = PlanEngine.factor(); if (!t || !f) return null;
     const o0 = this._gizmoOrigin(t), base = this._capture(t), start = v.planeAt(...v._pos(e), o0[2]);
     const dzOf = (dy) => -dy / (v.scale() * Math.cos(v.pitch * Math.PI / 180));
     const ang = (p) => Math.atan2(p[0] - o0[0], p[1] - o0[1]) * 180 / Math.PI;       // bearing from the gizmo
+    const cancel = this._rollbackTarget(t);
     const up = (ev, moved) => { if (moved) this._commit(); };
     if (kind === 'g' && (axis === 'x' || axis === 'y')) {
       const dir = axis === 'x' ? [1, 0] : [0, 1];
-      return { move: (ev, x, y) => { const p = v.planeAt(x, y, o0[2]), d = this._snap((p[0] - start[0]) * dir[0] + (p[1] - start[1]) * dir[1]); this._moveBy(t, base, dir[0] * d, dir[1] * d); this._live(); }, up };
+      return { move: (ev, x, y) => { const p = v.planeAt(x, y, o0[2]), d = this._snap((p[0] - start[0]) * dir[0] + (p[1] - start[1]) * dir[1]); this._moveBy(t, base, dir[0] * d, dir[1] * d); this._live(); }, up, cancel };
     }
     if (kind === 'g' && axis === 'z') {                                       // up / down: an object's height, a roof's eave
       return { move: (ev, x, y, dx, dy) => { const d = dzOf(dy);
         if (t.kind === 'obj') t.o.h = Math.max(0.02, this._snap(base.h + d)); else t.roof.eave = Math.max(2, Math.min(15, this._snap(base.eave + d)));
-        this._live(); }, up };
+        this._live(); }, up, cancel };
     }
     if (kind === 'g' && axis === 'r') {                                        // turn about the vertical axis
       const a0 = ang(start);
       return { move: (ev, x, y) => { const p = v.planeAt(x, y, o0[2]); let da = Math.round((ang(p) - a0) / 5) * 5;
         if (t.kind === 'obj') t.o.rot = ((base.rot - da) % 360 + 360) % 360;       // plan rotation is clockwise-positive
         else this._rotateRoof(t, base, o0, da);
-        this._live(); }, up };
+        this._live(); }, up, cancel };
     }
     if (kind === 's') {                                                        // scale: a handle on an axis of the gizmo
       const dir = axis === 'x' ? [1, 0] : axis === 'y' ? [0, 1] : null;
@@ -807,7 +821,7 @@ const Roof3D = {
           if (axis === 'z') t.o.h = Math.max(0.02, base.h * k);
           else { const alongW = dir ? Math.abs(dir[0] * ux + dir[1] * (-uy)) >= 0.5 : true; if (alongW) t.o.w = Math.max(0.02, base.w * k); else t.o.d = Math.max(0.02, base.d * k); } }
         else this._scaleRoof(t, base, o0, axis === 'z' ? 1 : dir && dir[0] ? k : 1, axis === 'z' ? 1 : dir && dir[1] ? k : 1, axis === 'z' ? k : 1);
-        this._live(); }, up };
+        this._live(); }, up, cancel };
     }
     return null;
   },
@@ -839,6 +853,7 @@ const Roof3D = {
           else roof.pitch = Math.max(0, Math.min(60, Math.round(Math.atan(Math.tan(p0 * Math.PI / 180) * Math.max(0, rise0 + dz(dy)) / rise0) * 1800 / Math.PI) / 10));
           this._live();
         },
+        cancel: V3D.rollback([[roof, ['eave', 'pitch', 'apex']]], () => this._live()),
         up: (ev, moved) => { if (moved) this._commit(); },
       };
     }
@@ -866,6 +881,7 @@ const Roof3D = {
         if (this.axis === 'x') dy = 0; if (this.axis === 'y') dx = 0;
         this._moveBy(t, base, this._snap(dx), this._snap(dy)); this._live();
       },
+      cancel: this._rollbackTarget(t),
       up: (ev, moved) => { if (moved) this._commit(); else this._fire('onPanel'); },
     };
   },
@@ -906,8 +922,14 @@ const Roof3D = {
           return;
         }
       }
-      this.sel = { roof: a, plane: +b };
-    } else if (kind === 'o') {
+    }
+    this._select(id);
+  },
+  _select(id) {
+    const [kind, a, b] = String(id).split(':');
+    if (id == null) this.sel = null;
+    else if (kind === 'p') this.sel = { roof: a, plane: +b };
+    else if (kind === 'o') {
       const roof = PlanSolar.roofs().find(r => (r.objects || []).some(o => o.id === a));
       this.sel = roof ? { roof: roof.id, obj: a } : null;
     }

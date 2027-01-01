@@ -513,6 +513,8 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 
 ## Completed
 
+- **2.875** Shared 3D navigation and cancellation. Pan gestures never place points; cancelled edits do not commit.
+
 - ~~**Page loading**~~ — scripts and styles are sent compressed, and the browser keeps them until they change (content hash in the link, stamped when the image is built).
 - ~~**Reflected light beside walls and furniture**~~ — room results read low within a few centimetres of a wall and on cabinet tops (up to 14% on the lowest point of a cabinet top); the stair engine's method now serves every room.
 - ~~**Issues that stayed silent or misled**~~ — rooms with lights but no target are listed with suggested targets; fittings without a luminaire get one that suits their kind (ceiling, wall, batten…) or no button; no swing bus warning when a utility is connected; circuits that pass only when run alone (grouping set to 1) are named.

@@ -160,6 +160,7 @@ const Area3D = {
         PlanEngine.requestDraw({ fg: true });
         v.redraw();
       },
+      cancel: V3D.rollback([[el, ['x', 'y']]], () => { PlanEngine.requestDraw({ fg: true }); v.redraw(); }),
       up: (ev, moved) => { if (moved) this._commit(L3); },
     };
   },
