@@ -83,6 +83,7 @@ const PlanMarkup = {
             <select id="plan-floor-select" title="Switch the active floor"></select>
           </label>
           <button class="plan-tb-btn" data-action="floors" title="Add, rename, reorder or delete floors">${I('floors')} Floors…</button>
+          <button class="plan-tb-btn" data-action="building3d" title="Inspect all floors and electrical services in 3D (read only)">Building 3D</button>
           <button class="plan-tb-btn" data-action="sitewizard" title="Set the site up once: buildings, floors, outdoor areas, fence and ground PV. Every study then reads it">Site wizard…</button>
         </div>
         <label class="plan-tb-field" id="plan-colour-field" hidden title="Paint the cables and kiosks by a Demand result">Colour by
@@ -230,6 +231,7 @@ const PlanMarkup = {
     if (action === 'import') document.getElementById('plan-file-input').click();
     else if (action === 'toggle-palette') this._toggleDrawer('palette');
     else if (action === 'toggle-props') this._toggleDrawer('props');
+    else if (action === 'building3d') Building3D.open();
     else if (action === 'floors') this._openFloorManager();
     else if (action === 'layers') PlanLayers.openManager();
     else if (action === 'undo') this.undo();
