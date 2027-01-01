@@ -1,0 +1,32 @@
+/* Controls in the building viewer toolbar only. */
+.building-tour {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+.building-tour :is(button, select) {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 5px;
+  padding: 4px 8px;
+  min-height: 30px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.building-tour select { max-width: 13em; }
+.building-tour option { color: CanvasText; background: Canvas; }
+.building-tour button:hover:not(:disabled),
+.building-tour button[aria-pressed="true"] {
+  background: color-mix(in srgb, #329ad7 22%, transparent);
+  border-color: #329ad7;
+}
+.building-tour button:disabled { opacity: .45; cursor: default; }
+.building-tour span { font-size: 0.9em; margin-inline: 4px; }
+.building-tour [hidden] { display: none; }
+@media (pointer: coarse) {
+  .building-tour :is(button, select) { min-height: 40px; min-width: 40px; }
+}
