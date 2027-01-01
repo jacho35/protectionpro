@@ -225,7 +225,49 @@ async function solarRoofs(page, ground) {
   await page.waitForTimeout(500);
 }
 
+// A calibrated two-storey example, built in memory on a fresh sample page.
+async function buildingView(page, step) {
+  await seedFloor(page);
+  await page.evaluate(() => {
+    PlanMarkup.dismissEmpty();
+    const pm = AppState.planMarkup, upper = AppState.addPlanFloor('First floor');
+    for (const [i,d] of [pm,upper.data].entries()) {
+      d.scale = { factor:0.05, unit:'m' };
+      let serial = 0;
+      const id = () => `example${i}_${++serial}`;
+      for (const x of [100,260]) {
+        const y = 100;
+        d.rooms.push({id:id(), kind:'room', name:x===100?'Studio':'Meeting room', points:[{x,y},{x:x+160,y},{x:x+160,y:y+120},{x,y:y+120}]});
+        for (const a of [40,120]) for (const b of [30,90]) d.elements.push({id:id(),type:'bd_light',x:x+a,y:y+b,props:{}});
+        d.elements.push({id:id(),type:'bd_socket',x:x+70,y:y+118,props:{}});
+        d.routes.push({id:id(),type:'cable',points:[{x:110,y:110},{x:x+40,y:110},{x:x+40,y:190},{x:x+120,y:190}],props:{}});
+      }
+      d.elements.push({id:id(),type:'bd_db',x:110,y:110,name:'DB '+i,props:{}});
+    }
+    PlanMarkup.refreshFloorBar(); PlanEngine.zoomToPoints([{x:55,y:50},{x:465,y:270}]);
+  });
+  if (step===1) return;
+  await page.click('[data-action="building3d"]');
+  if ([3,5,6].includes(step)) await page.selectOption('#b3-floor',{index:1});
+  if (step===3) {
+    await page.locator('#b3-layers label').filter({hasText:'Walls'}).click();
+    await page.evaluate(() => Building3D.view.selection.select(Building3D.model.items.find(i=>i.layer==='boards').key));
+  } else if (step===4) await page.selectOption('#b3-axis','0');
+  else if (step===5) {
+    await page.click('#b3-plan'); await page.waitForTimeout(600); await page.click('#b3-measure');
+    const b = await page.locator('#b3-stage canvas:not(.v3d-gl)').boundingBox();
+    for (const f of [0.40,0.62]) await page.mouse.click(b.x+b.width*f,b.y+b.height*0.51);
+    if (!(await page.locator('#b3-info').innerText()).includes('ΔZ')) throw Error('Measurement failed');
+  } else if (step===6) {
+    await page.click('#b3-tour button:first-child'); await page.keyboard.press('w');
+  } else if (step===7) {
+    page.once('dialog', d => d.accept('Studio'));
+    await page.locator('#b3-tour button').filter({hasText:'Save view'}).click();
+  }
+}
+
 export const SETUPS = {
+  ...Object.fromEntries([1,2,3,4,5,6,7].map(n => [`building-3d-${n}`, {run:page => buildingView(page,n)}])),
   'ohl-props': { run: openLine },
   'ohl-survey': { run: lineSurvey, viewport: { width: 1500, height: 950 } },
   'ohl-profile': { run: async (page) => { await linePlaced(page); await page.evaluate(() => { document.querySelector('.lp-side').scrollTop = 0; document.querySelector('.lp-main').scrollTop = 0; }); }, viewport: { width: 1500, height: 950 } },

@@ -11,6 +11,9 @@ const A = ctx.HELP_ARTICLES, G = ctx.HELP_GUIDES, ids = [...A, ...G].map(x => x.
 assert.strictEqual(known.size, ids.length, 'an id is used twice');
 const need = ['design-plan', 'design-admd', 'design-retic-vd', 'design-roomlight', 'design-types', 'cable-sizing', 'overhead-line'];
 for (const id of need) assert(known.has(id), `help lost: ${id}`);
+const buildingGuide = G.find(g => g.id === 'building-3d');
+assert(buildingGuide && ctx.HELP_GUIDES_FOR_TYPE.building.includes(buildingGuide.id), 'Building 3D guide is missing');
+assert(buildingGuide.steps.filter(s => s.shot).length >= 5, 'Show the main viewer controls');
 const bad = [];
 const count = (t, re) => (t.match(re) || []).length;
 for (const a of A) if (count(a.html, /\\left(?![a-z])/g) !== count(a.html, /\\right(?![a-z])/g)) bad.push(`${a.id}: \\left without \\right`);
