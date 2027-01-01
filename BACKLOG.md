@@ -513,6 +513,8 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 
 ## Completed
 
+- **2.877** Building presentation: eye-level walkthrough, saved views, materials, shadows and high-resolution image export.
+
 - **2.876** Building 3D from the Plan toolbar: read-only floor and electrical service coordination, sections, isolation and measurements.
 
 - **2.875** Shared 3D navigation and cancellation. Pan gestures never place points; cancelled edits do not commit.
