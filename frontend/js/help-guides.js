@@ -36,7 +36,7 @@ const HELP_GUIDE_GROUPS = [
 // every other guide stays in its group below).
 const HELP_GUIDES_FOR_TYPE = {
   retic: ['project-types', 'demand-plan', 'plan-dxf', 'auto-layout', 'solar-design', 'plan-select', 'plan-place', 'street-light', 'road-lighting', 'retic-earth-fault', 'overview-issues', 'quoted'],
-  building: ['project-types', 'site-setup', 'db-schedule', 'db-single-line', 'db-sections', 'db-ga', 'plan-dxf', 'plan-select', 'plan-place', 'wifi', 'cctv', 'fire-detection', 'solar-design', 'road-lighting', 'overview-issues', 'quoted'],
+  building: ['project-types', 'site-setup', 'building-3d', 'db-schedule', 'db-single-line', 'db-sections', 'db-ga', 'plan-dxf', 'plan-select', 'plan-place', 'wifi', 'cctv', 'fire-detection', 'solar-design', 'road-lighting', 'overview-issues', 'quoted'],
   network: ['project-types', 'sld-draw', 'sld-edit', 'study-fault', 'study-loadflow', 'study-cable', 'overhead-line', 'study-duty', 'study-arcflash', 'tcc-read', 'tcc-coordination', 'results-panel', 'overview-issues'],
 };
 
@@ -237,9 +237,198 @@ const HELP_GUIDES = [
         ] } },
   ],
   tips: ['Studies you do not need are ticks under File ▸ Project Type & Workspaces. A study that holds data stays.'],
-  related: [{ help: 'project-types', label: 'Start a project: its type, blank or a sample' }, { help: 'plan-dxf', label: 'Bring in a DXF at the right scale' }] },
+  related: [{ help: 'building-3d', label: 'Inspect a building in 3D' }, { help: 'project-types', label: 'Start a project: its type, blank or a sample' }, { help: 'plan-dxf', label: 'Bring in a DXF at the right scale' }] },
 
 // ───────────────────────────────────────────────────────────────────────────
+{
+  "id": "building-3d",
+  "group": "site",
+  "title": "Building 3D: inspect floors and electrical services",
+  "where": "Floor plans ▸ Building 3D",
+  "time": "5 min",
+  "phone": "Best on a larger screen",
+  "intro": "Use Building 3D to inspect several floors without changing the plans. This example has two storeys. To move equipment, close the viewer and edit the relevant floor.",
+  "steps": [
+    {
+      "title": "Open the model",
+      "html": "In a <strong>Site and buildings</strong> project, open <strong>Floor plans</strong>. Calibrate each floor and add rooms or electrical services. Select <strong>Building 3D</strong> beside Floors. A drawing used only as a background does not create 3D objects.",
+      "shot": {
+        "file": "building-3d-1.png",
+        "setup": "building-3d-1",
+        "clip": "viewport",
+        "alt": "The Building 3D button on the floor plan toolbar",
+        "callouts": [
+          {
+            "sel": "[data-action=\"building3d\"]",
+            "label": "Open the read-only viewer"
+          }
+        ]
+      }
+    },
+    {
+      "title": "Check the floors together",
+      "html": "Start with <strong>All floors</strong>. Drag to orbit, Shift-drag to pan and scroll to zoom. On a touch screen, drag with two fingers to pan or pinch to zoom. Use <strong>Fit</strong> to bring the model back into view. Check that the floors share the same origin, scale and orientation before measuring between levels.",
+      "shot": {
+        "file": "building-3d-2.png",
+        "setup": "building-3d-2",
+        "clip": "#building3d",
+        "alt": "Two storeys with distribution boards, luminaires and cable routes",
+        "callouts": [
+          {
+            "sel": "#b3-floor",
+            "label": "Show all floors or select one storey"
+          },
+          {
+            "sel": "#b3-fit",
+            "label": "Fit the visible model"
+          },
+          {
+            "sel": "#b3-opacity",
+            "label": "Make the building shell more transparent"
+          }
+        ]
+      }
+    },
+    {
+      "title": "Find a board or cable",
+      "html": "Choose a floor. Untick <strong>Walls</strong> and <strong>Ceilings</strong> to see the services. Select a board, light or route to read its details below the model. Select <strong>Isolate</strong> to hide the other objects. Use <strong>End isolation</strong> to bring them back.",
+      "shot": {
+        "file": "building-3d-3.png",
+        "setup": "building-3d-3",
+        "clip": "#building3d",
+        "alt": "Ground floor with a distribution board selected and walls hidden",
+        "callouts": [
+          {
+            "sel": "#b3-layers",
+            "label": "Choose the layers to display"
+          },
+          {
+            "sel": "#b3-only",
+            "label": "Show only the selected object"
+          },
+          {
+            "sel": "#b3-info",
+            "label": "Read the selection details"
+          }
+        ]
+      }
+    },
+    {
+      "title": "Cut through the building",
+      "html": "Choose <strong>X</strong> or <strong>Y</strong> for a vertical section, or <strong>Z</strong> for a horizontal slice. Move the slider to set the cut position in metres. Select <strong>Flip</strong> to keep the other side. Choose <strong>Off</strong> to restore the complete model.",
+      "shot": {
+        "file": "building-3d-4.png",
+        "setup": "building-3d-4",
+        "clip": "#building3d",
+        "alt": "A vertical section through both floors",
+        "callouts": [
+          {
+            "sel": "#b3-axis",
+            "label": "Choose the axis"
+          },
+          {
+            "sel": "#b3-cut",
+            "label": "Move the cut"
+          },
+          {
+            "sel": "#b3-flip",
+            "label": "Reverse the visible side"
+          }
+        ]
+      }
+    },
+    {
+      "title": "Measure between two points",
+      "html": "For a horizontal distance, select one floor and choose <strong>Top</strong>. Select <strong>Measure</strong>, then pick two points on visible surfaces or cables. <strong>3D</strong> is the straight-line distance, <strong>Plan</strong> is its horizontal projection and <strong>ΔZ</strong> is the change in height. The two Z values are the endpoint elevations. Pick again to restart, or press Measure to finish.",
+      "shot": {
+        "file": "building-3d-5.png",
+        "setup": "building-3d-5",
+        "clip": "#building3d",
+        "alt": "A measured distance with the plan length and height change below the model",
+        "callouts": [
+          {
+            "sel": "#b3-plan",
+            "label": "Look straight down"
+          },
+          {
+            "sel": "#b3-measure",
+            "label": "Start or stop measuring"
+          },
+          {
+            "sel": "#b3-info",
+            "label": "Compare distance and elevation"
+          }
+        ]
+      }
+    },
+    {
+      "title": "Walk through a room",
+      "html": "Select a floor and press <strong>Walk</strong>. You start at an eye height of 1.65 m. Drag to look around. Use W and S to move forward and back, A and D to step sideways, and Q and E to move down and up. On a touch screen, use the arrows and minus or plus buttons. Choose <strong>Exit walk</strong> or press Esc to return to orbit.",
+      "shot": {
+        "file": "building-3d-6.png",
+        "setup": "building-3d-6",
+        "clip": "#building3d",
+        "alt": "A room at eye level with movement controls",
+        "callouts": [
+          {
+            "sel": "#b3-tour button:first-child",
+            "label": "Exit the walkthrough"
+          },
+          {
+            "sel": "#b3-tour [aria-label=\"Forward\"]",
+            "label": "Move forward"
+          },
+          {
+            "sel": "#b3-tour [aria-label=\"Raise eye\"]",
+            "label": "Raise the viewpoint"
+          }
+        ]
+      }
+    },
+    {
+      "title": "Save a view and export a picture",
+      "html": "Select <strong>Save view</strong> and enter a name. Choose it under <strong>Saved views</strong> to restore the camera. Reuse a name to replace that view. For a saved project, views stay in this browser, not in the shared project. For an unsaved project they last only until the viewer closes. Choose <strong>PNG</strong> for a picture with a 3,840 px long edge. <strong>Daylight</strong> changes the appearance, not the calculated light levels.",
+      "shot": {
+        "file": "building-3d-7.png",
+        "setup": "building-3d-7",
+        "clip": "#building3d",
+        "alt": "A named camera position and the PNG export button",
+        "callouts": [
+          {
+            "sel": "#b3-tour select",
+            "label": "Recall a camera position"
+          },
+          {
+            "sel": "#b3-tour button",
+            "label": "Save the current camera position",
+            "text": "Save view"
+          },
+          {
+            "sel": "#b3-tour button",
+            "label": "Download the picture",
+            "text": "PNG"
+          }
+        ]
+      }
+    }
+  ],
+  "tips": [
+    "Only calibrated floors appear. If the view is empty, check the scale, floor selection and layer ticks.",
+    "This is a schematic view. Cable routes appear 50 mm above the floor. Device sizes and missing heights are illustrative. Do not use these distances to sign off installation clearances.",
+    "With the canvas focused, use the arrow keys to orbit, Shift plus arrows to pan, Home to fit and Page Up or Page Down to cycle through objects."
+  ],
+  "related": [
+    {
+      "help": "site-setup",
+      "label": "Set up a site and its spaces"
+    },
+    {
+      "help": "plan-dxf",
+      "label": "Bring in a DXF at the right scale"
+    }
+  ]
+},
+
 { id: 'wifi', group: 'site', title: 'Lay out WiFi access points',
   where: 'WiFi tab (Site and buildings)', time: '10 min', phone: 'Best on a larger screen',
   intro: 'The WiFi tab predicts the signal on each floor from the rooms and walls you have, places the access points, and counts the cable, switch ports and PoE.',

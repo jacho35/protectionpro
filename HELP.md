@@ -59,6 +59,7 @@ Change the type or its tabs under **File ▸ Project Type & Workspaces…**. A t
 
 ### Site and buildings
 
+- **Building 3D** (Floor plans) opens a read-only model. See Help ▸ Guides ▸ Site and buildings for the illustrated steps.
 - **Site wizard** (Floor plans) makes the buildings, floors, fence, outdoor areas and solar roofs from typed sizes.
 - **Spaces** lists every room and area on every floor. Set the use and ceiling height once. Lighting, WiFi, CCTV and fire detection read them.
 - **WiFi** and **CCTV** place access points and cameras, show the coverage, and count cable, ports, PoE and storage.

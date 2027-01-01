@@ -73,7 +73,7 @@ for (const shot of shots) {
         dot.className = 'hg-callout';
         dot.textContent = String(n);
         dot.style.cssText = `position:fixed;z-index:100000;pointer-events:none;left:${Math.max(2, r.left - 12)}px;top:${Math.max(2, r.top - 12)}px;width:22px;height:22px;border-radius:50%;background:#d32f2f;color:#fff;font:700 13px system-ui,sans-serif;display:grid;place-items:center;box-shadow:0 0 0 2px #fff;`;
-        document.body.append(box, dot);
+        (vis[0].closest('dialog[open]') || document.body).append(box, dot);
       }
       return miss;
     }, shot.callouts || []);
