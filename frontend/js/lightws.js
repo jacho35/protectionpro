@@ -813,7 +813,7 @@ const LightingWS = {
         const en = RoomLighting.energy(r, res); row.leni = en ? en.leni : null; row.kwh = en ? en.kwh : 0;
         row.lpd = en && en.lpdPass === false ? en.lpd : null;
       }
-      if (L.emerg !== 'none') row.emText = eres ? (eres.pass ? 'Pass' : 'Fail') : 'Not checked';
+      if (L.emerg !== 'none') row.emText = eres ? (eres.pass == null ? 'Incomplete' : eres.pass ? 'Pass' : 'Fail') : 'Not checked';
     } else if (kind === 'outdoor') {
       const L = AreaCalc.readArea(r);
       row.task = L.task === 'custom' ? 'Custom' : ((OUTDOOR_TASKS[L.task] || {}).name || '');
@@ -840,7 +840,7 @@ const LightingWS = {
       row.task = L.closed ? 'Ring, ' + (L.side === 'in' ? 'inward' : 'outward') : 'Open line';
       if (res && res.vertical) row.em = { v: res.vertical.Evmin, t: L.evMin, ev: true };
     } else if (kind === 'escape') {
-      row.task = 'Width ' + EmergCalc.readRoute(r).width + ' m';
+      row.task = 'Width ' + EmergCalc.readRoute(r).width + ' m' + (eres && eres.strips ? `, ${eres.strips.length} strips` : '');
       if (eres && eres.centre) row.em = { v: eres.centre.Emin, t: 1, ev: true, emergency: true };
       row.emText = eres ? (eres.pass ? 'Pass' : 'Fail') : 'Not checked';
     }
@@ -848,7 +848,7 @@ const LightingWS = {
     const parts = [];
     if (kind !== 'escape' && res && res.pass != null) parts.push(res.pass);
     if (kind !== 'escape' && res && res.pass == null && res.luminaires === 0) row.noFittings = true;
-    if (r.lighting && (kind === 'room') && RoomLighting.read(r).emerg !== 'none') parts.push(eres ? !!eres.pass : null);
+    if (r.lighting && (kind === 'room') && RoomLighting.read(r).emerg !== 'none') parts.push(eres ? eres.pass : null);
     if (kind === 'escape') parts.push(eres ? !!eres.pass : null);
     if (row.lpd != null) parts.push(false);
     if (!parts.length || parts.includes(null) && !parts.includes(false)) row.verdict = row.noFittings ? 'No fittings' : 'Not calculated';

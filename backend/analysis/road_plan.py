@@ -67,8 +67,8 @@ import numpy as np
 
 from .road_lighting import (
     C_CLASSES, LUM_FAR_H, LUM_NEAR_H, LUM_RANGE_H, M_CLASSES, OBSERVER_BACK_M, OBSERVER_EYE_M,
-    P_CLASSES, SANS_A, SANS_BC, SANS_CP, SANS_FOOTWAY_M, SANS_RC, SANS_VOLUME_BANDS, TAN_MAX,
-    TI_AGE, TI_RANGE_M, TI_SCREEN_DEG, TI_VIEW_DOWN_DEG, _chk, _f, _intensity_to, _long_points,
+    SANS_A, SANS_BC, SANS_CP, SANS_FOOTWAY_M, SANS_RC, SANS_VOLUME_BANDS, TAN_MAX,
+    TI_AGE, TI_RANGE_M, TI_SCREEN_DEG, TI_VIEW_DOWN_DEG, _chk, _f, _p_checks, _p_spec, _intensity_to, _long_points,
     _RTable, _trans_points, _Web, class_family, drive_side, lane_directions, sans_family,
 )
 
@@ -594,11 +594,12 @@ def _field_strip(std, f: _Field, road: _Road, sec):
 def _worst(fields):
     """Merge one strip's per-field metrics: the worst of each."""
     out = dict(fields[0])
+    out["EavMax"] = max(m["Eav"] for m in fields)
     for m in fields[1:]:
         for k, v in m.items():
             if not isinstance(v, (int, float)) or k in ("observerY",):
                 continue
-            if k in ("TI", "Emax"):
+            if k in ("TI", "Emax", "EavMax"):
                 out[k] = max(out.get(k, v), v)
             elif out.get(k) is None or v is None:
                 out[k] = None
@@ -650,10 +651,7 @@ def _checks(std, road, sec, m):
         req = C_CLASSES[cls]
         checks = [_chk("Eav", "Ē", m["Eav"], req["Eav"], ">=", "lx"), _chk("Uo", "Uo", m["UoE"], req["Uo"], ">=", "")]
     elif fam == "P":
-        req = P_CLASSES[cls]
-        checks = [_chk("Eav", "Ē", m["Eav"], req["Eav"], ">=", "lx"), _chk("Emin", "Emin", m["Emin"], req["Emin"], ">=", "lx")]
-        if m["Eav"] > 1.5 * req["Eav"]:
-            note = f"Ē is more than 1.5 × the {cls} value — over-lit (EN 13201-2 advises ≤ 1.5 ×)"
+        checks = _p_checks(cls, m["Eav"], m["Emin"], m["EavMax"])
     elif fam == "M":
         note = "M classes apply to a carriageway — this strip is not checked"
     return checks, note
@@ -748,14 +746,16 @@ def _conflict_grid(area: dict, roads):
 
 
 def _conflict_req(ctx, cls: str):
-    """(family, [(key, label, requirement, unit)]) of a conflict-area class: C / RC on Ē and Uo, P / CP / B on Ē and Emin."""
+    """(family, [(key, label, requirement, operator, unit)]) of a conflict-area class: C / RC on Ē and Uo, P / CP / B on Ē and Emin."""
     fam = sans_family(cls) if ctx.standard == "SANS" else class_family(cls)
     if fam in ("C", "RC"):
         req = (C_CLASSES if fam == "C" else SANS_RC)[cls]
-        return fam, [("Eav", "Ē", req["Eav"], "lx"), ("Uo", "Uo", req["Uo"], "")]
-    if fam in ("P", "CP", "B"):
-        req = {"P": P_CLASSES, "CP": SANS_CP, "B": SANS_BC}[fam][cls]
-        return fam, [("Eav", "Ē", req["Eav"], "lx"), ("Emin", "Emin", req["Emin"], "lx")]
+        return fam, [("Eav", "Ē", req["Eav"], ">=", "lx"), ("Uo", "Uo", req["Uo"], ">=", "")]
+    if fam == "P":
+        return fam, _p_spec(cls)
+    if fam in ("CP", "B"):
+        req = {"CP": SANS_CP, "B": SANS_BC}[fam][cls]
+        return fam, [("Eav", "Ē", req["Eav"], ">=", "lx"), ("Emin", "Emin", req["Emin"], ">=", "lx")]
     return fam, []
 
 
@@ -769,8 +769,8 @@ def evaluate_conflict(ctx, lum, area: dict, roads):
     cls = (area.get("cls") or "").upper()
     fam, spec = _conflict_req(ctx, cls)
     m = {"Eav": eav, "Emin": float(E.min()), "Emax": float(E.max()), "UoE": float(E.min() / eav) if eav > 0 else 0.0}
-    val = {"Eav": eav, "Uo": m["UoE"], "Emin": m["Emin"]}
-    checks = [_chk(k, label, val[k], req, ">=", unit) for k, label, req, unit in spec]
+    val = {"Eav": eav, "EavMax": eav, "Uo": m["UoE"], "Emin": m["Emin"]}
+    checks = [_chk(k, label, val[k], req, op, unit) for k, label, req, op, unit in spec]
     return {"id": area.get("id") or "", "name": area.get("name") or "", "cls": cls, "family": fam,
             "points": int(len(px)), "step": round(step, 3), "area": round(len(px) * step * step, 1),
             **{k: _r(v) for k, v in m.items()},
@@ -1035,8 +1035,10 @@ def conflict_contributions(req: dict) -> dict:
                 for j, i in enumerate(idx):
                     if M[:, j].max() > 1e-4:
                         cols[str(int(i))] = [round(float(v), 4) for v in M[:, j]]
+        checks = [{"key": k, "label": lb, "req": r, "unit": u, **({"op": op} if fam == "P" else {})}
+                  for k, lb, r, op, u in spec]
         areas.append({"id": a.get("id") or "", "name": a.get("name") or "", "cls": cls, "family": fam,
-                      "points": int(len(px)), "checks": [{"key": k, "label": lb, "req": r, "unit": u} for k, lb, r, u in spec],
+                      "points": int(len(px)), "checks": checks,
                       "base": [round(float(v), 4) for v in base], "cand": cols})
     return {"standard": standard, "mf": ctx.mf, "areas": areas}
 

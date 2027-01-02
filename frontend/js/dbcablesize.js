@@ -80,7 +80,7 @@ const CableSize = {
     if (next) {
       e.proposed_mm2 = next;
       e.governed_by = 'i2t';
-      if (o.setEcc) e.ecc_mm2 = DBSchedule.eccRequiredMm2(next);
+      if (o.setEcc) e.ecc_mm2 = e.ecc_by_phase?.[next] ?? null;
     } else {
       e.proposed_mm2 = null;
       e.failing = ['i2t'];
@@ -99,9 +99,41 @@ const CableSize = {
       else if (!e.proposed_mm2) kind = 'none';
       else if (o.noSmaller && now && e.proposed_mm2 < now) { kind = 'same'; e.keptLarger = true; e.proposed_mm2 = now; }
       else kind = e.proposed_mm2 > now ? 'up' : e.proposed_mm2 < now ? 'down' : 'same';
-      return { e, c, now, kind };
+      // A kept (locked) or kept-larger phase stays at its installed size, so the
+      // ECC is sized for THAT size, not for the smaller size the sizer would
+      // have down-sized to.
+      if (o.setEcc && (kind === 'kept' || e.keptLarger)) e.ecc_mm2 = e.ecc_by_phase?.[now] ?? null;
+      const eccChange = this._eccChange(c, e, kind, o, comp);
+      return { e, c, now, kind, eccChange };
     });
   },
+
+  // Preview and Apply share one decision. A new phase can require a larger
+  // ECC even if the old pairing passed. Never shrink a declared ECC.
+  _eccChange(c, e, kind, o, comp) {
+    if (!o.setEcc || !c || e.ecc_mm2 == null || kind === 'none') return false;
+    const target = Number(e.ecc_mm2);
+    const installed = Number(c.ecc_mm2);
+    if (!(target > 0)) return false;
+    if (kind === 'up' || kind === 'down') return !(installed > 0) || target > installed;
+    if (!(installed > 0)) return false;
+    if (installed >= target - 1e-9) return false;           // not an up-size
+    const st = e.installed_ecc_status ?? this._eccStatus(comp, e.way_id);
+    return st !== 'pass' && st !== 'info';                  // failing or unknown
+  },
+
+  // The circuit check's ECC verdict for a way, if the check has been run.
+  _eccStatus(comp, wayId) {
+    const res = (typeof AppState !== 'undefined' && AppState.dbCheckResults) || null;
+    if (res && AppState.isResultStale?.('dbCheckResults')) return undefined;
+    const w = res && Array.isArray(res.ways)
+      ? res.ways.find(x => x.way_id === wayId && (!comp || !x.board_id || x.board_id === comp.id))
+      : null;
+    return w ? w.ecc_status : undefined;
+  },
+
+  // A change the user can apply: phase up/down, or an ECC-only change.
+  _changed(p) { return p.kind === 'up' || p.kind === 'down' || p.eccChange; },
 
   // ── Dialog ───────────────────────────────────────────────────────────
   open(comp) {
@@ -132,7 +164,9 @@ const CableSize = {
             </div></section>
           <section><h4>Each cable must pass</h4>
             ${chk('iz', 'Current: Ib ≤ In ≤ Iz', `Iz derated for ${escHtml(inst.method || 'B1')} · ${escHtml(String(inst.ambient_c ?? 30))} °C`)}
-            ${chk('vd', 'Volt drop from the origin', inst.supply === 'private' ? '6 % lighting · 8 % other (private supply)' : '3 % lighting · 5 % other (public supply)')}
+            ${chk('vd', 'Volt drop from the origin', inst.standard === 'iec'
+              ? (inst.supply === 'private' ? '6 % lighting · 8 % other (private supply)' : '3 % lighting · 5 % other (public supply)')
+              : '5 % (SANS 10142-1 6.2.7.1)')}
             ${chk('zs', 'Earth-fault loop Zs', 'Disconnection within the time limit')}
             ${chk('i2t', 'Short-circuit withstand (I²t)', 'Where the breaker takes 0.1 s or more to clear')}
           </section>
@@ -145,7 +179,7 @@ const CableSize = {
           <section><h4>Leave alone</h4>
             ${opt('keepLocked', 'Cables set by hand', 'Typed into the grid — shown with a lock')}
             ${opt('noSmaller', 'Never make a cable smaller', 'Off: an oversized cable is brought down too')}
-            ${opt('setEcc', 'Also set the ECC', 'Table 54.7 size for the new live conductor')}
+            ${opt('setEcc', 'Also set the ECC', 'Use the selected standard and construction. Never reduce an existing ECC.')}
           </section>
         </div>
         <div class="csz-preview">
@@ -214,15 +248,18 @@ const CableSize = {
     const res = AppState.dbCheckResults;
     if (!res || !Array.isArray(res.ways)) return null;
     return res.ways.filter(w => w.board_id === comp.id
-      && (w.coordination_status === 'fail' || w.vd_status === 'fail' || w.zs_status === 'fail')).map(w => w.way_id);
+      && (w.coordination_status === 'fail' || w.vd_status === 'fail' || w.zs_status === 'fail' || w.ecc_status === 'fail')).map(w => w.way_id);
   },
 
   _renderPreview(m, plan, res) {
     const cnt = (k) => plan.filter(p => p.kind === k).length;
+    const eccN = plan.filter(p => p.eccChange).length;
+    const sameN = plan.filter(p => p.kind === 'same' && !p.eccChange).length;
     const bits = [
       cnt('up') && `<span class="csz-up">${cnt('up')} larger</span>`,
       cnt('down') && `<span class="csz-down">${cnt('down')} smaller</span>`,
-      cnt('same') && `${cnt('same')} unchanged`,
+      eccN && `<span class="csz-up">${eccN} ECC</span>`,
+      sameN && `${sameN} unchanged`,
       cnt('kept') && `${cnt('kept')} kept (set by hand)`,
       cnt('none') && `<span class="csz-bad">${cnt('none')} no size fits</span>`,
     ].filter(Boolean);
@@ -232,11 +269,12 @@ const CableSize = {
     const mm = (v) => (v ? `${v} mm²` : '—');
     const rows = plan.map(p => {
       const e = p.e;
-      const change = p.kind === 'up' || p.kind === 'down';
+      const change = this._changed(p);
       const tag = e.governed_by ? `<span class="csz-gov${e.governed_by === 'min' ? ' min' : ''}" title="${escHtml(this.WHY[e.governed_by] || '')}">${escHtml(this.TAG[e.governed_by] || e.governed_by)}</span>` : '';
+      const eccNote = p.eccChange ? ` <span class="csz-up" title="Earth conductor change">ECC ${p.c && p.c.ecc_mm2 != null ? escHtml(String(p.c.ecc_mm2)) : '—'} → ${escHtml(String(e.ecc_mm2))} mm²</span>` : '';
       const nw = p.kind === 'none' ? '<span class="csz-bad">—</span>'
-        : p.kind === 'kept' ? '<span class="csz-muted">kept</span>'
-        : `<span class="csz-${escHtml(p.kind)}">${mm(e.proposed_mm2)}</span>${e.keptLarger ? ' <span class="csz-muted" title="Larger than needed; Never make a cable smaller is on">kept</span>' : ''}`;
+        : p.kind === 'kept' ? `<span class="csz-muted">kept</span>${eccNote}`
+        : `<span class="csz-${escHtml(p.kind)}">${mm(e.proposed_mm2)}</span>${e.keptLarger ? ' <span class="csz-muted" title="Larger than needed; Never make a cable smaller is on">kept</span>' : ''}${eccNote}`;
       const vd = e.vd_pct != null ? `${Number(e.vd_pct).toFixed(2)}` : '—';
       const msg = p.kind === 'none' ? `<tr class="csz-msg"><td></td><td colspan="9">${escHtml(e.message || '')}</td></tr>` : '';
       return `<tr class="${change || p.kind === 'none' ? 'csz-chg' : 'csz-same'}">
@@ -252,7 +290,7 @@ const CableSize = {
         <th><input type="checkbox" data-csz-all checked aria-label="Apply all"></th><th>Way</th><th>Description</th>
         <th class="num">In</th><th class="num">Length</th><th class="num">Now</th><th class="num">New</th><th>Set by</th>
         <th class="num">Iz (A)</th><th class="num">%VD</th></tr></thead><tbody>${rows}</tbody></table>
-      ${!plan.some(p => p.kind === 'up' || p.kind === 'down' || p.kind === 'none') ? '<div class="csz-empty">Every cable is already the smallest that passes.</div>' : ''}`;
+      ${!plan.some(p => this._changed(p) || p.kind === 'none') ? '<div class="csz-empty">Every cable is already the smallest that passes.</div>' : ''}`;
     this._syncApply(m);
   },
 
@@ -268,12 +306,21 @@ const CableSize = {
   _apply(comp, plan, on, o) {
     let changed = 0;
     for (const p of plan) {
-      if (!p.c || p.kind === 'kept' || p.kind === 'none') continue;
+      if (!p.c || p.kind === 'none') continue;
       const e = p.e;
-      if ((p.kind === 'up' || p.kind === 'down') && !on.has(e.way_id)) continue;
-      if (p.kind === 'up' || p.kind === 'down') {
+      if (p.kind === 'kept') {
+        // A locked (kept) cable stays at its typed size; only its ECC is
+        // corrected when it is undersized.
+        if (p.eccChange && on.has(e.way_id) && o.setEcc && e.ecc_mm2) {
+          p.c.ecc_mm2 = e.ecc_mm2;
+          changed++;
+        }
+        continue;
+      }
+      if (this._changed(p) && !on.has(e.way_id)) continue;
+      if (this._changed(p)) {
         p.c.cable_mm2 = e.proposed_mm2;
-        if (o.setEcc && e.ecc_mm2) p.c.ecc_mm2 = e.ecc_mm2;
+        if (p.eccChange && o.setEcc) p.c.ecc_mm2 = e.ecc_mm2;
         changed++;
       }
       if (!e.keptLarger) p.c.cable_by = e.governed_by;
@@ -299,7 +346,7 @@ const CableSize = {
         return;
       }
       c.cable_mm2 = e.proposed_mm2;
-      if (o.setEcc && e.ecc_mm2) c.ecc_mm2 = e.ecc_mm2;
+      if (o.setEcc && e.ecc_mm2 && Number(e.ecc_mm2) > (Number(c.ecc_mm2) || 0)) c.ecc_mm2 = e.ecc_mm2;
       c.cable_by = e.governed_by;
       delete c.cable_locked;
       DBSchedule.render();

@@ -387,6 +387,11 @@ const SchMobile = {
         <section><h4>Cable</h4>
           <label class="smb-f"><span>Live (mm²)</span>${sizeSel('cable_mm2')}</label>
           <label class="smb-f"><span>ECC (mm²)</span>${sizeSel('ecc_mm2', 'Auto (Table 54.7)')}</label>
+          <label class="smb-f"><span>ECC construction</span><select data-k="ecc_construction">
+            <option value=""${!c.ecc_construction ? ' selected' : ''}>— unknown</option>
+            <option value="separate"${c.ecc_construction === 'separate' ? ' selected' : ''}>Separate</option>
+            <option value="integral"${c.ecc_construction === 'integral' ? ' selected' : ''}>Integral (cable)</option>
+            <option value="flexible"${c.ecc_construction === 'flexible' ? ' selected' : ''}>Flexible (same)</option></select></label>
           ${num('cable_m', 'Length (m)', 'min="0" step="1"')}
         </section>
         <section><h4>Earth leakage</h4>

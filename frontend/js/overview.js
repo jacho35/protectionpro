@@ -49,6 +49,26 @@ const Overview = {
   _rank: { fail: 0, warn: 1, stale: 2, none: 3, ok: 4, info: 5 },
   _worstFirst(rows) { return rows.sort((a, b) => (this._rank[a.status] ?? 9) - (this._rank[b.status] ?? 9)); },
 
+  // Board circuit-check verdict: how a board's per-way statuses roll up.
+  // "info" (a way that could not be fully evaluated — e.g. an unestablished
+  // ECC) is NEVER a pass; a stale result (computed by an older engine, i.e.
+  // pre-2.880) and an IEC-mode board are never a SANS 10142-1 pass.  The same
+  // rule is applied in Properties, Compliance._sans10142_dbCircuits and
+  // pdf_reports._db_board_summary (Opus-880 B1/B2).
+  boardCheckVerdict(board, ways, isStale) {
+    if (isStale) return { status: 'stale', verdict: 'Out of date', sans: false, unresolved: [] };
+    const c = (board && board.counts) || {};
+    const standard = (board && board.install && board.install.standard) || 'sans';
+    const unresolved = (ways || []).filter(w => w && w.status === 'info')
+      .map(w => ({ way: w.way, reason: w.ecc_message || (w.messages && w.messages[0]) || 'not fully evaluated' }));
+    let status, verdict;
+    if (c.fail) { status = 'fail'; verdict = `${c.fail} fail`; }
+    else if (c.warn) { status = 'warn'; verdict = `${c.warn} warning${c.warn === 1 ? '' : 's'}`; }
+    else if (c.info) { status = 'info'; verdict = `${c.info} not fully evaluated`; }
+    else { status = 'ok'; verdict = standard === 'sans' ? 'All pass' : 'All pass (IEC 60364)'; }
+    return { status, verdict, standard, sans: standard === 'sans', unresolved };
+  },
+
   // The minisub a kiosk is fed from (its feeder chain, else the first minisub).
   _msOf(k) {
     const ms = new Set((Retic.minisubs || []).map(m => m.id));
@@ -132,12 +152,15 @@ const Overview = {
       const r = byBoard.get(c.id);
       const parent = typeof DBFeeders !== 'undefined' && DBFeeders.parentOf ? DBFeeders.parentOf(c.id) : null;
       const n = (r && r.counts) || {};
-      const status = !ways.length ? 'info' : !r ? 'none' : r.worst_status === 'fail' ? 'fail' : r.worst_status === 'warn' ? 'warn' : 'ok';
+      const stale = (typeof AppState.isResultStale === 'function') && AppState.isResultStale('dbCheckResults');
+      const v = this.boardCheckVerdict(r, (res && res.ways || []).filter(w => w.board_id === c.id), stale);
+      const status = !ways.length ? 'info' : !r ? 'none' : v.status;
+      const verdict = !ways.length ? 'No ways yet' : !r ? 'Not checked yet' : v.verdict;
       rows.push({ id: c.id, name: c.props.name || c.id, status, board: c.id,
         fed: parent ? (parent.board.props.name || parent.board.id) : '',
         ways: ways.length, kva: ways.reduce((s, w) => s + (Number(w.load_va) || 0), 0) / 1000,
-        pass: n.pass || 0, warn: n.warn || 0, fail: n.fail || 0, vd: vdBy.has(c.id) ? vdBy.get(c.id) : null,
-        verdict: !ways.length ? 'No ways yet' : !r ? 'Not checked yet' : n.fail ? `${n.fail} fail` : n.warn ? `${n.warn} warning${n.warn === 1 ? '' : 's'}` : 'All pass' });
+        pass: n.pass || 0, warn: n.warn || 0, fail: n.fail || 0, info: n.info || 0, vd: vdBy.has(c.id) ? vdBy.get(c.id) : null,
+        verdict });
     }
     return this._worstFirst(rows);
   },

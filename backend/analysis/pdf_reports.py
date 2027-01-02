@@ -710,6 +710,46 @@ def _render_db_diagrams(pdf, components, db_diagrams=None):
                 pass
 
 
+
+def _db_board_summary(board_id, db_check_results):
+    """Board-level circuit-check summary for the PDF schedule block.
+
+    Returns a dict {standard, counts, verdict, unresolved}:
+
+    - standard: 'sans' (default) or 'iec' — an IEC-mode board is
+      never presented as a SANS 10142-1 pass.
+    - verdict: 'pass' only when every way passed; a way whose status is
+      'info' (e.g. an unestablished ECC) makes it 'info', never a pass.
+    - unresolved: (way, reason) pairs for the ways that could not be
+      fully evaluated, so the report lists them rather than claiming compliance.
+    """
+    boards = {b.get("id"): b for b in (db_check_results or {}).get("boards") or []}
+    board = boards.get(board_id)
+    ways = [w for w in (db_check_results or {}).get("ways") or []
+            if w.get("board_id") == board_id]
+    if not board:
+        return {"standard": "sans", "counts": {}, "verdict": None, "unresolved": []}
+    counts = board.get("counts") or {}
+    standard = (board.get("install") or {}).get("standard") or "sans"
+    unresolved = []
+    for w in ways:
+        if w.get("status") == "info":
+            reason = (w.get("ecc_message")
+                      or (w.get("messages") or [None])[0]
+                      or "not fully evaluated")
+            unresolved.append((str(w.get("way") or ""), reason))
+    if counts.get("fail"):
+        verdict = "fail"
+    elif counts.get("warn"):
+        verdict = "warn"
+    elif counts.get("info"):
+        verdict = "info"
+    else:
+        verdict = "pass"
+    return {"standard": standard, "counts": counts, "verdict": verdict,
+            "unresolved": unresolved}
+
+
 def _render_db_schedules(pdf, components, db_check_results=None):
     """Distribution board legend cards: one schedule table per board.
 
@@ -729,13 +769,10 @@ def _render_db_schedules(pdf, components, db_check_results=None):
         return
 
     check_by_way = {}
-    check_boards = {}
     if isinstance(db_check_results, dict):
         for w in (db_check_results.get("ways") or []):
             if w.get("way_id"):
                 check_by_way[(w.get("board_id"), w.get("way_id"))] = w
-        for b in (db_check_results.get("boards") or []):
-            check_boards[b.get("id")] = b
 
     for board in boards:
         p = board.get("props", {})
@@ -844,12 +881,29 @@ def _render_db_schedules(pdf, components, db_check_results=None):
             for line in findings:
                 pdf.multi_cell(0, 5, _safe("  " + line), new_x="LMARGIN", new_y="NEXT")
         elif checked:
-            counts = (check_boards.get(board.get("id")) or {}).get("counts") or {}
-            note = ("  All ways comply: Ib <= In <= Iz, voltage drop, "
-                    "ECC size and earth-fault loop.")
-            if counts.get("info"):
-                note += f" ({counts['info']} way(s) not fully evaluated.)"
-            pdf.cell(0, 5, _safe(note), ln=1)
+            summ = _db_board_summary(board.get("id"), db_check_results)
+            if summ["standard"] == "iec":
+                # B2: an IEC-mode board is not assessed to SANS 10142-1.
+                pdf.cell(0, 5, _safe(
+                    "  IEC 60364 mode — not assessed to SANS 10142-1."), ln=1)
+            elif summ["verdict"] is None:
+                # N7: the board is absent from the check results (e.g. edited
+                # since the check ran) — never claim compliance.
+                pdf.cell(0, 5, _safe("  Circuit check not available — not checked."), ln=1)
+            elif summ["verdict"] == "info":
+                # B1: a way not fully evaluated (e.g. unestablished ECC) is
+                # never a pass — list the unresolved ways and reasons.
+                n_info = summ["counts"].get("info", 0)
+                pdf.cell(0, 5, _safe(
+                    f"  {n_info} way(s) not fully evaluated — not a SANS 10142-1 pass:"), ln=1)
+                for way_label, reason in summ["unresolved"]:
+                    pdf.multi_cell(0, 5, _safe(
+                        f"  Way {way_label}: {reason}"),
+                        new_x="LMARGIN", new_y="NEXT")
+            else:
+                pdf.cell(0, 5, _safe(
+                    "  All ways comply: Ib <= In <= Iz, voltage drop, "
+                    "ECC size and earth-fault loop."), ln=1)
         else:
             pdf.cell(0, 5, "  All ways: cable adequately sized for their breaker.", ln=1)
 

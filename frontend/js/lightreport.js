@@ -19,6 +19,19 @@ const LightReport = {
 
   _ramp(v) { return `hsl(${240 - 240 * Math.max(0, Math.min(1, v))}, 80%, 50%)`; },
 
+  _ratioText(c) {
+    // A max/min ratio (unit ':1') is judged against its limit. Round to one
+    // decimal, but never let rounding hide a failure: a value that would print
+    // at the limit keeps a second decimal (10.4:1 prints as 10.4:1, not 10:1).
+    const v = c.value;
+    if (v == null) return '-';
+    if (v >= 1e8) return 'inf';
+    const req = Number(c.req);
+    const d1 = Number(v.toFixed(1));
+    const hidden = c.op === '>=' ? (v < req && d1 >= req) : (v > req && d1 <= req);
+    return hidden ? v.toFixed(2) : v.toFixed(1);
+  },
+
   // False-colour plot of one item on its floor → PNG data URL (null if nothing to draw).
   _plot(it, fl) {
     if (it.kind === 'sports') return typeof SportsCalc !== 'undefined' && it.res ? SportsCalc.plotPng(it.room, it.res, it.factor) : null;
@@ -361,6 +374,7 @@ const LightReport = {
       return yy + 2;
     };
     const f1 = (v, dp = 1) => v == null ? '-' : Number(v).toFixed(dp);
+    const ratioText = (c) => this._ratioText(c);
     const verdictColor = (v) => v === 'Pass' ? [46, 125, 50] : v === 'Fail' ? [179, 38, 30] : [120, 120, 120];
 
     // ── Title and summary ──
@@ -456,7 +470,7 @@ const LightReport = {
         y = heading('Results against the requirement', y, 40, 10);
         tbl({
           startY: y + 1, head: [['Quantity', 'Result', 'Requirement', 'Verdict']],
-          body: checks.map(c => [t(c.label), c.value == null ? '-' : (c.unit === ':1' ? (c.value >= 1e8 ? 'inf' : c.value.toFixed(0)) : c.value.toFixed(c.unit === 'lx' ? 1 : 2)) + (c.unit && c.unit !== ':1' ? ' ' + c.unit : c.unit === ':1' ? ':1' : ''),
+          body: checks.map(c => [t(c.label), c.value == null ? '-' : (c.unit === ':1' ? (c.value >= 1e8 ? 'inf' : ratioText(c)) : c.value.toFixed(c.unit === 'lx' ? 1 : 2)) + (c.unit && c.unit !== ':1' ? ' ' + c.unit : c.unit === ':1' ? ':1' : ''),
             `${c.op === '>=' ? '>=' : '<='} ${c.req}${c.unit === ':1' ? ':1' : c.unit ? ' ' + c.unit : ''}`, c.pass === true ? 'Pass' : c.pass === false ? 'Fail' : '-']),
           didParseCell: (d) => { if (d.section === 'body' && d.column.index === 3) d.cell.styles.textColor = verdictColor(d.cell.raw); },
         });
@@ -635,3 +649,5 @@ const LightReport = {
     doc.save(`${name}_lighting_report.pdf`);
   },
 };
+
+if (typeof module !== 'undefined' && module.exports) module.exports = LightReport;

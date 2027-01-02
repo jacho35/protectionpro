@@ -24,7 +24,14 @@ const RoadPlanOpt = {
   _res: null,
 
   // ─── Pure ──────────────────────────────────────────────────────────────
-  // Checks of one conflict area on an illuminance array: { pass, margin (worst value / requirement), v }
+  needsWiderSpacing(road) {
+    return (road.segments || []).some(s => s.strips.some(a =>
+      a.checks.some(c => c.key === 'EavMax' && !c.pass)));
+  },
+  // Design margin raises minima only; the EN P ceiling stays fixed.
+  withMargin(area, k) {
+    return area && { ...area, checks: area.checks.map(c => c.op === '<=' ? c : { ...c, req: c.req * k }) };
+  },
   score(E, checks) {
     const n = E.length;
     if (!n) return { pass: false, margin: 0, v: {} };
@@ -32,7 +39,11 @@ const RoadPlanOpt = {
     for (let i = 0; i < n; i++) { sum += E[i]; if (E[i] < min) min = E[i]; }
     const eav = sum / n, v = { Eav: eav, Emin: min, Uo: eav > 0 ? min / eav : 0 };
     let margin = Infinity;
-    for (const c of checks) margin = Math.min(margin, c.req > 0 ? (v[c.key] || 0) / c.req : Infinity);
+    for (const c of checks) {
+      const value = c.key === 'EavMax' ? eav : (v[c.key] || 0);
+      const ratio = c.op === '<=' ? c.req / value : (c.req > 0 ? value / c.req : Infinity);
+      margin = Math.min(margin, ratio);
+    }
     if (!checks.length) margin = 1;
     return { pass: margin >= 1 - 1e-9, margin, v };
   },
@@ -44,7 +55,7 @@ const RoadPlanOpt = {
     const E = new Float64Array(n);
     let best = null, bestFail = null;
     const sc0 = this.score(b, area.checks);
-    if (sc0.pass) return { set: [], ...sc0 };
+    if (sc0.pass || area.checks.some(c => c.key === 'EavMax' && sc0.v.Eav > c.req)) return { set: [], ...sc0 };
     const rec = (start, chosen, k) => {
       if (chosen.length === k) {
         for (let p = 0; p < n; p++) { let s = b[p]; for (const c of chosen) if (cols[c]) s += cols[c][p]; E[p] = s; }
@@ -194,7 +205,7 @@ const RoadPlanOpt = {
     const contrib = await API.request('/analysis/road-plan/contributions', 'POST', { ...base, luminaires: keptLums, candidates: lums });
     // a design margin: the junctions are chosen against the class requirements raised by marginPct
     const k = 1 + Math.max(0, +o.marginPct || 0) / 100;
-    const withMargin = a => a && ({ ...a, checks: a.checks.map(c => ({ ...c, req: c.req * k })) });
+    const withMargin = a => this.withMargin(a, k);
     const plainOf = X.juncs.map(j => contrib.areas.find(a => a.id === j.key)), areaOf = plainOf.map(withMargin);
     // the junction's set against the margin; one that cannot reach it is chosen against the class itself
     const choose = (am, ap, ids, baseArr) => { const b = this.bestSet(am, ids, o.maxN, baseArr); return b.pass || k === 1 ? b : this.bestSet(ap, ids, o.maxN, baseArr); };
@@ -210,17 +221,19 @@ const RoadPlanOpt = {
     // streets: the widest spacing per road that passes, by bisection with the real calculation
     const spacing = {}, lo = {}, hi = {};
     for (const r of X.roads) { lo[r.id] = o.minSpacing; hi[r.id] = o.maxSpacing; spacing[r.id] = o.maxSpacing; }
-    const roadPass = (res) => { const m = {}; for (const r of res.roads || []) m[r.id] = r.pass !== false; return m; };
+    // Overlit roads move the lower bound up just like passing ones. Only the
+    // final full calculation below determines compliance.
+    const widen = res => Object.fromEntries((res.roads || []).map(r => [r.id, r.pass !== false || this.needsWiderSpacing(r)]));
     // 1. streets: every road from the widest spacing down, by bisection with the real calculation
     progress('Spacing the road poles…');
     let res = await API.request('/analysis/road-plan', 'POST', this._payload(X, this._place(X, chosen, spacing, kept)));
-    let ok = roadPass(res);
-    const open = X.roads.filter(r => !ok[r.id]).map(r => r.id);
+    let wider = widen(res);
+    const open = X.roads.filter(r => !wider[r.id]).map(r => r.id);
     for (let it = 0; it < 7 && open.length; it++) {
       for (const id of open) spacing[id] = (lo[id] + hi[id]) / 2;
       res = await API.request('/analysis/road-plan', 'POST', this._payload(X, this._place(X, chosen, spacing, kept)));
-      ok = roadPass(res);
-      for (const id of open) { if (ok[id]) lo[id] = spacing[id]; else hi[id] = spacing[id]; }
+      wider = widen(res);
+      for (const id of open) { if (wider[id]) lo[id] = spacing[id]; else hi[id] = spacing[id]; }
     }
     for (const id of open) spacing[id] = Math.floor(lo[id] * 2) / 2;
     let placed = this._place(X, chosen, spacing, kept);
@@ -285,7 +298,7 @@ const RoadPlanOpt = {
       <div class="rl-form rp-opt-form">
         <label>Widest spacing to try<span class="sl-unit"><input type="number" min="10" max="200" step="5" data-ro="maxSpacing" value="${escHtml(o.maxSpacing)}"> m</span></label>
         <label>At most, poles per junction<input type="number" min="1" max="6" step="1" data-ro="maxN" value="${escHtml(o.maxN)}"></label>
-        <label title="Choose the junction poles to pass by this much (Ē and Uo / Emin above the class by this percentage)">Junction margin<span class="sl-unit"><input type="number" min="0" max="50" step="1" data-ro="marginPct" value="${escHtml(o.marginPct)}"> %</span></label>
+        <label title="Choose the junction poles to pass by this much (Ē and Uo / Emin above class minima by this percentage; EN P maximum unchanged)">Junction margin<span class="sl-unit"><input type="number" min="0" max="50" step="1" data-ro="marginPct" value="${escHtml(o.marginPct)}"> %</span></label>
         <label class="rl-inline"><input type="checkbox" data-ro="keepMoved"${o.keepMoved ? ' checked' : ''}> Keep poles I moved (they count as placed)</label>
       </div>`;
   },

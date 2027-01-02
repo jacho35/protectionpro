@@ -468,13 +468,7 @@ def evaluate(des: _Design, S: float, full: bool = True, stop_on_fail: bool = Fal
                 _chk("Uo", "Uo", res["UoE"], req["Uo"], ">=", ""),
             ]
         elif fam == "P":
-            req = P_CLASSES[sec["cls"]]
-            res["checks"] = [
-                _chk("Eav", "Ē", e_av, req["Eav"], ">=", "lx"),
-                _chk("Emin", "Emin", res["Emin"], req["Emin"], ">=", "lx"),
-            ]
-            if e_av > 1.5 * req["Eav"]:
-                res["note"] = f"Ē is more than 1.5 × the {sec['cls']} value — over-lit (EN 13201-2 advises ≤ 1.5 ×)"
+            res["checks"] = _p_checks(sec["cls"], e_av, res["Emin"], e_av)
         elif fam == "M":
             res["note"] = "M classes apply to a carriageway — this strip is not checked"
         if res["checks"]:
@@ -723,6 +717,19 @@ def _edge_ratio(des, sec, xs, lum):
     return min(s["REI"] for s in sides), sides
 
 
+def _p_spec(cls):
+    # EN 13201-2 Table 3 footnote a limits each field's maintained average, not its brightest point.
+    req = P_CLASSES[cls]
+    return [("Eav", "Ē", req["Eav"], ">=", "lx"),
+            ("Emin", "Emin", req["Emin"], ">=", "lx"),
+            ("EavMax", "Ē (upper limit)", 1.5 * req["Eav"], "<=", "lx")]
+
+
+def _p_checks(cls, eav, emin, peak_average):
+    values = {"Eav": eav, "Emin": emin, "EavMax": peak_average}
+    return [_chk(k, label, values[k], req, op, unit) for k, label, req, op, unit in _p_spec(cls)]
+
+
 def _chk(key, label, value, req, op, unit):
     ok = value >= req - 1e-9 if op == ">=" else value <= req + 1e-9
     return {"key": key, "label": label, "value": round(float(value), 4) if math.isfinite(value) else None,
@@ -793,6 +800,21 @@ def _largest_passing(des, grid):
     """Largest passing spacing on `grid` (ascending). Bisects assuming pass(S)
     falls with S, then checks the next two steps above the boundary so a small
     non-monotonic bump is not missed."""
+    # EN P can fail at both ends. Bisect on the minima, but only return a
+    # spacing that also passed the upper limit in every strip.
+    if any(sec["family"] == "P" for sec in des.sections):
+        lo, hi, best = 0, len(grid) - 1, None
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            r = evaluate(des, grid[mid], full=False)
+            if r["pass"]:
+                best = mid
+            if all(c["pass"] or c["key"] == "EavMax" for a in r["areas"] for c in a["checks"]):
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        return best
+
     def ok(i):
         return evaluate(des, grid[i], full=False, stop_on_fail=True)["pass"]
     if not ok(0):

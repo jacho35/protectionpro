@@ -89,7 +89,7 @@ const DBSchedule = {
     { g: 'mtr', label: 'Metering', keys: ['meter'] },
     { g: 'dev', label: 'Device', keys: ['poles', 'phase', 'curve'] },
     { g: 'el',  label: 'Earth leakage', keys: ['el_group', 'leakage_ma'] },
-    { g: 'cab', label: 'Cable', keys: ['cable_mm2', 'ecc_mm2', 'cable_m'] },
+    { g: 'cab', label: 'Cable', keys: ['cable_mm2', 'ecc_mm2', 'ecc_construction', 'cable_m'] },
     { g: 'dem', label: 'Demand', keys: ['demand_factor', 'power_factor'] },
     { g: 'con', label: 'Conduit', keys: ['conduit_tag', 'conduit_type', 'conduit_size', 'conduit_n', 'conduit_fill', 'conduit_check'] },
   ],
@@ -668,8 +668,9 @@ const DBSchedule = {
     let n = 0;
     for (const c of (comp.props.circuits || [])) {
       if (c.ecc_mm2 != null && c.ecc_mm2 !== '' && Number(c.ecc_mm2) > 0) continue;
-      const req = this.eccRequiredMm2(c.cable_mm2);
-      if (req != null) { c.ecc_mm2 = req; n++; }
+      const flexible = comp.props.way_install?.standard !== 'iec' && c.ecc_construction === 'flexible';
+      const req = flexible ? Number(c.cable_mm2) : this.eccRequiredMm2(c.cable_mm2);
+      if (Number.isFinite(req) && req > 0) { c.ecc_mm2 = req; n++; }
     }
     return n;
   },
@@ -1147,12 +1148,15 @@ Z = R·cos φ + X·sin φ = ${n(k.r_hot_per_km, 3)} × ${n(k.pf, 2)} + ${n(k.x_p
         ? `ΔU = √3 × Ib × L × Z = √3 × ${n(row.ib_a)} × ${g(L)} km × ${n(k.z_eff_per_km, 4)} = ${n(row.vd_v, 3)} V
 ΔU% = ΔU / U × 100 = ${n(row.vd_v, 3)} / ${n(k.v_ll, 1)} × 100 = ${n(row.vd_pct, 3)} %`
         : `ΔU = 2 × Ib × L × Z = 2 × ${n(row.ib_a)} × ${g(L)} km × ${n(k.z_eff_per_km, 4)} = ${n(row.vd_v, 3)} V   (phase + neutral)
-ΔU% = ΔU / U0 × 100 = ${n(row.vd_v, 3)} / ${n(k.v_ph, 1)} × 100 = ${n(row.vd_pct, 3)} %`);
+ΔU% = ΔU / U0 × 100 = ${n(row.vd_v, 3)} / ${n(row.vd_base_v, 1)} × 100 = ${n(row.vd_pct, 3)} %`);
       vd += row.vd_upstream_pct != null
         ? `\n\nUpstream (load flow, origin '${row.vd_origin || '—'}' → this board) = ${n(row.vd_upstream_pct, 3)} %
 Total = ${n(row.vd_pct, 3)} + ${n(row.vd_upstream_pct, 3)} = ${n(row.vd_total_pct, 3)} %`
         : `\n\nUpstream drop not included — no load-flow voltage for this board (run Load Flow, or wire the board on the SLD).`;
-      vd += `\nLimit: ${n(row.vd_limit_pct, 1)} % (${k.lighting ? 'lighting' : 'other uses'}, ${k.supply} supply — IEC 60364-5-52 Table G.52.1)`;
+      const vdLimitNote = row.standard === 'sans'
+        ? 'SANS 10142-1 6.2.7.1'
+        : `${k.supply} supply — IEC 60364-5-52 Table G.52.1`;
+      vd += `\nLimit: ${n(row.vd_limit_pct, 1)} % (${k.lighting ? 'lighting' : 'other uses'}, ${vdLimitNote})`;
     }
 
     // 4. Earth-fault loop
@@ -1174,7 +1178,17 @@ Magnetic trip: If ${row.ief_a >= row.ia_a ? '≥' : '<'} Ia  →  disconnection 
 
     // 5. ECC
     const s = Number(row.cable_mm2) || 0;
-    let ecc = `Table 54.7: phase ${g(s)} mm² → ${s <= 16 ? 'S' : s <= 35 ? '16 mm²' : 'S/2'} = ${g(row.ecc_required_mm2)} mm²`;
+    let ecc;
+    if (row.standard === 'sans') {
+      const cons = row.ecc_construction || 'unknown';
+      ecc = `SANS 10142-1 6.12.1.1 — construction: ${cons}`;
+      if (cons === 'separate') ecc += `\nTable 6.25 minimum: ${g(row.ecc_required_mm2)} mm² (same metal), max length ${row.ecc_max_m != null ? g(row.ecc_max_m) + ' m' : 'not established'}`;
+      else if (cons === 'flexible') ecc += `\n6.12.1.1(c): same as largest phase = ${g(row.ecc_required_mm2)} mm²`;
+      else if (cons === 'integral') ecc += `\n6.12.1.1(b): the applicable cable standard applies`;
+      else ecc += `\nNot established — select a construction to grade the ECC`;
+    } else {
+      ecc = `Table 54.7: phase ${g(s)} mm² → ${s <= 16 ? 'S' : s <= 35 ? '16 mm²' : 'S/2'} = ${g(row.ecc_required_mm2)} mm²`;
+    }
     ecc += `\nInstalled: ${row.ecc_mm2 != null ? g(row.ecc_mm2) + ' mm²' : 'not entered — smallest compliant assumed: ' + g(row.ecc_assumed_mm2) + ' mm²'}`;
     if (k.i_adiabatic_a != null && k.t_adiabatic_s != null) {
       ecc += `\n\nAdiabatic (§543.1.2): S = √(I²t) / k
@@ -1461,6 +1475,9 @@ Magnetic trip: If ${row.ief_a >= row.ia_a ? '≥' : '<'} Ia  →  disconnection 
     if (k === 'cable_mm2') { c.cable_locked = true; delete c.cable_by; }
     if (k === 'ecc_mm2') {
       c[k] = String(v).trim() === '' ? null : (parseFloat(v) || 0);
+    } else if (k === 'ecc_construction') {
+      const t = String(v).trim();
+      c[k] = t === '' ? null : t;
     } else if (NUMERIC_KEYS.has(k)) {
       c[k] = parseFloat(v) || 0;
     } else {
@@ -1653,6 +1670,7 @@ Magnetic trip: If ${row.ief_a >= row.ia_a ? '≥' : '<'} Ia  →  disconnection 
         ${sumCell(c, 'el')}
         <td data-label="Cable mm²" data-grp="cab" class="db-cab-cell"><input type="text" inputmode="decimal" list="db-mm2-datalist" data-k="cable_mm2" value="${escHtml(c.cable_mm2 ?? 2.5)}" style="width:76px"${lock(c, 'cable_mm2') || ' title="Live conductor size. Type to filter the IEC preferred sizes, or enter any value — a typed size is locked against Size cables. Type auto for the smallest size that passes the circuit check."'}>${sldTag(c, 'cable_mm2') || CableSize.cellTag(c)}</td>
         <td data-label="ECC mm²" data-grp="cab"><input type="text" inputmode="decimal" list="db-mm2-datalist" data-k="ecc_mm2" value="${c.ecc_mm2 == null ? '' : escHtml(c.ecc_mm2)}" style="width:76px" placeholder="auto" title="Earth continuity conductor. Type to filter the IEC preferred sizes. Leave blank and the check assumes the smallest compliant size (Table 54.7 or the IEC 60364-5-54 §543.1.2 adiabatic check), warning when a twin-and-earth CPC would fail."></td>
+        <td data-label="ECC const." data-grp="cab"><select data-k="ecc_construction"${lock(c, 'ecc_construction')} title="How the ECC is formed (SANS 10142-1 6.12.1.1). Separate: Table 6.25 minimum area + the length limit. Integral: the cable's own core per its standard. Flexible: same area as the largest phase. Leave blank when not established."><option value=""${!c.ecc_construction ? ' selected' : ''}>— unknown</option><option value="separate"${c.ecc_construction === 'separate' ? ' selected' : ''}>Separate</option><option value="integral"${c.ecc_construction === 'integral' ? ' selected' : ''}>Integral (cable)</option><option value="flexible"${c.ecc_construction === 'flexible' ? ' selected' : ''}>Flexible (same)</option></select></td>
         <td data-label="Len (m)" data-grp="cab"><input type="number" data-k="cable_m" value="${escHtml(c.cable_m ?? 10)}" min="0" step="1" style="width:68px">${sldTag(c, 'cable_m')}</td>
         ${sumCell(c, 'cab')}
         <td data-label="DF" data-grp="dem"><input type="number" data-k="demand_factor" value="${escHtml(c.demand_factor ?? 1)}" min="0" max="1" step="0.05" style="width:64px"></td>
@@ -1748,7 +1766,7 @@ Magnetic trip: If ${row.ief_a >= row.ia_a ? '≥' : '<'} Ia  →  disconnection 
         ${DBSections.tabsHTML(comp)}
         <button class="btn-small" id="db-add-row" title="Add an empty way">+ Add way</button>
         <button class="btn-small" id="db-auto-balance" title="Reassign single-phase ways across R/W/B for best balance (3-phase ways untouched)">Auto balance</button>
-        <button class="btn-small" id="db-fill-ecc" title="Set every blank ECC to the IEC 60364-5-54 Table 54.7 minimum for its live conductor">Fill ECC</button>
+        <button class="btn-small" id="db-fill-ecc" title="Fill blank ECC sizes. SANS flexible cables use the full phase size. Check circuits to verify.">Fill ECC</button>
         <button class="btn-small" id="db-set-maker" title="Set every breaker to one manufacturer — a range and curve per circuit type (lighting, sockets, fixed appliances, motors), previewed before anything changes">Set manufacturer…</button>
         <button class="btn-small" id="db-size-cables" title="Pick the smallest cable for each way that passes the circuit check — current, volt drop, earth loop and I²t — with a preview before anything changes">Size cables</button>
         <span class="db-tools-end">
@@ -1781,7 +1799,8 @@ Magnetic trip: If ${row.ief_a >= row.ia_a ? '≥' : '<'} Ia  →  disconnection 
             <th data-grp="el" title="Standing earth leakage of the way's devices (mA). Cable insulation leakage is added automatically from the length.">Leak (mA)</th>
             <th class="db-grp-sum" data-sum="el">Group · mA</th>
             <th data-grp="cab">Cable mm²</th>
-            <th data-grp="cab" title="Earth continuity conductor size. Blank = the IEC 60364-5-54 Table 54.7 minimum for the live conductor.">ECC mm²</th>
+            <th data-grp="cab" title="Earth continuity conductor size. Leave blank to use the circuit checker’s assumed size.">ECC mm²</th>
+            <th data-grp="cab" title="How the ECC is formed (SANS 10142-1 6.12.1.1). Separate uses Table 6.25 + the length limit; integral uses the cable standard; flexible matches the phase. Unknown is not credited as a pass.">ECC const.</th>
             <th data-grp="cab">Len (m)</th>
             <th class="db-grp-sum" data-sum="cab">Live / ECC · Len</th>
             <th data-grp="dem">DF</th>
@@ -1796,8 +1815,8 @@ Magnetic trip: If ${row.ief_a >= row.ia_a ? '≥' : '<'} Ia  →  disconnection 
             <th class="db-grp-sum" data-sum="con">Tag · Type · Size · Fill</th>
             <th class="db-fla-h" title="Full-load current — the connected load (Load VA) at this way's own voltage, WITHOUT the demand factor. This is what the circuit draws with everything on it running. Hover a cell for the diversified design current Ib the cable check is graded against.">FLA (A)</th>
             <th class="db-res-h" data-res="iz" title="Derated current-carrying capacity Iz (IEC 60364-5-52) — compared against the breaker rating In, since SANS 10142-1 / IEC 60364-433 requires Ib ≤ In ≤ Iz. Tooltip also carries the earth-loop (Zs) verdict.">Iz (A)</th>
-            <th class="db-res-h" data-res="vd" title="Voltage drop over this way's own length, plus upstream drop when Load Flow has been run. SANS 10142-1 Cl. 6.6: 5 % total, 3 % for lighting.">%VD</th>
-            <th class="db-res-h" data-res="ecc" title="Earth continuity conductor verdict against IEC 60364-5-54 Table 54.7. '&lt;n&gt; min' means no ECC is specified and the table minimum is assumed.">ECC ✓</th>
+            <th class="db-res-h" data-res="vd" title="Voltage drop over this way's own length, plus upstream drop when Load Flow has been run. SANS 10142-1 Cl. 6.2.7.1: 5 % from the point of control.">%VD</th>
+            <th class="db-res-h" data-res="ecc" title="Earth continuity conductor verdict for the selected standard and construction. '&lt;n&gt; min' means no ECC is specified and the table minimum is assumed.">ECC ✓</th>
             <th class="db-res-h" title="Coordination of the way's breaker with the devices above it: discrimination, cable I²t protection and breaking capacity. Needs the circuit check; click a cell for the mini TCC.">Coord</th>
             <th></th>
           </tr></thead>
@@ -1962,7 +1981,7 @@ Magnetic trip: If ${row.ief_a >= row.ia_a ? '≥' : '<'} Ia  →  disconnection 
       this.render();
       this._notifyEdited();
       this._status(n > 0
-        ? `Set the Table 54.7 minimum ECC on ${n} way(s).`
+        ? `Filled the ECC on ${n} way(s).`
         : 'Every way already has an ECC size.');
     });
     this.body.querySelector('#db-size-cables').addEventListener('click', () => CableSize.open(comp));
@@ -2053,7 +2072,7 @@ Magnetic trip: If ${row.ief_a >= row.ia_a ? '≥' : '<'} Ia  →  disconnection 
     // copy, fill-down, no number stepping. Column order is the VISUAL order of
     // the [data-k] cells, which NAV_COLS mirrors for pasted blocks.
     const NAV_COLS = ['way', ...(DBSections.has(comp) ? ['section'] : []), 'description', 'breaker_a', 'device', 'load_va', 'contactor', 'meter', 'poles', 'phase',
-      'curve', 'el_group', 'leakage_ma', 'cable_mm2', 'ecc_mm2', 'cable_m',
+      'curve', 'el_group', 'leakage_ma', 'cable_mm2', 'ecc_mm2', 'ecc_construction', 'cable_m',
       'demand_factor', 'power_factor', 'conduit_tag', 'conduit_type', 'conduit_size'];
     this._focusCell = (row, k) => {
       const el = this.body.querySelector(`#db-rows tr[data-idx="${row}"] [data-k="${k}"]`);

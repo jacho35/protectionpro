@@ -56,6 +56,8 @@ def _board_project(ways, board_props=None, wired=True, base_mva=100.0):
     """Utility -> 11 kV bus -> Dyn11 transformer -> 400 V bus -> board."""
     props = {"name": "DB-1", "voltage_kv": 0.4, "circuits": ways}
     props.update(board_props or {})
+    # This suite and its shared helpers exercise the IEC design rules.
+    props.setdefault("way_install", {}).setdefault("standard", "iec")
     comps = [_comp("db-1", "distribution_board", props)]
     wires = []
     if wired:

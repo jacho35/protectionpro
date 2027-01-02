@@ -60,6 +60,58 @@ class TestPropose:
         f = propose_fixes(_project(), [{"key": "k", "kind": "mystery"}])[0]
         assert f["fix"] is None
 
+    def test_ecc_only_change_is_proposed(self):
+        # B3: a separate ECC smaller than its phase fails, but the phase itself is
+        # already the smallest that passes — the fix is an ECC change, not "nothing".
+        ways = [_way(id="w1", way="1", breaker_a=20, load_va=2000, cable_m=20,
+                     cable_mm2=2.5, ecc_mm2=1.5, ecc_construction="separate")]
+        p = _board_project(ways, board_props={"way_install": {"standard": "sans"}})
+        rows = {r["way_id"]: r for r in run_db_circuit_check(p)["ways"]}
+        assert rows["w1"]["ecc_status"] == "fail"
+        f = propose_fixes(p, [_issue("w1")])[0]
+        assert f["fix"] is True
+        assert all(ch["field"] != "cable_mm2" for ch in f["changes"])
+        ecc = next(ch for ch in f["changes"] if ch["field"] == "ecc_mm2")
+        assert (ecc["from"], ecc["to"]) == (1.5, 2.5)
+
+    def test_ecc_kept_phase_proposes_the_installed_phase_size(self):
+        # B3a: a 4 mm² phase with a separate ECC below the Table 6.25 minimum
+        # fails; the fix keeps the 4 mm² phase and sizes the ECC for it
+        # (4 mm²), not for the smaller size the sizer would down-size to.
+        ways = [_way(id="w1", way="1", breaker_a=20, load_va=2000, cable_m=20,
+                     cable_mm2=4, ecc_mm2=2.5, ecc_construction="separate")]
+        p = _board_project(ways, board_props={"way_install": {"standard": "sans"}})
+        rows = {r["way_id"]: r for r in run_db_circuit_check(p)["ways"]}
+        assert rows["w1"]["ecc_status"] == "fail"
+        f = propose_fixes(p, [_issue("w1")])[0]
+        assert f["fix"] is True and f["clears"] is True
+        assert all(ch["field"] != "cable_mm2" for ch in f["changes"])
+        ecc = next(ch for ch in f["changes"] if ch["field"] == "ecc_mm2")
+        assert (ecc["from"], ecc["to"]) == (2.5, 4.0)
+
+    def test_ecc_only_change_that_does_not_clear_is_not_proposed(self, monkeypatch):
+        # B3a: an ECC-only change that leaves the way failing is never proposed.
+        ways = [_way(id="w1", way="1", breaker_a=20, load_va=2000, cable_m=20,
+                     cable_mm2=4, ecc_mm2=2.5, ecc_construction="separate")]
+        p = _board_project(ways, board_props={"way_install": {"standard": "sans"}})
+        import backend.analysis.fixes as fixes
+        real_rows = fixes._rows
+
+        def patched(project):
+            rows = real_rows(project)
+            out = {}
+            for k, r in rows.items():
+                r = dict(r)
+                if r.get("ecc_status") == "pass":
+                    r["ecc_status"] = "fail"
+                out[k] = r
+            return out
+
+        monkeypatch.setattr(fixes, "_rows", patched)
+        f = propose_fixes(p, [_issue("w1")])[0]
+        assert f["fix"] is None
+        assert "clear" in f["reason"].lower()
+
 
 class TestLadder:
     def _tx(self, **kw):
@@ -129,3 +181,31 @@ class TestFixAll:
                                 w[ch["field"]] = ch["to"]
         rows = {x["way_id"]: x for x in run_db_circuit_check(trial)["ways"]}
         assert rows["w1"]["coordination_status"] != "fail"
+
+
+    def test_ecc_only_when_circuit_needs_larger_than_size_limit(self):
+        # B3d: the sizer stops at its default 16 mm2, but the installed 25 mm2
+        # phase already passes current; only the separate ECC is undersized.
+        # The Fixes tool must keep the phase and correct the ECC, not give up.
+        from backend.analysis.db_circuit_check import size_db_cables
+        ways = [_way(id="w1", way="1", breaker_a=80, load_va=2000, cable_m=20,
+                     cable_mm2=25, ecc_mm2=10, ecc_construction="separate")]
+        p = _board_project(ways, board_props={"way_install": {"standard": "sans"}})
+        sized = size_db_cables(p, "db-1", way_ids=["w1"], max_mm2=16.0)
+        assert sized["ways"][0]["proposed_mm2"] is None
+        f = propose_fixes(p, [_issue("w1")])[0]
+        assert f["fix"] is True and f["clears"] is True
+        assert all(ch["field"] != "cable_mm2" for ch in f["changes"])
+        ecc = next(ch for ch in f["changes"] if ch["field"] == "ecc_mm2")
+        assert (ecc["from"], ecc["to"]) == (10, 16.0)  # Table 6.25 for 25 mm2 phase
+
+    def test_ecc_kept_phase_rounds_to_stock_size(self):
+        # Nonblocking: a 95 mm2 separate ECC needs 47.5 mm2 (Table 6.25), which
+        # must round up to the 50 mm2 stock size, not be proposed as 47.5.
+        ways = [_way(id="w1", way="1", breaker_a=63, load_va=2000, cable_m=20,
+                     cable_mm2=95, ecc_mm2=35, ecc_construction="separate")]
+        p = _board_project(ways, board_props={"way_install": {"standard": "sans"}})
+        f = propose_fixes(p, [_issue("w1")])[0]
+        assert f["fix"] is True
+        ecc = next(ch for ch in f["changes"] if ch["field"] == "ecc_mm2")
+        assert ecc["to"] == 50.0

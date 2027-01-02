@@ -51,7 +51,7 @@ const RL_CLASS_REQ = {
   M3: 'L̄ ≥ 1.00 cd/m², Uo ≥ 0.40, Ul ≥ 0.60, TI ≤ 15 %, REI ≥ 0.30', M4: 'L̄ ≥ 0.75 cd/m², Uo ≥ 0.40, Ul ≥ 0.60, TI ≤ 15 %, REI ≥ 0.30',
   M5: 'L̄ ≥ 0.50 cd/m², Uo ≥ 0.35, Ul ≥ 0.40, TI ≤ 15 %, REI ≥ 0.30', M6: 'L̄ ≥ 0.30 cd/m², Uo ≥ 0.35, Ul ≥ 0.40, TI ≤ 20 %, REI ≥ 0.30',
   C0: 'Ē ≥ 50 lx, Uo ≥ 0.40', C1: 'Ē ≥ 30 lx, Uo ≥ 0.40', C2: 'Ē ≥ 20 lx, Uo ≥ 0.40', C3: 'Ē ≥ 15 lx, Uo ≥ 0.40', C4: 'Ē ≥ 10 lx, Uo ≥ 0.40', C5: 'Ē ≥ 7.5 lx, Uo ≥ 0.40',
-  P1: 'Ē ≥ 15 lx, Emin ≥ 3.0 lx', P2: 'Ē ≥ 10 lx, Emin ≥ 2.0 lx', P3: 'Ē ≥ 7.5 lx, Emin ≥ 1.5 lx', P4: 'Ē ≥ 5.0 lx, Emin ≥ 1.0 lx', P5: 'Ē ≥ 3.0 lx, Emin ≥ 0.6 lx', P6: 'Ē ≥ 2.0 lx, Emin ≥ 0.4 lx',
+  P1: '15 ≤ Ē ≤ 22.5 lx, Emin ≥ 3.0 lx', P2: '10 ≤ Ē ≤ 15 lx, Emin ≥ 2.0 lx', P3: '7.5 ≤ Ē ≤ 11.25 lx, Emin ≥ 1.5 lx', P4: '5.0 ≤ Ē ≤ 7.5 lx, Emin ≥ 1.0 lx', P5: '3.0 ≤ Ē ≤ 4.5 lx, Emin ≥ 0.6 lx', P6: '2.0 ≤ Ē ≤ 3 lx, Emin ≥ 0.4 lx',
 };
 const RL_CLASS_FAMILY = {
   M: 'Traffic routes (motorised traffic at moderate to high speed) — rated on road-surface luminance. M1 is the most demanding, M6 the least.',

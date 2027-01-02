@@ -513,6 +513,8 @@ UI/UX workflow review of 2026-11-01 (`reviews/ux-workflow-review/`): 22 PRs in s
 
 ## Completed
 
+- **Circuit and lighting checks:** separate ECC area and route length, SANS voltage drop and small PVC protection, wide escape strips, high-risk 5 m comparison and EN P-class maximum average.
+
 - **Calculation accuracy review:** explicit erf A/kVA is fixed maximum demand on the assigned phase. Feeders containing overrides use the worst phase in both methods. Empirical feeders without overrides retain the equivalent current. Correct minisub phase vectors, DC source/load lead handling (explicit bus required for a tee), partial intervals, board limits, cable fallback, two-layer soil convergence, motor slip, battery energy limits, isolator rounding, perimeter thresholds and Relux counts.
 
 - **2.877** Building presentation: eye-level walkthrough, saved views, materials, shadows and high-resolution image export.

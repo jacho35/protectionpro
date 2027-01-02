@@ -316,6 +316,12 @@ export const SETUPS = {
     await page.waitForSelector('#db-bulk-bar .db-bulk');
   } },
 
+  'schedule-limits': { run: async (page, h) => {
+    await grid({ sections: false })(page, h);
+    await page.click('#sch-install-edit');
+    await page.waitForSelector('#sch-install', { state: 'visible' });
+  } },
+
   'schedule-checked': { run: async (page, h) => {
     await grid({ sections: false })(page, h);
     await page.click('#sch-install-edit');

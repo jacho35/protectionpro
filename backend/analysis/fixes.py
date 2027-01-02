@@ -21,6 +21,7 @@ Issue kinds
 """
 
 from .db_circuit_check import run_db_circuit_check, size_db_cables
+from .iec_60364_tables import round_up_to_standard
 
 CHECKS = ("coordination_status", "vd_status", "ecc_status", "zs_status", "ampacity_status")
 
@@ -66,7 +67,17 @@ def _db_way_fixes(project, issues, before):
     for iss in issues:
         by_board.setdefault(iss["board_id"], []).append(iss)
     for board_id, group in by_board.items():
-        sized = size_db_cables(project, board_id, way_ids=[i["way_id"] for i in group])
+        installed_max = 16.0
+        for i in group:
+            _, w = _way_of(project, board_id, i["way_id"])
+            if w is not None:
+                try:
+                    installed_max = max(installed_max, float(w.get("cable_mm2") or 0))
+                except (TypeError, ValueError):
+                    pass
+        sized = size_db_cables(project, board_id,
+                               way_ids=[i["way_id"] for i in group],
+                               max_mm2=installed_max)
         entries = {e["way_id"]: e for e in sized["ways"]}
         for iss in group:
             e = entries.get(iss["way_id"])
@@ -83,27 +94,57 @@ def _db_way_fixes(project, issues, before):
                             (f"No cable up to the size limit passes; it would need {need} mm²." if need
                              else "No cable size passes. Check the breaker, the run length or the supply.")})
                 continue
-            if cur is not None and prop <= cur + 1e-9:
+            phase_up = cur is None or prop > cur + 1e-9
+            row = before.get((board_id, iss["way_id"]))
+            # The ECC to propose: with an enlarged phase, the stock ECC for the
+            # new size; with a kept phase, the minimum for the INSTALLED size.
+            # The sizer returns the ECC for the smallest passing size, which can
+            # be smaller than what is installed — fixes never down-size the
+            # phase, so the ECC must suit the conductor already there.
+            req = (row or {}).get("ecc_required_mm2")
+            ecc = e.get("ecc_mm2") if phase_up else (round_up_to_standard(req) if req else None)
+            cur_ecc = way.get("ecc_mm2")
+            has_cur_ecc = cur_ecc not in (None, "", 0)
+            try:
+                cur_ecc_num = float(cur_ecc) if has_cur_ecc else 0.0
+            except (TypeError, ValueError):
+                cur_ecc_num = 0.0
+            ecc_short = bool(ecc) and cur_ecc_num < float(ecc) - 1e-9
+            # Propose an ECC change when the proposed ECC is larger than the
+            # installed one AND (the phase is enlarging too — a blank ECC is then
+            # filled in — OR an ECC is actually installed and undersized). A blank
+            # ECC on an unchanged phase is "info", not a failure, so it is not
+            # auto-filled.
+            ecc_change = ecc_short and (phase_up or has_cur_ecc)
+            if not phase_up and not ecc_change:
                 out.append({**base, "fix": None,
                             "reason": "The cable is not what fails; change the breaker, the load or the run."})
                 continue
-            changes = [{"target": {"kind": "db_way", "board_id": board_id, "way_id": iss["way_id"]},
-                        "field": "cable_mm2", "from": cur, "to": prop,
-                        "label": f"{way.get('description') or 'Way ' + str(way.get('way'))} cable"}]
-            ecc = e.get("ecc_mm2")
-            if ecc and (not way.get("ecc_mm2") or float(way.get("ecc_mm2")) < ecc):
-                changes.append({"target": changes[0]["target"], "field": "ecc_mm2",
-                                "from": way.get("ecc_mm2"), "to": ecc,
+            target = {"kind": "db_way", "board_id": board_id, "way_id": iss["way_id"]}
+            changes = []
+            if phase_up:
+                changes.append({"target": target, "field": "cable_mm2", "from": cur, "to": prop,
+                                "label": f"{way.get('description') or 'Way ' + str(way.get('way'))} cable"})
+            if ecc_change:
+                changes.append({"target": target, "field": "ecc_mm2",
+                                "from": cur_ecc, "to": ecc,
                                 "label": "earth conductor"})
             trial = project.model_copy(deep=True)
             _apply_changes(trial, changes)
             after = _rows(trial).get((board_id, iss["way_id"]))
-            row = before.get((board_id, iss["way_id"]))
+            clears = bool(after) and not _failing(after)
+            # An ECC-only change (phase kept) must actually clear the failure; a
+            # corrected ECC that still fails is not a fix and is never proposed.
+            if not phase_up and not clears:
+                out.append({**base, "fix": None,
+                            "reason": "An ECC change alone does not clear the failure; change the breaker, the load or the run."})
+                continue
             out.append({**base, "manual": bool(way.get("cable_locked")), "changes": changes,
-                        "label": f"Cable {cur} → {prop} mm²", "governed_by": e.get("governed_by"),
+                        "label": f"Cable {cur} → {prop} mm²" if phase_up else f"ECC {cur_ecc} → {ecc} mm²",
+                        "governed_by": e.get("governed_by"),
                         "before": _summary(row) if row else None,
                         "after": _summary(after) if after else None,
-                        "clears": bool(after) and not _failing(after), "fix": True})
+                        "clears": clears, "fix": True})
     return out
 
 

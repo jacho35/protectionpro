@@ -67,9 +67,17 @@ const EmergCalc = {
         luminaires: pick(els, h), bounds }, missing };
     }
     const R = RoomLighting.read(room);
+    const task = {};
+    if (R.emerg === 'highrisk' && RoomLighting.standard() === 'SANS') {
+      const { x, y, width, depth } = room.emergencyTask || {};
+      if ([x, y, width, depth].every(Number.isFinite)) {
+        task.taskPoint = [Math.min(...room.points.map(p => p.x)) * f + x, -Math.min(...room.points.map(p => p.y)) * f - y];
+        task.taskSize = [width, depth];
+      }
+    }
     const els = pm.elements.filter(el => this._isEm(el) && PlanEngine._pointInPoly({ x: el.x, y: el.y }, room.points));
     return { req: { id: room.id, name: room.name, standard: RoomLighting.standard(), type: R.emerg === 'highrisk' ? 'highrisk' : 'open', polygon: room.points.map(p => [p.x * f, -p.y * f]),
-      taskE: R.em, mf: R.mf, gridStep: R.grid > 0 ? R.grid : undefined, luminaires: pick(els, R.ceilH), bounds: room.points.map(p => [p.x * f, -p.y * f]) }, missing };
+      ...task, taskE: R.em, mf: R.mf, gridStep: R.grid > 0 ? R.grid : undefined, luminaires: pick(els, R.ceilH), bounds: room.points.map(p => [p.x * f, -p.y * f]) }, missing };
   },
 
   readRoute(room) {
@@ -113,20 +121,20 @@ const EmergCalc = {
       RoomCalc.fail('Emergency lighting check failed: ' + (e && e.message ? e.message : e));
       return;
     } finally { RoomCalc.busy(false); }
-    let pass = 0, fail = 0;
+    let pass = 0, fail = 0, incomplete = 0;
     for (const r of out.items) {
-      if (r.error) { UI.toast(`${r.name}: ${r.error}`, 'warn', 6000); continue; }
+      if (r.error) { delete RoomCalc.results['em:' + r.id]; incomplete++; UI.toast(`${r.name}: ${r.error}`, 'warn', 6000); continue; }
       RoomCalc.results['em:' + r.id] = { res: r, sig: sigs.get(r.id) || '' };
-      if (r.pass) pass++; else fail++;
+      if (r.pass == null) incomplete++; else if (r.pass) pass++; else fail++;
     }
-    if (!RoomCalc.quiet) UI.toast(`Emergency lighting: ${pass} pass, ${fail} fail.`, fail ? 'warn' : 'success', 5000);
+    if (!RoomCalc.quiet) UI.toast(`Emergency lighting: ${pass} pass, ${fail} fail, ${incomplete} incomplete.`, fail || incomplete ? 'warn' : 'success', 5000);
     PlanEngine.requestDraw({ fg: true });
     PlanMarkup.refreshProps();
   },
 
   _fmt(c) {
     if (c.value == null) return '—';
-    return c.unit === ':1' ? (c.value >= 1e8 ? '∞' : c.value.toFixed(0)) : c.value.toFixed(2);
+    return c.unit === ':1' ? (c.value >= 1e8 ? '∞' : c.value.toFixed(1)) : c.value.toFixed(2);
   },
 
   resultHtml(room, label) {
@@ -141,9 +149,19 @@ const EmergCalc = {
         <td style="color:${col};font-weight:600">${c.pass === true ? 'Pass' : c.pass === false ? 'Fail' : '—'}</td></tr>`;
     }).join('');
     return `<div style="margin-top:6px">${cur ? '' : '<div style="color:#8a5a00;font-size:12px;margin-bottom:4px">Out of date.</div>'}
+      ${res.detail ? `<div style="font-size:12px">${escHtml(res.detail)}</div>` : ''}
       <table style="width:100%;font-size:12px;border-collapse:collapse"><tbody>${rows}</tbody></table>
       <div style="font-size:12px;color:var(--text-muted);margin:4px 0">${res.luminaires} emergency luminaire${res.luminaires === 1 ? '' : 's'}${res.required ? ` · needs ${res.required} lx` : ''}</div>
       ${(res.notes || []).map(w => `<div style="font-size:11px;color:#8a5a00">${escHtml(w)}</div>`).join('')}${btn}</div>`;
+  },
+
+  taskFields(room, R) {
+    if (R.emerg !== 'highrisk' || RoomLighting.standard() !== 'SANS') return '';
+    const task = room.emergencyTask || {};
+    const fields = { x: 'Centre from left', y: 'Centre from top', width: 'Width', depth: 'Depth' };
+    return `<div style="font-size:12px">Task rectangle (m), measured right and down from the top-left of the room’s bounding box. Keep it inside the walls. Normal task: ${R.em} lx (room target). The floor check compares the centre to the lowest in-room sample 5 m away.</div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">
+      ${Object.entries(fields).map(([key, label]) => `<label class="plan-field"><span>${label} (m)</span><input type="number" min="0" step="any" data-em-task="${key}" value="${Number.isFinite(task[key]) ? task[key] : ''}"></label>`).join('')}</div>`;
   },
 
   // Section inside an indoor room's panel.
@@ -155,6 +173,7 @@ const EmergCalc = {
         <option value="none"${R.emerg === 'none' ? ' selected' : ''}>Not checked</option>
         <option value="open"${R.emerg === 'open' ? ' selected' : ''}>Open area (anti-panic)</option>
         <option value="highrisk"${R.emerg === 'highrisk' ? ' selected' : ''}>High-risk task area</option></select></label>
+      ${this.taskFields(room, R)}
       ${R.emerg !== 'none' ? this.resultHtml(room) : ''}
       <div style="font-size:11px;color:var(--text-muted)">${this.note()} Fittings count with an Emergency output % or kind Emergency.</div></div>`;
   },
@@ -184,10 +203,12 @@ const EmergCalc = {
     };
     propsEl.addEventListener('change', (e) => {
       const t = e.target;
-      if (!t.dataset || !('em' in t.dataset)) return;
+      if (!t.dataset || !('em' in t.dataset || 'emTask' in t.dataset)) return;
       const room = roomOf();
       if (!room) return;
-      this.setRoute(room, t.dataset.em, t.value);
+      if (['x', 'y', 'width', 'depth'].includes(t.dataset.emTask)) {
+        room.emergencyTask = { ...room.emergencyTask, [t.dataset.emTask]: t.value === '' ? null : Number(t.value) };
+      } else this.setRoute(room, t.dataset.em, t.value);
       PlanMarkup.snapshot(); PlanMarkup.markDirty(); PlanMarkup.refreshProps();
     });
     propsEl.addEventListener('click', (e) => {
