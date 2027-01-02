@@ -143,8 +143,8 @@ def test_protection_hand_calcs():
     r = _prot()
     by = {i["id"]: i for i in r["items"]}
     assert by["string_fuse"]["required"] is False                      # 2 strings per input
-    # isolator: 1.25 * 14.0 * 2 = 35 A -> 40 A; Voc cold string = 8 * 53.7922 = 430 V
-    assert by["dc_isolator"]["rating_a"] == 40 and by["dc_isolator"]["voltage_v"] == 430
+    # isolator: 1.25 * 14.0 * 2 = 35 A -> 40 A; Voc cold string = 8 * 53.7922 = 430.3376 V -> 431 V minimum
+    assert by["dc_isolator"]["rating_a"] == 40 and by["dc_isolator"]["voltage_v"] == 431
     # cable: 1.25 * 14 = 17.5 A -> 2.5 mm2 carries 41 A but 2 * 30 * 14 * 0.0206 / 2.5 = 6.9 V = 2.06 % (> 1 %)
     # 4 mm2: 1.29 % > 1 %; 6 mm2: 2.884 V / (8 * 41.95 = 335.6 V) = 0.86 %
     assert by["dc_cable"]["cable"]["size_mm2"] == 6 and by["dc_cable"]["cable"]["vd_pct"] == pytest.approx(0.86, abs=0.01)
@@ -299,3 +299,13 @@ def test_kwp_target_over_several_roofs_and_laid_out_arrays_are_kept():
     assert [p["modules"] for p in f["arrays"]] == [5, caps[1]]
     # yield follows the laid-out count
     assert f["arrays"][0]["kwp"] == pytest.approx(5 * 0.55)
+
+
+@pytest.mark.parametrize("voc, required", [(50, 541), (100.00000000000001, 1081)])
+def test_dc_isolator_never_rounds_cold_voltage_down(voc, required):
+    result = sp.size_protection(dict(module=dict(pmax_w=440, voc_v=voc, vmp_v=40, isc_a=12),
+                                     inverter=dict(ac_kw=10), modules_per_string=10,
+                                     strings_per_mppt=[3]))
+    isolator = next(i for i in result["items"] if i["id"] == "dc_isolator")
+    assert isolator["voltage_v"] == required
+    assert f"at least {required} V DC" in isolator["label"]

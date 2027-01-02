@@ -126,13 +126,30 @@ def count_weighted_conns(erven, force_3ph=False):
                for e in erven if _is_active(e))
 
 
-def sum_override_kva(erven):
-    """Fixed (undiversified) kVA from erven carrying an amps override."""
+def sum_override_kva(erven, phase_i=None):
+    """Sum fixed demand; optionally accumulate actual amps on each connection."""
     total = 0.0
     for e in erven:
-        if _is_active(e) and _has_override(e):
-            total += erf_override_kva(e)
+        if not _is_active(e) or not _has_override(e):
+            continue
+        kva = erf_override_kva(e)
+        total += kva
+        if phase_i is not None:
+            phase = _get(e, "phase")
+            amps = kva * 1000.0 / _override_voltage(e)
+            if phase in _PHASE_COLORS:
+                phase_i[phase] += amps
+            else:
+                # 3P uses line amps at 400 V. Retain the balanced estimate
+                # for legacy fixed kVA without a known phase assignment.
+                for p in _PHASE_COLORS:
+                    phase_i[p] += amps if is_3phase_erf(e) else amps / 3
     return total
+
+
+def _phase_currents(phase_i, balanced_kva):
+    balanced_a = balanced_kva * 1000.0 / (3 * V_1PH)
+    return {p: _round2(phase_i[p] + balanced_a) for p in _PHASE_COLORS}
 
 
 # ── class resolution ───────────────────────────────────────────────────────
@@ -338,12 +355,14 @@ def kiosk_demand(kiosk, settings):
 
     total_kva = 0.0
     buckets = []
+    phase_i = dict.fromkeys(_PHASE_COLORS, 0.0)
     for ph, n in sorted(_bucket_by_phase(erven, three_ph).items(),
                         key=lambda kv: _PHASE_COLORS.index(kv[0])):
         r = calc_demand(n, est, corr, param, risk_z)
         total_kva += r["totalKVA"]
         buckets.append({"phase": ph, "kva": r["totalKVA"], "currentA": r["currentA"], **r.get("calc", {})})
-    override_kva = sum_override_kva(erven)
+        phase_i[ph] = r["currentA"]
+    override_kva = sum_override_kva(erven, phase_i)
     # Street lighting is a fixed, undiversified load on the kiosk.
     sl_kva = float(_get(kiosk, "streetLightKVA", 0) or 0)
     # Custom loads from the site plan: already diversified per load type, so
@@ -352,17 +371,14 @@ def kiosk_demand(kiosk, settings):
     diversified_kva = total_kva
     total_kva = _round2(total_kva + override_kva + sl_kva + cl_kva)
     current_a = _round2(total_kva * 1000.0 / (math.sqrt(3) * V_3PH_LINE)) if total_kva else 0
-    # Worst-loaded phase of this kiosk (fixed loads spread evenly over the three).
-    worst_phase_a = _round2(
-        max((b["currentA"] for b in buckets), default=0)
-        + (override_kva + sl_kva + cl_kva) * 1000.0 / (3 * V_1PH))
+    phase_a = _phase_currents(phase_i, sl_kva + cl_kva)
     cls_label = param["label"] if isinstance(param, dict) else f"ADMD {admd_val} kVA"
     cls_obj = next((c for c in resolve_classes(lib) if c["id"] == cls_id), None)
 
     return {
         "totalKVA": total_kva,
         "currentA": current_a,
-        "worstPhaseA": worst_phase_a,
+        "worstPhaseA": max(phase_a.values()),
         "admdKVA": _round2(admd_val),
         # conns is the erf count (a 3-phase erf counts once), matching the
         # source app's kiosk badge; feeder totals use weighted counts (3φ=3).
@@ -379,7 +395,7 @@ def kiosk_demand(kiosk, settings):
             "classId": cls_id, "classLabel": cls_obj["label"] if cls_obj else cls_id,
             "classOwn": bool(own_cls), "threePhaseClass": three_ph,
             "admd": admd_val, "admdSource": admd_src,
-            "buckets": buckets,
+            "buckets": buckets, "phaseA": phase_a,
             "diversifiedKVA": _round2(diversified_kva),
             # Erven drawn "3 Phase" on a SINGLE-phase class: the per-phase
             # figures then land on every phase (~3x that household's demand).
@@ -402,7 +418,7 @@ def kiosk_demand(kiosk, settings):
     }
 
 
-def feeder_demand(kiosks, settings, risk_z=None):
+def feeder_demand(kiosks, settings, risk_z=None, *, minisub=None):
     """Aggregate diversified demand across a set of kiosks (a feeder/tree).
 
     Diversity is applied across the *combined* downstream consumer count so the
@@ -432,7 +448,7 @@ def feeder_demand(kiosks, settings, risk_z=None):
     sl_kva = 0.0
     cl_kva = 0.0
     total_conns = 0
-    phase_i = {}     # Herman-Beta: design current per R/W/B phase (A)
+    phase_i = dict.fromkeys(_PHASE_COLORS, 0.0)
 
     if est == "Herman Beta":
         # key: clsId|phase -> {count, param}
@@ -442,7 +458,7 @@ def feeder_demand(kiosks, settings, risk_z=None):
             cls_id = _get(k, "loadClass") or default_cls
             three_ph = class_is_3ph(cls_id, lib)
             total_conns += count_weighted_conns(erven, three_ph)
-            override_kva += sum_override_kva(erven)
+            override_kva += sum_override_kva(erven, phase_i)
             sl_kva += float(_get(k, "streetLightKVA", 0) or 0)
             cl_kva += float(_get(k, "customLoadKVA", 0) or 0)
             param = resolve_demand_param(est, cls_id, project_admd,
@@ -460,7 +476,7 @@ def feeder_demand(kiosks, settings, risk_z=None):
             r = calc_demand(bk["count"], est, corr, bk["param"], risk_z)
             total_kva += r["totalKVA"]
             ph = key.rsplit("|", 1)[1]
-            phase_i[ph] = phase_i.get(ph, 0.0) + r["currentA"]
+            phase_i[ph] += r["currentA"]
     else:
         # key: (resolved ADMD value | phase) -> connection count. Per-phase
         # superposition across kiosks — so a single-kiosk feeder equals that
@@ -472,7 +488,7 @@ def feeder_demand(kiosks, settings, risk_z=None):
             cls_id = _get(k, "loadClass") or default_cls
             three_ph = class_is_3ph(cls_id, lib)
             total_conns += count_weighted_conns(erven, three_ph)
-            override_kva += sum_override_kva(erven)
+            override_kva += sum_override_kva(erven, phase_i)
             sl_kva += float(_get(k, "streetLightKVA", 0) or 0)
             cl_kva += float(_get(k, "customLoadKVA", 0) or 0)
             admd = resolve_demand_param(est, cls_id, project_admd,
@@ -484,27 +500,37 @@ def feeder_demand(kiosks, settings, risk_z=None):
                 for p in _erf_phases(e, three_ph):
                     key = (admd, p)
                     by_admd_phase[key] = by_admd_phase.get(key, 0) + 1
-        for (admd, _p), n in by_admd_phase.items():
-            total_kva += calc_demand(n, est, corr, admd)["totalKVA"]
+        for (admd, ph), n in by_admd_phase.items():
+            r = calc_demand(n, est, corr, admd)
+            total_kva += r["totalKVA"]
+            phase_i[ph] += r["currentA"]
 
     total_kva = _round2(total_kva + override_kva + sl_kva + cl_kva)
-    current_a = _round2(total_kva * 1000.0 / (math.sqrt(3) * V_3PH_LINE)) if total_kva else 0
     out = {
-        "totalKVA": total_kva,
-        "currentA": current_a,
         "overrideKVA": _round2(override_kva),
         "streetLightKVA": _round2(sl_kva),
         "customLoadKVA": _round2(cl_kva),
         "conns": total_conns,
         "numKiosks": len(kiosks),
     }
-    if phase_i:
-        # Herman-Beta is per phase, so the cable / transformer is sized on the
-        # worst-loaded phase, not the three-phase average. Fixed loads are
-        # spread evenly over the phases.
-        fixed_i = (override_kva + sl_kva + cl_kva) * 1000.0 / (3 * V_1PH)
-        out["worstPhaseA"] = _round2(max(phase_i.values()) + fixed_i)
-        out["phaseA"] = {p: _round2(v + fixed_i) for p, v in phase_i.items()}
+    # Direct minisub loads bypass the kiosk feeders. Add them before rounding
+    # phase amps, including on phases with no statistical consumers.
+    balanced_kva = sl_kva + cl_kva
+    if minisub is not None:
+        for field in ("streetLightKVA", "customLoadKVA", "mvCustomerKVA", "bulkLvKVA"):
+            kva = float(_get(minisub, field, 0) or 0)
+            if kva:
+                balanced_kva += kva
+                total_kva = _round2(total_kva + kva)
+                out[field] = _round2(out.get(field, 0) + kva)
+    phase_a = _phase_currents(phase_i, balanced_kva)
+    out["totalKVA"] = total_kva
+    out["currentA"] = _round2(total_kva * 1000.0 / (math.sqrt(3) * V_3PH_LINE))
+    # Retain the legacy empirical equivalent current for purely statistical
+    # feeders. Fixed erf maximum demand requires the actual governing phase.
+    out["useWorstPhase"] = est == "Herman Beta" or override_kva > 0
+    out["phaseA"] = phase_a
+    out["worstPhaseA"] = max(phase_a.values())
     return out
 
 
@@ -545,9 +571,9 @@ def feeder_tree_rollup(kiosks, settings):
         d = feeder_demand(sub_kiosks, settings)
         rollup[kid] = {
             "feederKVA": d["totalKVA"],
-            "feederA": d.get("worstPhaseA", d["currentA"]),
-            # Per-phase design current (Herman-Beta): lets the UI size a breaker.
-            "phaseA": d.get("phaseA"),
+            "feederA": d["worstPhaseA"] if d["useWorstPhase"] else d["currentA"],
+            # The sidebar uses this subtree vector, not the local calc.phaseA.
+            "phaseA": d["phaseA"] if d["useWorstPhase"] else None,
             "subtreeConns": d["conns"],
             "subtreeKiosks": len(sub_kiosks),
         }
@@ -626,45 +652,8 @@ def run_admd(request):
     tot_conns = 0
     for m in minisubs:
         mid = _get(m, "id")
-        d = feeder_demand(groups[mid], settings, trfr_z)
-        # Street lighting fed straight from the minisub's own LV board (not
-        # through a kiosk): fixed and undiversified, like a kiosk's.
-        ms_sl = float(_get(m, "streetLightKVA", 0) or 0)
-        if ms_sl:
-            d["totalKVA"] = _round2(d["totalKVA"] + ms_sl)
-            d["streetLightKVA"] = _round2(d["streetLightKVA"] + ms_sl)
-            d["currentA"] = _round2(d["totalKVA"] * 1000.0 / (math.sqrt(3) * V_3PH_LINE))
-            if "worstPhaseA" in d:
-                d["worstPhaseA"] = _round2(d["worstPhaseA"] + ms_sl * 1000.0 / (3 * V_1PH))
-        # Custom loads (site plan) on the minisub's own LV board: fixed, already
-        # diversified per load type.
-        ms_cl = float(_get(m, "customLoadKVA", 0) or 0)
-        if ms_cl:
-            d["totalKVA"] = _round2(d["totalKVA"] + ms_cl)
-            d["customLoadKVA"] = _round2(d.get("customLoadKVA", 0) + ms_cl)
-            d["currentA"] = _round2(d["totalKVA"] * 1000.0 / (math.sqrt(3) * V_3PH_LINE))
-            if "worstPhaseA" in d:
-                d["worstPhaseA"] = _round2(d["worstPhaseA"] + ms_cl * 1000.0 / (3 * V_1PH))
-        # An erf supplied at MV (site plan): its notified maximum demand shared
-        # between the minisubs on it — fixed and undiversified, on top of any
-        # kiosks the minisub also feeds.
-        ms_mv = float(_get(m, "mvCustomerKVA", 0) or 0)
-        if ms_mv:
-            d["totalKVA"] = _round2(d["totalKVA"] + ms_mv)
-            d["mvCustomerKVA"] = _round2(ms_mv)
-            d["currentA"] = _round2(d["totalKVA"] * 1000.0 / (math.sqrt(3) * V_3PH_LINE))
-            if "worstPhaseA" in d:
-                d["worstPhaseA"] = _round2(d["worstPhaseA"] + ms_mv * 1000.0 / (3 * V_1PH))
-        # Bulk LV erven (site plan): one cable straight off the minisub's LV
-        # board, their notified maximum demand fixed and undiversified.
-        ms_bulk = float(_get(m, "bulkLvKVA", 0) or 0)
-        if ms_bulk:
-            d["totalKVA"] = _round2(d["totalKVA"] + ms_bulk)
-            d["bulkLvKVA"] = _round2(ms_bulk)
-            d["currentA"] = _round2(d["totalKVA"] * 1000.0 / (math.sqrt(3) * V_3PH_LINE))
-            if "worstPhaseA" in d:
-                d["worstPhaseA"] = _round2(d["worstPhaseA"] + ms_bulk * 1000.0 / (3 * V_1PH))
-        if "worstPhaseA" in d:
+        d = feeder_demand(groups[mid], settings, trfr_z, minisub=m)
+        if d["useWorstPhase"]:
             d["currentA"] = d["worstPhaseA"]
         ms_results.append({"minisubId": mid, "name": _get(m, "name", ""), **d})
         sum_kva += d["totalKVA"]
@@ -695,9 +684,10 @@ def run_admd(request):
         "sumKVA": _round2(sum_kva),           # Σ minisub demands before NDF
         "networkDiversity": ndf,
     }
-    if len(ms_results) == 1 and "worstPhaseA" in ms_results[0]:
-        total["currentA"] = _round2(ms_results[0]["worstPhaseA"] * ndf)
-        total["trfrZ"] = None if trfr_z is None else round(trfr_z, 4)
+    if len(ms_results) == 1 and ms_results[0]["useWorstPhase"]:
+        total["currentA"] = _round2(ms_results[0]["currentA"] * ndf)
+        if settings.get("estimationMethod") == "Herman Beta":
+            total["trfrZ"] = None if trfr_z is None else round(trfr_z, 4)
 
     return {
         "kiosks": kiosk_results,

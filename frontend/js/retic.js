@@ -2052,7 +2052,7 @@ const Retic = {
     for (const [id, el] of this._cells('data-kiosk-demand')) {
       const kr = byId[id];
       if (!kr) { el.textContent = '— kVA'; continue; }
-      this._setHtml(el, `${kr.totalKVA} kVA <span class="sep">|</span> ${kr.currentA} A <span class="sep">|</span> ${kr.conns} conns <span class="sep">|</span> ADMD ${kr.admdKVA}${kr.admdPerPhase ? '/ph' : ''} <span class="calc-caret">${this._calcOpen.has('k:' + kr.kioskId) ? '▴' : '▾'}</span>`);
+      this._setHtml(el, `${kr.totalKVA} kVA <span class="sep">|</span> ${kr.worstPhaseA != null ? kr.worstPhaseA + ' A worst ph' : kr.currentA + ' A'} <span class="sep">|</span> ${kr.conns} conns <span class="sep">|</span> ADMD ${kr.admdKVA}${kr.admdPerPhase ? '/ph' : ''} <span class="calc-caret">${this._calcOpen.has('k:' + kr.kioskId) ? '▴' : '▾'}</span>`);
     }
     // Cumulative feeder VD in each kiosk's header; the leg-by-leg working is in its panel.
     const limit = this.settings.maxFeederVD;
@@ -2318,7 +2318,7 @@ const Retic = {
       ['Method', hb ? `Herman-Beta — I = N·µ + z<sub>cf</sub>·√N·σ per phase, risk z = ${c.riskZ}` : `Empirical — I = N·I<sub>ADMD</sub>·DCF(N) per phase, ${escHtml(c.correction)} correction`, ''],
       ['Load class', `${escHtml(c.classLabel)} (${c.classOwn ? "kiosk's own class" : 'project default'})`, ''],
     ];
-    if (c.threePhaseClass) head.push(['3Φ class', 'Parameters are per phase — every erf is a 3-phase connection, so each of R, W and B carries all N consumers', '']);
+    if (c.threePhaseClass) head.push(['3Φ class', 'Each class consumer contributes to R, W and B. Fixed overrides use the erf’s own connection.', '']);
     if (c.mixedPhaseErven) {
       const cls = STANDARD_LOAD_CLASSES.find(x => x.id === c.classId);
       head.push({ cls: 'calc-warn', cells: ['Check', `${c.mixedPhaseErven} erf${c.mixedPhaseErven === 1 ? '' : 'ven'} set to “3 Phase”. ` + escHtml(this._mixedPhaseText(cls)), ''] });
@@ -2356,9 +2356,13 @@ const Retic = {
     if (c.customLoadKVA) tail.push(['+ Custom loads', 'site-plan loads, kW ÷ pf × diversity', `${f(c.customLoadKVA)} kVA`]);
     if (c.streetLightKVA) tail.push(['+ Street lighting', 'fixed, undiversified', `${f(c.streetLightKVA)} kVA`]);
     tail.push({ cls: 'calc-total', cells: ['Kiosk demand', tail.length > 1 ? 'sum of the above' : '', `${f(c.totalKVA)} kVA`] });
-    tail.push(['Current', `S / (√3·${c.vLine} V) = ${f(c.totalKVA)}·1000 / ${f(Math.sqrt(3) * c.vLine, 1)}`, `${f(c.currentA)} A`]);
+    tail.push(['Balanced equivalent', `S / (√3·${c.vLine} V) = ${f(c.totalKVA)}·1000 / ${f(Math.sqrt(3) * c.vLine, 1)}`, `${f(c.currentA)} A`]);
+    if (c.phaseA && kr.worstPhaseA != null) {
+      const phases = ['Red', 'White', 'Blue'].map(p => `${p} ${f(c.phaseA[p])} A`).join(' · ');
+      tail.push(['Worst phase', phases, `${f(kr.worstPhaseA)} A`]);
+    }
     return this._calcTable(head)
-      + (c.buckets.length ? this._calcTable(bucketRows, bucketHead) : '<div class="calc-note">No active erven (an erf needs a length &gt; 0 to count).</div>')
+      + (c.buckets.length ? this._calcTable(bucketRows, bucketHead) : kr.conns ? '' : '<div class="calc-note">No active erven (an erf needs a length &gt; 0 to count).</div>')
       + this._calcTable(tail);
   },
 
@@ -2404,7 +2408,8 @@ const Retic = {
       const kva = kr.feederKVA != null ? kr.feederKVA : kr.totalKVA;
       const head = [
         { cls: 'calc-leg', cells: [`Leg → ${escHtml(k.name || 'Kiosk')}`, `${kr.subtreeKiosks || 1} kiosk(s) downstream, ${kr.subtreeConns != null ? kr.subtreeConns : kr.conns} conns — diversified together`, `${f(kva)} kVA`] },
-        ['Current', `S / (√3·400 V) = ${f(kva)}·1000 / 692.8`, `${f(amps)} A`],
+        kr.phaseA ? ['Worst phase', ['Red', 'White', 'Blue'].map(p => `${p} ${f(kr.phaseA[p] || 0)} A`).join(' · '), `${f(amps)} A`]
+          : ['Current', `S / (√3·400 V) = ${f(kva)}·1000 / 692.8`, `${f(amps)} A`],
       ];
       const vc = this._vdCalc(k.feederCable, amps, k.feederLength, true);
       if (!vc) {
@@ -2742,7 +2747,7 @@ const Retic = {
       status = `<div class="str-load"><span>Needs In ≥ ${f1(worst)} A →</span>
         <button type="button" class="retic-btn" data-action="use-string-breaker" data-kiosk="${h.id}" data-protection="cb:${fits.id}">Use ${escHtml(fits.name)}</button></div>`;
     } else status = '';
-    return `<div class="str-cur" title="Herman-Beta design current of everything this string feeds, per phase. The breaker has to carry the largest.">
+    return `<div class="str-cur" title="Design current of everything this string feeds, per phase. The breaker has to carry the largest.">
       <div class="str-phases"><span>${dots}</span><b class="str-worst">${f1(worst)} A</b></div>${status}</div>`;
   },
 

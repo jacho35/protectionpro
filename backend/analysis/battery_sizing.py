@@ -199,7 +199,10 @@ def run_battery_sizing(project: ProjectData, battery_id: str = "",
                     else float(p.get("rated_kw", 100) or 0))
     bp = _battery_params(batt) or {}
     max_dis_kw = float(bp.get("max_discharge_mw", 0.0)) * 1000.0
-    dod = min(1.0, max(0.05, float(p.get("battery_dod_pct", 90) or 90) / 100.0))
+    dod = min(1.0, _prop_float(p, "battery_dod_pct", 90) / 100.0)
+    if dod <= 0:
+        return {"converged": False, "note": "Depth of discharge (DoD) must be greater than zero.",
+                "warnings": warnings, "duty": [], "trajectory": {}, "violations": []}
     eta_1way = math.sqrt(min(1.0, max(0.05, float(
         p.get("battery_rt_eff", 0.95) or 0.95))))
     soc0 = min(1.0, max(0.0, _prop_float(p, "battery_soc_pct", 100) / 100.0))
@@ -289,8 +292,14 @@ def run_battery_sizing(project: ProjectData, battery_id: str = "",
             rate_c = p_dc / cap_kwh if cap_kwh > 0 else 0.0   # in 1/h (×1C)
             v_pu = _ocv_pu(chem, soc) - chem["sag_1c"] * rate_c
             ts.append(t); socs.append(soc); vs.append(v_pu); loads.append(p_ac)
-            if runtime_to_floor_min is None and soc <= soc_floor + 1e-12:
-                runtime_to_floor_min = t
+            # Constant effective power over dt: locate depletion before clipping SoC.
+            if runtime_to_floor_min is None:
+                if soc <= soc_floor + 1e-12 or cap_kwh <= 0:
+                    runtime_to_floor_min = t
+                elif p_eff > 0:
+                    to_floor = (soc - soc_floor) * cap_kwh * 60.0 / p_eff
+                    if to_floor <= dt + 1e-9:
+                        runtime_to_floor_min = t + min(dt, to_floor)
             if cutoff_hit_min is None and v_pu <= chem["cutoff"] + 1e-12:
                 cutoff_hit_min = t
             soc = soc - (p_eff * dt / 60.0) / cap_kwh if cap_kwh > 0 else 0.0
@@ -307,8 +316,8 @@ def run_battery_sizing(project: ProjectData, battery_id: str = "",
         violations.append({
             "kind": "capacity",
             "message": (f"Installed battery reaches its {100 * (1 - dod):.0f}% "
-                        f"SoC floor after {runtime_to_floor_min:.0f} min — "
-                        f"before the {duty_min:.0f} min duty ends.")})
+                        f"SoC floor after {runtime_to_floor_min:.3f} min — "
+                        f"before the {duty_min:g} min duty ends.")})
     if cutoff_hit_min is not None:
         violations.append({
             "kind": "cutoff",
@@ -347,12 +356,13 @@ def run_battery_sizing(project: ProjectData, battery_id: str = "",
                     "k_temp": round(k_temp, 3),
                     "temperature_c": temperature_c,
                     "peukert_k": k, "hour_rating_h": hour_rating},
-        "required_kwh": round(required_kwh, 2),
+        # Rounding down would make a bank of the recommended size fail the last step.
+        "required_kwh": math.ceil(required_kwh * 100 - 1e-9) / 100,
         "required_ah": round(required_ah, 1),
         "nominal_v": nominal_v,
         "sized_ok": sized_ok,
         "units_of_installed_needed": n_units,
-        "runtime_to_floor_min": (round(runtime_to_floor_min, 1)
+        "runtime_to_floor_min": (round(runtime_to_floor_min, 3)
                                  if runtime_to_floor_min is not None else None),
         "min_v_pu": round(min(vs), 4) if vs else None,
         "end_soc_pct": round(soc * 100.0, 2),

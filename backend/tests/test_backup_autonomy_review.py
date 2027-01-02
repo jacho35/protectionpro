@@ -74,3 +74,24 @@ def test_battery_carries_what_the_generator_cannot():
     76 kWh / 12 kW = 6.33 h."""
     r = _island(run_backup_autonomy(_net(gen_kva=10.0)))
     assert r["autonomy_night_h"] == pytest.approx(76.0 / 12.0, abs=0.01)
+
+
+@pytest.mark.parametrize("gen_kva, adequate", [(0, False), (10, False), (100, True)])
+def test_empty_battery_cannot_supplement_generator(gen_kva, adequate):
+    project = _net(gen_kva=gen_kva)
+    project.components[3].props["battery_soc_pct"] = 20
+    res = run_backup_autonomy(project)
+    island = _island(res)
+    assert island["discharge_kw"] == 0
+    assert island["power_ok_night"] is adequate
+    assert island["power_ok_pv"] is adequate
+    assert res["summary"]["islands_adequate"] == int(adequate)
+
+
+@pytest.mark.parametrize("minutes, gen_kva, adequate", [(228, 0, True), (228.1, 0, False), (300, 100, True)])
+def test_required_night_duration_uses_unrounded_energy(minutes, gen_kva, adequate):
+    project = _net(gen_kva=gen_kva)
+    project.autonomy_target_min = minutes
+    res = run_backup_autonomy(project)
+    assert res["summary"]["islands_adequate"] == int(adequate)
+    assert _island(res)["duration_ok_night"] is adequate

@@ -1430,7 +1430,7 @@ const PlanUI = {
           chips.push({ st: this._loadingState(ib, inA), text: `Incomer ${Math.round(ib / inA * 100)} % loaded` });
         }
       }
-      if (kr) { row('Demand', `${kr.totalKVA} kVA · ${kr.currentA} A`); row('ADMD', `${kr.admdKVA} kVA${kr.admdPerPhase ? '/ph' : ''}`); }
+      if (kr) { row('Demand', `${kr.totalKVA} kVA · ${kr.worstPhaseA ?? kr.currentA} A${kr.worstPhaseA != null ? ' worst phase' : ''}`); row('ADMD', `${kr.admdKVA} kVA${kr.admdPerPhase ? '/ph' : ''}`); }
       row('Feeder cable', escHtml(k.feederCable || '—'));
       const fi = this._feederInfo(k, res);
       row('Feeder length (incoming leg)', k.feederLength ? `${num(k.feederLength, 1)} m` : '—');

@@ -159,6 +159,10 @@ jobs:
         run: node frontend/tests/test_distance_grading.mjs
       - name: Compliance rules
         run: node frontend/tests/test_compliance.mjs
+      - name: Phase-specific fixed demand and feeder display
+        run: node testing/unit/retic-demand.test.js
+      - name: Backup duration summary
+        run: node testing/unit/backup-status.test.js
       - name: Breaker pickup reference current (Ir / In)
         run: node frontend/tests/test_pickup_base.mjs
       - name: Cascading (back-up protection, IEC 60947-2 Annex A)

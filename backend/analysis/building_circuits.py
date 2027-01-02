@@ -181,11 +181,13 @@ def _split(devs, group, rules):
     return out
 
 
-def _count_circuits(devs, rules):
+def _room_circuits(origin, rid, devs, rules):
     by = {}
     for d in devs:
         by.setdefault(_group_of(d, rules), []).append(d)
-    return sum(len(_split(v, g, rules)) for g, v in by.items())
+    # A VA limit makes the number of ways depend on the order along the route.
+    return [{"group": g, "room_id": rid, "devices": chunk}
+            for g, group in by.items() for chunk in _split(_chain(origin, group), g, rules)]
 
 
 def design_circuits(req):
@@ -209,7 +211,7 @@ def design_circuits(req):
         b["_free"] = (int(b["ways_total"]) - int(b.get("ways_used") or 0)) if b.get("ways_total") else math.inf
         b["_va"] = float(b.get("max_va") or 0) - float(b.get("used_va") or 0) if b.get("max_va") else math.inf
         b["_pos"] = (float(b["x"]), float(b["y"]))
-        b["_rooms"] = []
+        b["_circuits"] = []
 
     # 1. rooms to boards ----------------------------------------------------
     by_room = {}
@@ -220,7 +222,11 @@ def design_circuits(req):
     for rid in order:
         r = rooms[rid]
         devs = by_room[rid]
-        need = _count_circuits(devs, rules)
+        for d in devs:
+            cap = rules["max_va"].get(_group_of(d, rules))
+            if cap and float(d.get("va") or 0) > cap:
+                check("fail", "device_over_va", f"Device {d['id']}: {d['va']} VA exceeds the {cap} VA circuit limit.",
+                      room_id=rid, device_id=d["id"])
         load = sum(float(d.get("va") or 0) for d in devs)
         ctr = _poly_centroid(r["polygon"]) if len(r.get("polygon", [])) >= 3 else (devs[0]["x"], devs[0]["y"])
         forced = r.get("board_override")
@@ -234,36 +240,31 @@ def design_circuits(req):
             cands = sorted(boards.values(), key=rank)
         chosen = None
         for b in cands:
-            if b["_free"] >= need and b["_va"] >= load:
+            if b["_va"] < load or b["_free"] < 1:
+                continue
+            candidate = _room_circuits(b["_pos"], rid, devs, rules)
+            if b["_free"] >= len(candidate):
                 chosen = b
                 break
         if chosen is None:
             check("fail", "no_board",
-                  f"{r.get('name') or rid}: no placed board has {need} free way(s) and {round(load)} VA of rating left.",
+                  f"{r.get('name') or rid}: no placed board has enough free ways for the routed circuits and {round(load)} VA of rating left.",
                   room_id=rid)
             continue
         if cands and chosen is not cands[0] and not forced:
             check("warn", "board_not_nearest",
                   f"{r.get('name') or rid}: fed from {chosen.get('name') or chosen['id']}; the nearest board is full.",
                   room_id=rid, board_id=chosen["id"])
-        chosen["_free"] -= need
+        chosen["_free"] -= len(candidate)
         chosen["_va"] -= load
-        chosen["_rooms"].append(rid)
+        chosen["_circuits"].extend(candidate)
         assignment[rid] = chosen["id"]
 
     # 2. circuits per board ---------------------------------------------------
     circuits = []
     board_out = []
     for b in boards.values():
-        raw = []
-        for rid in b["_rooms"]:
-            groups = {}
-            for d in by_room[rid]:
-                groups.setdefault(_group_of(d, rules), []).append(d)
-            for g, devs in groups.items():
-                ordered = _chain(b["_pos"], devs)
-                for chunk in _split(ordered, g, rules):
-                    raw.append({"group": g, "room_id": rid, "devices": chunk})
+        raw = b["_circuits"]
         rank = {g: i for i, g in enumerate(rules["way_order"])}
         raw.sort(key=lambda c: (rank.get(c["group"], 99), c["room_id"]))
         way = int(b.get("ways_used") or 0)
@@ -305,7 +306,10 @@ def design_circuits(req):
                   f"(R {round(load['R'])} · W {round(load['W'])} · B {round(load['B'])} VA).",
                   board_id=b["id"])
         spare = (int(b["ways_total"]) - way) if b.get("ways_total") else None
-        if spare is not None and spare < int(rules["spare_ways"]):
+        if spare is not None and spare < 0:
+            check("fail", "board_over_capacity", f"{b.get('name') or b['id']} exceeds capacity by {-spare} way(s).",
+                  board_id=b["id"])
+        elif spare is not None and spare < int(rules["spare_ways"]):
             check("warn", "spare_ways",
                   f"{b.get('name') or b['id']} has {max(spare, 0)} spare way(s); the rule is {int(rules['spare_ways'])}.",
                   board_id=b["id"])

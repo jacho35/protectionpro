@@ -166,3 +166,18 @@ def test_building_cut_out_of_an_area_drawn_round_it():
     half = {"outer": [[30, 10], [50, 10], [50, 30], [30, 30]], "inner": []}
     ph = AL.evaluate_area(_area(sq, gridStep=1.0, holes=[half]), L, with_gr=False)
     assert ph["area"] == pytest.approx(1400, rel=2e-3)
+
+
+@pytest.mark.parametrize("start, end, target, field, displayed", [
+    (-0.5, 0.5, {"evMin": 10}, "Evmin", 10),  # 500 * 3 / 5³ * 0.833 = 9.996 lx
+    (-0.995, 1.005, {"evRatio": 1}, "ratio", 1),  # slightly asymmetric samples
+])
+def test_perimeter_checks_before_display_rounding(start, end, target, field, displayed):
+    web = _Web(dict(c=[0, 180, 360], g=[0, 90, 180], cd=[[500] * 3] * 3,
+                    lumens=2000 * math.pi, watts=30))
+    web.luminous_m2 = 0.1
+    lamps = AL._Lums([_lum(0, 0, h=4)], {"p": web})
+    result = AL.evaluate_perimeter(dict(line=[[3, start], [3, end]], height=0,
+                                        mf=0.833, side="in", targets=target), lamps)
+    assert result["vertical"][field] == displayed
+    assert result["pass"] is False

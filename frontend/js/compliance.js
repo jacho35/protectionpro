@@ -1779,7 +1779,7 @@ const Compliance = {
     const al = conductor === 'Al';
     if (insulation === 'XLPE' || insulation === 'EPR') return al ? 94 : 143;
     if (insulation === 'BARE') return al ? 84 : 129;
-    if (insulation === 'PVC' && size > 300) return al ? 68 : 103;
+    if (insulation !== 'ABC' && size > 300) return al ? 68 : 103;
     return al ? 76 : 115;
   },
 

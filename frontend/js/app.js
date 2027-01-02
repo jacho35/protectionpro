@@ -985,7 +985,7 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('status-info').textContent = result.converged
         ? `DC load flow complete — ${nBus} DC bus${nBus === 1 ? '' : 'es'}.`
         : (nBus > 0 ? 'DC load flow: an island cannot be supplied — see the warnings.'
-                    : 'DC load flow: no DC buses found.');
+                    : (result.warnings?.[0]?.message || 'DC load flow: no DC buses found.'));
       ResultsPanel.open('dcLoadflow');
     } catch (e) {
       console.error('DC load flow error:', e);

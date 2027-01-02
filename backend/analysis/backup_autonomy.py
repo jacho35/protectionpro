@@ -113,6 +113,7 @@ def _load_kw_kvar(comp):
 
 
 def run_backup_autonomy(project: ProjectData) -> dict:
+    target_min = _prop_float(project.model_extra or {}, "autonomy_target_min", 0.0)
     island_of = _island_map(project)
     islands = {}
     for comp in project.components:
@@ -161,7 +162,7 @@ def run_backup_autonomy(project: ProjectData) -> dict:
                 inv_kva = rated_full * 1000
                 unit_pv = min(p_now, rated_full) * 1000
                 pv_kw += unit_pv
-            dis_kw = bp["max_discharge_mw"] * 1000
+            dis_kw = bp["max_discharge_mw"] * 1000 if bp["can_discharge"] else 0.0
             eta_1way = math.sqrt(min(1.0, max(0.0, float(
                 c.props.get("battery_rt_eff", 0.95) or 0.95))))
             e_eff = bp["available_kwh"] * eta_1way
@@ -233,6 +234,10 @@ def run_backup_autonomy(project: ProjectData) -> dict:
         net_kw_night = max(0.0, load_kw - gen_kw)
         autonomy_night_h = ((energy_kwh_eff / net_kw_night)
                             if net_kw_night > 1e-9 else None)
+        duration_ok_night = (autonomy_night_h is None or
+                             autonomy_night_h * 60 + 1e-9 >= target_min)
+        if not duration_ok_night:
+            notes.append(f"Night autonomy falls short of the {target_min:g} min target.")
         if gen_kw > 1e-9:
             notes.append("Generator-backed: duration is set by fuel, and start "
                          "and transfer time are not modelled.")
@@ -271,6 +276,7 @@ def run_backup_autonomy(project: ProjectData) -> dict:
             "usable_kwh": round(energy_kwh_eff, 2),
             "inverter_ok": inverter_ok,
             "power_ok_night": power_ok_night,
+            "duration_ok_night": duration_ok_night,
             "power_ok_pv": power_ok_pv,
             "autonomy_night_h": round(autonomy_night_h, 2) if autonomy_night_h is not None else None,
             "autonomy_pv_h": round(autonomy_pv_h, 2) if autonomy_pv_h is not None else None,
@@ -285,6 +291,7 @@ def run_backup_autonomy(project: ProjectData) -> dict:
             "islands_total": len(results),
             "islands_backed": len(backed),
             "islands_adequate": len([r for r in backed
-                                     if r["inverter_ok"] and r["power_ok_night"]]),
+                                     if r["inverter_ok"] and r["power_ok_night"]
+                                     and r["duration_ok_night"]]),
         },
     }

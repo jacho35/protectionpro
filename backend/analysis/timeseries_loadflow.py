@@ -203,11 +203,15 @@ def run_timeseries_loadflow(project: ProjectData, method: str = "newton_raphson"
     loading_limit = float(loading_limit_pct)
 
     step_minutes = max(1.0, float(step_minutes or 60.0))
-    horizon_hours = max(step_minutes / 60.0, float(horizon_hours or 24.0))
-    n_steps = max(1, round(horizon_hours * 60.0 / step_minutes))
+    horizon_hours = float(horizon_hours or 24.0)
+    step_h = step_minutes / 60.0
+    if horizon_hours <= 0:
+        horizon_hours = step_h
+    # Ignore roundoff at integral boundaries rather than solving an extra step.
+    intervals = horizon_hours / step_h
+    n_steps = max(1, math.ceil(intervals - 2 * math.ulp(intervals)))
     if n_steps > 8784 * 4:
         raise ValueError(f"Too many time steps ({n_steps}); the limit is {8784 * 4}")
-    dt_h = step_minutes / 60.0
 
     base_components = {c.id: c for c in project.components}
 
@@ -283,7 +287,8 @@ def run_timeseries_loadflow(project: ProjectData, method: str = "newton_raphson"
     clamped_batteries: set = set()
 
     for step in range(n_steps):
-        t = step * dt_h
+        t = step * step_h
+        dt_h = horizon_hours - t if step == n_steps - 1 else step_h
         t_hours.append(round(t, 6))
         hour_of_day = t % 24.0
 

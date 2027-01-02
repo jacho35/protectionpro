@@ -89,3 +89,18 @@ def test_battery_soc_by_hand():
     bt = ts.battery_trajectories[0]
     assert bt.dispatched_mw[0] == pytest.approx(0.05, abs=1e-4)
     assert bt.soc_pct[0] == pytest.approx(100 - 50 / 0.95, abs=0.01)
+
+@pytest.mark.parametrize("hours", [0.25, 1.25, 1.75])
+@pytest.mark.parametrize("mode", ["charging", "discharging"])
+def test_partial_interval_integrates_losses_and_soc(hours, mode):
+    project = _proj(batt=True)
+    charging = mode == "charging"
+    start = 0 if charging else 100
+    project.components[-1].props.update(battery_mode=mode, battery_soc_pct=start)
+    result = run_timeseries_loadflow(project, horizon_hours=hours, step_minutes=60,
+                                     default_profile="flat")
+    assert result.horizon_hours == hours
+    assert result.t_hours == list(range(math.ceil(hours)))
+    assert result.total_losses_mwh == pytest.approx(_loss(project) * hours, abs=1e-5)
+    rate = 50 * 0.95 if charging else -50 / 0.95
+    assert result.battery_trajectories[0].soc_pct[-1] == pytest.approx(start + rate * hours, abs=0.001)

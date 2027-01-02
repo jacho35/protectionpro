@@ -931,7 +931,7 @@ const ResultsPanel = {
   _m_backup() {
     const r = this.result('backup');
     if (!r) return null;
-    const bad = (r.islands || []).some(i => !i.backed_up || i.inverter_ok === false || i.power_ok_night === false);
+    const bad = (r.islands || []).some(i => !i.backed_up || i.inverter_ok === false || i.power_ok_night === false || i.duration_ok_night === false);
     return this._view('backup', 'Grid outage: islands, inverters, energy', bad ? 'fail' : 'ok');
   },
   _m_openConductor() { return this._view('openConductor', 'One conductor open · sequence networks', 'info'); },
