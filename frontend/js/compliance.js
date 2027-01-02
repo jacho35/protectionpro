@@ -799,7 +799,19 @@ const Compliance = {
       section.items.push({
         status: 'info', component: '—',
         message: 'DB circuit check not run — per-way ampacity, voltage drop, ECC and earth-loop impedance are unverified.',
-        detail: `${boards.length} distribution board(s) carry circuit schedules. Open the Schedules workspace and press "Check circuits" to verify each way against SANS 10142-1 Cl. 5.5.2 / 5.5.6 / 6.6 and IEC 60364-5-54 Table 54.7.`,
+        detail: `${boards.length} distribution board(s) carry circuit schedules. Open the Schedules workspace and press "Check circuits" to verify each way against SANS 10142-1 Cl. 5.5.2 / 5.5.6 / 6.2.7.1 and IEC 60364-5-54 Table 54.7.`,
+      });
+      return;
+    }
+
+    // B2: a cached result produced by an older engine (pre-2.880) is never
+    // shown as a SANS 10142-1 pass.
+    const stale = (typeof AppState.isResultStale === 'function') && AppState.isResultStale('dbCheckResults');
+    if (stale) {
+      section.items.push({
+        status: 'info', component: '—',
+        message: 'DB circuit check out of date — not shown as a SANS 10142-1 pass.',
+        detail: 'The cached circuit-check result was produced by an older engine. Open the Schedules workspace and press "Check circuits" to refresh.',
       });
       return;
     }
@@ -810,7 +822,7 @@ const Compliance = {
       section.items.push({
         status: 'warn', component: '—',
         message: 'Voltage drop checked without upstream drop — load flow unavailable.',
-        detail: 'SANS 10142-1 Cl. 6.6 limits the TOTAL drop from the point of supply. Run Load Flow so each way can be checked cumulatively rather than on its own length alone.',
+        detail: 'SANS 10142-1 Cl. 6.2.7.1 limits the total drop from the point of control. Run Load Flow so each way can be checked cumulatively rather than on its own length alone.',
       });
     }
 
@@ -834,11 +846,33 @@ const Compliance = {
     for (const b of (res.boards || [])) {
       const c = b.counts || {};
       if (!b.way_count || c.fail || c.warn) continue;
+      const standard = (b.install && b.install.standard) || 'sans';
+      if (standard !== 'sans') {
+        // B2: an IEC-mode board is not assessed to SANS 10142-1.
+        section.items.push({
+          status: 'info', component: b.name,
+          message: 'IEC 60364 mode — not assessed to SANS 10142-1.',
+          detail: 'This board runs the IEC 60364 circuit check. Run it in SANS mode to assess against SANS 10142-1.',
+        });
+        continue;
+      }
+      if (c.info) {
+        // B1: a way not fully evaluated (e.g. an unestablished ECC) is never
+        // a pass — list the unresolved ways and reasons.
+        const un = (res.ways || []).filter(w => w.board_id === b.id && w.status === 'info');
+        const detail = un.map(w => `way ${w.way}${w.description ? ' ' + w.description : ''}: ${w.ecc_message || (w.messages && w.messages[0]) || 'not fully evaluated'}`).join(' · ');
+        section.items.push({
+          status: 'info', component: b.name,
+          message: `${c.info} way(s) not fully evaluated — not a SANS 10142-1 pass.`,
+          detail: `${detail} — ${basisNote}`,
+        });
+        continue;
+      }
       section.items.push({
         status: 'pass',
         component: b.name,
         message: `All ${b.way_count} way(s) comply — Ib ≤ In ≤ Iz, voltage drop, ECC size and earth-fault loop.`,
-        detail: `${basisNote}${c.info ? ` ${c.info} way(s) could not be fully evaluated — see the Schedules workspace.` : ''}`,
+        detail: basisNote,
       });
     }
   },
@@ -2139,6 +2173,16 @@ const Compliance = {
 
   // ── Render to HTML ──
 
+  // A section badge: fail/warn/info take precedence over pass, so a section
+  // with any info item (e.g. an unestablished ECC) is never stamped ALL PASS.
+  _sectionBadge(counts) {
+    if (counts.fail > 0) return `<span class="compliance-badge badge-fail">${counts.fail} FAIL</span>`;
+    if (counts.warn > 0) return `<span class="compliance-badge badge-warn">${counts.warn} WARN</span>`;
+    if (counts.info > 0) return `<span class="compliance-badge badge-info">${counts.info} INFO</span>`;
+    if (counts.pass > 0) return `<span class="compliance-badge badge-pass">ALL PASS</span>`;
+    return `<span class="compliance-badge badge-info">INFO</span>`;
+  },
+
   renderHTML(report) {
     const statusIcon = { pass: '\u2705', fail: '\u274C', warn: '\u26A0\uFE0F', info: '\u2139\uFE0F' };
     const statusLabel = { pass: 'PASS', fail: 'FAIL', warn: 'WARNING', info: 'INFO' };
@@ -2155,11 +2199,7 @@ const Compliance = {
       const sectionCounts = { pass: 0, fail: 0, warn: 0, info: 0 };
       for (const item of section.items) sectionCounts[item.status]++;
 
-      let badge = '';
-      if (sectionCounts.fail > 0) badge = `<span class="compliance-badge badge-fail">${sectionCounts.fail} FAIL</span>`;
-      else if (sectionCounts.warn > 0) badge = `<span class="compliance-badge badge-warn">${sectionCounts.warn} WARN</span>`;
-      else if (sectionCounts.pass > 0) badge = `<span class="compliance-badge badge-pass">ALL PASS</span>`;
-      else badge = `<span class="compliance-badge badge-info">INFO</span>`;
+      const badge = this._sectionBadge(sectionCounts);
 
       html += `<div class="compliance-section">
         <div class="compliance-section-header">

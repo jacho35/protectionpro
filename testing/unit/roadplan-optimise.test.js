@@ -13,6 +13,23 @@ ok('score: Ē, Emin, Uo and the worst margin against the class', () => {
   assert.strictEqual(f.pass, false); assert.ok(f.margin < 1);
 });
 
+ok('P4 limits the average, not individual points; do not add poles to an overlit base', () => {
+  const checks = [{ key: 'Eav', req: 5 }, { key: 'Emin', req: 1 }, { key: 'EavMax', op: '<=', req: 7.5 }];
+  assert.strictEqual(O.score([5, 10], checks).pass, true);
+  assert.strictEqual(O.score([5, 10.001], checks).pass, false);
+  const area = { checks, base: [0, 0], cand: { 0: [8, 8], 1: [6, 6] } };
+  assert.deepStrictEqual(O.bestSet(area, [0, 1], 2).set, [1]);
+  assert.deepStrictEqual(O.bestSet(area, [0, 1], 2, [8, 8]).set, []);
+  assert.deepStrictEqual(O.withMargin(area, 1.1).checks.map(c => c.req), [5.5, 1.1, 7.5]);
+});
+
+ok('road spacing: overlit P strips need wider spacing, not more poles', () => {
+  const road = { pass: false, segments: [{ strips: [{ checks: [{ key: 'EavMax', pass: false }] }] }] };
+  assert.strictEqual(O.needsWiderSpacing(road), true);
+  road.segments[0].strips[0].checks[0].pass = true;
+  assert.strictEqual(O.needsWiderSpacing(road), false);
+});
+
 ok('bestSet: the fewest candidates that pass, the best margin among equals', () => {
   // four points; candidate 0 lights the left half, 1 the right half, 2 everything a little, 3 a hot spot
   const area = { checks: RC3, base: [0, 0, 0, 0], cand: { 0: [30, 30, 0, 0], 1: [0, 0, 30, 30], 2: [16, 16, 16, 16], 3: [100, 0, 0, 0] } };

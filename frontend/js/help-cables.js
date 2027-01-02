@@ -112,12 +112,13 @@ $$\text{single-phase (B.52.2, 76 A):}\ I_z=76\times0.609=\mathbf{46.3\ A}\qquad 
 <p>This table family is installed <em>current capacity</em>. It is different from the conductor R/X library used for volt drop and fault current, and values must never be copied between them.</p>` },
 
 { id: 'cable-dbcheck', group: 'cables', title: 'Distribution-board circuit check',
-  std: 'IEC 60364-5-52 Annex G · 4-43 §433.1 · 4-41 §411.4/411.5 · 5-54 §543.1, Tables 54.3/54.7 · SANS 10142-1 Cl. 5.5.2, 5.5.6, 6.6 · Schedules ▸ Check circuits',
+  std: 'IEC 60364-5-52 Annex G · 4-43 §433.1 · 4-41 §411.4/411.5 · 5-54 §543.1, Tables 54.3/54.7 · SANS 10142-1 Cl. 5.5.2, 5.5.6, 6.2.7.1 · Schedules ▸ Check circuits',
   kw: 'db board way circuit schedule ib in iz ecc zs earth loop rcd magnetic trip breaker curve b c d voltage drop',
   html: String.raw`
 <p>Checks every way of every board in the Schedules workspace. The SLD cable sizing only looks at cables on the diagram; this closes the gap for the tens of ways behind each board. Four verdicts per way — <em>ampacity &amp; coordination</em>, <em>voltage drop</em>, <em>earth conductor</em> and <em>earth-fault loop</em> — combine to the worst.</p>
 
 <h4>1 · Ampacity and coordination</h4>
+<p>For small PVC conductors in the absence of detailed operating data, check Table 6.27 of SANS 10142-1 in addition to ampacity. For example, the maximum for 1.5 mm² is 16 A. Do not assume an exemption merely because the cable ampacity is higher.</p>
 <p>$I_z$ is the derated installed ampacity of the way's cable (see <a href="#" data-help="cable-ampacity">Installed ampacity</a>). The design chain of IEC 60364-4-43 §433.1 is</p>
 $$I_b\ \le\ I_n\ \le\ I_z$$
 <p>Fail if $I_b>I_n$ or $I_n>I_z$; warning if $I_n>0.9I_z$ (little margin for future derating). $I_b$ is the way's design current from its load: $\dfrac{S}{\sqrt3\,U_{LL}}$ three-phase or $\dfrac{S}{U_{ph}}$ single-phase.</p>
@@ -127,10 +128,11 @@ $$I_b\ \le\ I_n\ \le\ I_z$$
 <p>A single-phase way is a two-conductor loop, so it doubles; a three-phase way uses the $\sqrt3$ line-to-line form. With $z_{eff}=r\cos\varphi+x\sin\varphi$ (lagging, default $\cos\varphi=0.9$):</p>
 $$\Delta V_{3\phi}=\sqrt3\,I_b\,\ell\,z_{eff},\ \ \%=\frac{\Delta V}{U_{LL}}\times100;\qquad
 \Delta V_{1\phi}=2\,I_b\,\ell\,z_{eff},\ \ \%=\frac{\Delta V}{U_{ph}}\times100$$
-<p>The gate is the <em>total</em> from the <strong>origin of the installation</strong> — the bus of the board's voltage zone fed by the source or transformer — i.e. this way plus $V_{origin}-V_{board}$ from the load flow (not the drop from 1.0 p.u., which would count MV and transformer drop, or miss drop when the supply sits above 1.0 p.u.). Limits per IEC 60364-5-52 Table G.52.1, chosen per board in the Schedules toolbar: public LV supply 3 % lighting / 5 % other, private supply (own transformer or generator) 6 % / 8 %. Without a load flow the way alone is shown, with a note. Warning within 10 % of the limit.</p>
+<p>The gate is the <em>total</em> from the <strong>origin of the installation</strong> — the bus of the board's voltage zone fed by the source or transformer — i.e. this way plus $V_{origin}-V_{board}$ from the load flow (not the drop from 1.0 p.u., which would count MV and transformer drop, or miss drop when the supply sits above 1.0 p.u.). For the SANS check, confirm that the model covers the path from the point of control. The 5% limits for a 230/400 V supply are 11.5 V single-phase and 20 V three-phase. In IEC mode only, the limits follow IEC 60364-5-52 Table G.52.1: public LV supply 3 % lighting / 5 % other, private supply (own transformer or generator) 6 % / 8 %. Without a load flow the way alone is shown, with a note. Warning within 10 % of the limit.</p>
 
 <h4>3 · Earth continuity conductor (IEC 60364-5-54 §543.1)</h4>
-<p>An ECC complies by either route. The <em>selection</em> rule, Table 54.7:</p>
+<p>For a separate ECC, the South African check includes minimum area and maximum length (SANS 10142-1, 6.12.1.1(e)). An adiabatic check alone does not establish either. Identify the construction before accepting a result. The presence of an RCD does not remove the need to check the conductor size.</p>
+<p>Under the IEC calculation an ECC can qualify by either route. The <em>selection</em> rule, Table 54.7:</p>
 $$S_{ECC}\ge\begin{cases}S & S\le16\ \text{mm}^2\\ 16 & 16<S\le35\\ S/2\ (\text{rounded up to a preferred size}) & S>35\end{cases}$$
 <p>or the <em>adiabatic</em> calculation, §543.1.2 — which is how the reduced earth of a twin-and-earth cable (2.5/1.5, 4/1.5, 6/2.5 mm²) complies:</p>
 $$S_{ECC}\ge\frac{\sqrt{I^2t}}{k},\qquad I=\frac{c_{max}U_0}{Z_s},\quad t=\begin{cases}0.1\ \text{s} & \text{MCB instantaneous trip reached}\\ 0.3\ \text{s} & \text{earth-leakage unit}\\ \text{declared} & \text{time from the device's curve}\end{cases}$$

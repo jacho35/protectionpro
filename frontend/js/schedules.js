@@ -78,10 +78,14 @@ const Schedules = {
             <span>Used for the cable derating, voltage-drop limits and grouping of every way on this board</span></div>
           <label title="Ambient temperature used for the IEC 60364-5-52 derating">Ambient (°C)
             <input type="number" id="sch-ambient" value="30" min="10" max="60" step="5"></label>
+          <label title="Design rule set. SANS 10142-1 is the default; choose IEC 60364 for IEC-only limits">Standard
+            <select id="sch-standard"><option value="sans">SANS 10142-1</option><option value="iec">IEC 60364</option></select></label>
           <label title="IEC 60364-5-52 reference installation method">Method
             <select id="sch-method">${methodOpts}</select></label>
-          <label title="IEC 60364-5-52 Table G.52.1 voltage-drop limits from the origin: public LV supply 3 % lighting / 5 % other; private supply (own transformer or generator) 6 % / 8 %">Supply
-            <select id="sch-supply"><option value="public">Public LV (3/5 %)</option><option value="private">Private (6/8 %)</option></select></label>
+          <label title="SANS 10142-1 6.2.7.1: 5 % from the point of control for both public and private supplies. IEC 60364-5-52 Table G.52.1 keeps 3/5 % (public) and 6/8 % (private).">Supply
+            <select id="sch-supply"><option value="public">Public LV</option><option value="private">Private</option></select></label>
+          <label title="Where the voltage-drop budget is measured from. SANS 6.2.7.1 measures from the point of control; choose the board to exclude the upstream feed, or the network origin (assumed).">Point of control
+            <select id="sch-poc"><option value="origin">Network origin (assumed)</option><option value="board">This board</option></select></label>
           <div class="sch-install-row">
             <label title="Grouping arrangement">Grouping
               <select id="sch-grouping">${groupOpts}</select></label>
@@ -130,7 +134,7 @@ const Schedules = {
 
     ws.querySelector('#sch-run-check').addEventListener('click', () => this.runCheck(true));
     ws.querySelector('#sch-back').addEventListener('click', () => this.goBack());
-    for (const id of ['sch-ambient', 'sch-method', 'sch-grouping', 'sch-group-n', 'sch-supply']) {
+    for (const id of ['sch-ambient', 'sch-method', 'sch-grouping', 'sch-group-n', 'sch-supply', 'sch-standard', 'sch-poc']) {
       ws.querySelector('#' + id).addEventListener('change', () => {
         if (id === 'sch-method') {
           const c = this._installControls();
@@ -432,6 +436,8 @@ const Schedules = {
       grouping: q('sch-grouping'),
       groupN: q('sch-group-n'),
       supply: q('sch-supply'),
+      standard: q('sch-standard'),
+      poc: q('sch-poc'),
     };
   },
 
@@ -446,6 +452,8 @@ const Schedules = {
     this._fillGrouping(c.method.value, inst.grouping || 'bunched');
     c.groupN.value = inst.circuits ?? 0;
     if (c.supply) c.supply.value = inst.supply === 'private' ? 'private' : 'public';
+    if (c.standard) c.standard.value = inst.standard === 'iec' ? 'iec' : 'sans';
+    if (c.poc) c.poc.value = inst.point_of_control === 'board' ? 'board' : 'origin';
     this._renderInstallSummary();
   },
 
@@ -502,11 +510,15 @@ const Schedules = {
     const m = (typeof IEC_INSTALLATION_METHODS !== 'undefined' ? IEC_INSTALLATION_METHODS : []).find(x => x.code === method);
     const gName = IecAmpacity.resolveGrouping(inst.grouping || 'bunched', method).name;
     const g = (IecAmpacity.groupingOptions(method).find(([k]) => k === gName) || [])[1] || gName;
-    el.textContent = `${method} · ${inst.ambient_c ?? 30} °C · ${inst.supply === 'private' ? 'Private 6/8 %' : 'Public 3/5 %'}`
+    const std = inst.standard === 'iec' ? 'IEC' : 'SANS';
+    const vd = inst.standard === 'iec'
+      ? (inst.supply === 'private' ? 'Private 6/8 %' : 'Public 3/5 %')
+      : '5 % (private or public)';
+    el.textContent = `${std} · ${method} · ${inst.ambient_c ?? 30} °C · ${vd}`
       + (inst.circuits ? ` · ${inst.circuits} grouped` : '');
     const chip = el.closest('button');
-    if (chip) chip.title = `Installation conditions: ambient ${inst.ambient_c ?? 30} °C · method ${method}${m ? ' ' + m.description : ''} · `
-      + `${inst.supply === 'private' ? 'private supply (6/8 %)' : 'public LV (3/5 %)'} · grouping ${g}`
+    if (chip) chip.title = `Installation conditions: ${inst.standard === 'iec' ? 'IEC 60364' : 'SANS 10142-1'} · ambient ${inst.ambient_c ?? 30} °C · method ${method}${m ? ' ' + m.description : ''} · `
+      + `${inst.standard === 'iec' ? (inst.supply === 'private' ? 'private (6/8 %)' : 'public (3/5 %)') : '5 % from point of control'} · grouping ${g}`
       + (inst.circuits ? ` (${inst.circuits} circuits)` : '') + '. Click to edit.';
   },
 
@@ -525,6 +537,8 @@ const Schedules = {
     // Only stored when non-default, so boards saved before this field stay
     // byte-identical when merely visited.
     if (c.supply && c.supply.value === 'private') next.supply = 'private';
+    if (c.standard && c.standard.value === 'iec') next.standard = 'iec';
+    if (c.poc && c.poc.value === 'board') next.point_of_control = 'board';
     const cur = comp.props.way_install || null;
     if (JSON.stringify(cur) === JSON.stringify(next)) return;
     comp.props.way_install = next;

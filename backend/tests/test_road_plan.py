@@ -153,6 +153,17 @@ def _curved_plan():
                                "polygons": [[[0, -3.7], [20, -3.7], [20, 3.7], [0, 3.7]]]}]}
 
 
+@pytest.mark.parametrize("cls, ceiling", [("P1", 22.5), ("P2", 15), ("P3", 11.25), ("P4", 7.5), ("P5", 4.5), ("P6", 3)])
+@pytest.mark.parametrize("delta", [-0.01, 0, 0.01])
+def test_p_ceiling_uses_highest_field_average(cls, ceiling, delta):
+    fields = [{"Eav": ceiling + delta, "Emin": 4}, {"Eav": ceiling * 0.8, "Emin": 3}]
+    checks, _ = RP._checks("EN", None, {"family": "P", "cls": cls}, RP._worst(fields))
+    assert all(c["pass"] for c in checks) is (delta <= 0)
+    assert checks[0]["value"] == pytest.approx(ceiling * 0.8)
+    assert checks[-1]["op"] == "<=" and checks[-1]["req"] == ceiling
+    assert checks[-1]["value"] == pytest.approx(ceiling + delta, abs=1e-4)
+
+
 def test_curved_road_results_and_display_grid():
     out = RP.run_road_plan(_curved_plan())
     road = out["roads"][0]
@@ -173,6 +184,20 @@ def test_curved_road_results_and_display_grid():
         elif y < 2.0 - 1e-6 or y > 9.4 + 1e-6:
             assert all(v is None for v in col)
     assert road["energy"]["luminaires"] == len(_curved_plan()["luminaires"])
+
+
+def test_p_conflict_and_candidate_checks_include_ceiling():
+    plan = _curved_plan()
+    plan["conflictAreas"][0]["cls"] = "P6"
+    plan["roads"][0]["segments"] = []
+    result = RP.run_road_plan(plan)
+    area = result["conflictAreas"][0]
+    assert area["Eav"] > 3 and area["Emin"] > 0.4
+    assert area["pass"] is result["pass"] is False
+    candidate = RP.conflict_contributions({**plan, "candidates": plan["luminaires"]})["areas"][0]
+    for a in (candidate, area):
+        limit = a["checks"][-1]
+        assert (limit["key"], limit["op"], limit["req"]) == ("EavMax", "<=", 3)
 
 
 def test_conflict_area_is_the_mean_of_its_grid():

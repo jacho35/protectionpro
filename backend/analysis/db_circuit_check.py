@@ -65,10 +65,8 @@ DISCONNECT_DISTRIBUTION_S = 5.0  # distribution circuits / feeders
 # IEC 60364-4-41 §411.3.2: conventional touch-voltage limit for the RCD route.
 TOUCH_VOLTAGE_LIMIT_V = 50.0
 
-# SANS 10142-1 Cl. 6.6 / IEC 60364-5-52 Annex G. The standard sets a 5 % total
-# limit from the point of supply; the customary design split reserves 3 % for
-# lighting, which is the stricter (and therefore reported) allowance.
-VD_LIMIT_LIGHTING_PCT = 3.0
+# SANS 10142-1 6.2.7.1: no private supply relaxation.
+VD_LIMIT_LIGHTING_PCT = 5.0
 VD_LIMIT_GENERAL_PCT = 5.0
 # [L5] IEC 60364-5-52 Table G.52.1: (lighting, other uses) from the origin —
 # A: supplied from a public LV network; B: from a private LV supply
@@ -186,6 +184,41 @@ def ecc_required_mm2(phase_mm2):
     return round_up_to_standard(required)
 
 
+def _sans_minimum(size, construction):
+    """Same-metal ECC: 6.12.1.1(c) or Table 6.25, before stock rounding."""
+    if size <= 0 or construction not in ("separate", "flexible"):
+        return None
+    if construction == "flexible" or size <= 16:
+        return size
+    if size <= 35:
+        return 16.
+    if size <= 400:
+        return size / 2
+    return 200. if size <= 800 else size / 4
+
+
+def _sans_length(size, pe, metal, v_ll, im):
+    """6.12.1.1(e)(3), (h). Do not extrapolate the copper corrections."""
+    if v_ll != 400 or size <= 0 or not pe or pe <= 0 or im <= 0:
+        return None
+    if _cond(metal) == "Al":
+        rho = .037
+    else:
+        correction = 1 if size <= 120 else {150: 1.15, 185: 1.20, 240: 1.25, 300: 1.30}.get(size)
+        if not correction:
+            return None
+        rho = .023 * correction
+    return .8 * 230 * size / (rho * (1 + size / pe) * im)
+
+
+def _stock_ecc(size, way, install):
+    if install.get("standard") == "sans":
+        minimum = _sans_minimum(size, way.get("ecc_construction"))
+        if minimum:
+            return round_up_to_standard(minimum)
+    return ecc_required_mm2(size)
+
+
 def _k_pe(install):
     """IEC 60364-5-54 Table 54.3 k for the way's protective conductor."""
     ins = "XLPE" if str(install.get("insulation", "PVC")).upper() == "XLPE" else "PVC"
@@ -230,7 +263,9 @@ def _assumed_ecc_mm2(way, z_supply, install, v_ll, idn_ma=None):
     60 m 2.5 mm² C20 way passed at 1.075 Ω on the assumption and fails at
     1.413 Ω with its real 1.5 mm² CPC."""
     size = _num(way.get("cable_mm2"))
-    table = ecc_required_mm2(size)
+    table = _stock_ecc(size, way, install)
+    if install.get("standard") == "sans" and way.get("ecc_construction") in ("separate", "flexible"):
+        return table
     if table is None or z_supply is None:
         return table
     in_a = _num(way.get("breaker_a"))
@@ -317,6 +352,8 @@ def _board_install(board, req):
         "insulation": str(pick("insulation", "PVC")),
         "soil_kmw": pick("soil_kmw", None),
         "depth_m": pick("depth_m", None),
+        "standard": "iec" if str(pick("standard", "sans")).lower() == "iec" else "sans",
+        "point_of_control": pick("point_of_control", "origin"),
         # [L5] IEC Table G.52.1 supply type: public LV network or private supply
         "supply": "private" if str(pick("supply", "public")).lower() == "private" else "public",
     }
@@ -737,6 +774,10 @@ def _prepare_boards(project, req, vd_limit_lighting_pct, vd_limit_general_pct,
             b_light = vd_light
         if vd_limit_general_pct is not None:
             b_general = vd_general
+        if install["standard"] == "sans":
+            b_light, b_general = min(5., vd_light), min(5., vd_general)
+            if install["point_of_control"] == "board":
+                vd_upstream_pct, origin_name = 0., board.props.get("name") or board.id
         el_ratings = board.props.get("el_ratings")
         sections = [x for x in (board.props.get("sections") or []) if isinstance(x, dict)]
         contexts.append({
@@ -880,6 +921,23 @@ def _check_way(way, board, board_name, v_ll, v_ph, install, z_supply, z_basis,
         else:
             coord_status = "pass"
             coord_msg = f"Ib {ib:.1f} A ≤ In {in_a:g} A ≤ Iz {iz:.1f} A."
+    sans = install["standard"] == "sans"
+    overload = way.get("overload_basis")
+    cap = None
+    if sans and overload == "danger":
+        # Exception to overload tripping, not to carrying the design current.
+        if iz is not None and ib > iz:
+            coord_status, coord_msg = "fail", f"Design current {ib:.1f} A exceeds Iz {iz:.1f} A."
+        elif not (0 < in_a < ib):
+            coord_status = "warn"
+            coord_msg = "SANS 6.7.2.1: dangerous to trip declared — verify alternative protection manually."
+    elif sans and install["insulation"].strip().upper() == "PVC" and overload != "detailed":
+        cap = {1.: 10, 1.5: 16, 2.5: 25}.get(size)
+        if cap and in_a > cap:
+            coord_msg = (coord_msg + " " if coord_status == "fail" else "") + (
+                f"SANS 10142-1 Table 6.27: {in_a:g} A exceeds {cap} A for {size:g} mm² PVC "
+                "without detailed operating data.")
+            coord_status = "fail"
     # Grouping set to 1 circuit: say when the way passes only because it is taken to run alone.
     iz_two = None
     if iz is not None and coord_status in ("pass", "warn") and install["circuits"] == 1 and install.get("circuits_set") and way.get("type") != "feeder_db" and in_a > 0:
@@ -910,6 +968,7 @@ def _check_way(way, board, board_name, v_ll, v_ph, install, z_supply, z_basis,
     x_km = _x_per_km(size)
     length_km = length_m / 1000.0
     vd_limit = vd_light if _is_lighting(way.get("description")) else vd_general
+    v_base = v_ll if is_3p or is_ll else (230. if sans and v_ll == 400 else v_ph)
     z_eff = None
     if r_km is None or v_ll <= 0:
         vd_v = vd_pct = vd_total = None
@@ -922,16 +981,24 @@ def _check_way(way, board, board_name, v_ll, v_ph, install, z_supply, z_basis,
             vd_pct = vd_v / v_ll * 100.0
         else:
             vd_v = 2.0 * ib * length_km * z_eff
-            v_base = v_ll if is_ll else v_ph      # a line-to-line way drops against V_LL
+
             vd_pct = vd_v / v_base * 100.0 if v_base > 0 else 0.0
+        # Convert the load-flow fraction to volts before using the declared base.
+        if vd_upstream_pct is not None and not (is_3p or is_ll):
+            vd_upstream_pct *= v_ph / v_base
         vd_total = (vd_pct + vd_upstream_pct) if vd_upstream_pct is not None else None
         gate = vd_total if vd_total is not None else vd_pct
         basis_note = ("total from the point of supply" if vd_total is not None
                       else "this circuit only — run Load Flow for the cumulative figure")
+        if sans:
+            basis_note = ("SANS 10142-1 6.2.7.1, point of control: " +
+                          ("this board" if install["point_of_control"] == "board" else
+                           "network origin assumed" if vd_total is not None else
+                           "unknown; circuit only, verify upstream drop"))
         if gate > vd_limit + 1e-9:
             vd_status = "fail"
             vd_msg = (f"Voltage drop {gate:.2f} % exceeds the {vd_limit:g} % "
-                      f"limit ({basis_note}) — SANS 10142-1 Cl. 6.6.")
+                      f"limit ({basis_note}).")
         elif gate > 0.9 * vd_limit:
             vd_status = "warn"
             vd_msg = (f"Voltage drop {gate:.2f} % is within 10 % of the "
@@ -943,20 +1010,28 @@ def _check_way(way, board, board_name, v_ll, v_ph, install, z_supply, z_basis,
         messages.append(vd_msg)
 
     # ── ECC and earth-fault loop ──
-    required = ecc_required_mm2(size)          # Table 54.7 size
+    construction = way.get("ecc_construction") or "unknown"
+    required = _sans_minimum(size, construction) if sans else ecc_required_mm2(size)
     declared_ecc = way.get("ecc_mm2")
     has_ecc = declared_ecc not in (None, "", 0)
     ecc_val = _num(declared_ecc) if has_ecc else None
     idn_ma = _rcd_idn_ma(way, el_ratings)
+    # No special-application exemption assumed (6.7.5.4).
+    excluded_rcd = sans and idn_ma is not None and idn_ma > 30
+    if excluded_rcd:
+        idn_ma = None
     # [DB1] With no ECC declared, assume the smallest COMPLIANT one (Table
     # 54.7 or §543.1.2) — the highest-resistance conductor a compliant
     # installation could have, so the Zs verdict holds for what is installed.
     ecc_effective = ecc_val if has_ecc else (
-        _assumed_ecc_mm2(way, z_supply, install, v_ll, idn_ma) if required is not None else None)
+        _assumed_ecc_mm2(way, z_supply, install, v_ll, idn_ma) if size > 0 else None)
 
     limit_s = (DISCONNECT_DISTRIBUTION_S if way.get("type") == "feeder_db"
                else DISCONNECT_FINAL_S)
     ia_mult = MCB_CURVE_MAGNETIC.get(curve, 10.0)
+    declared_im = _num(way.get("im_a")) if sans else 0.
+    if declared_im > 0 and in_a > 0:
+        ia_mult = declared_im / in_a
     ia = ia_mult * in_a
     zs = ief = zs_max = None
     zs_c = None
@@ -1039,6 +1114,9 @@ def _check_way(way, board, board_name, v_ll, v_ph, install, z_supply, z_basis,
                           f"magnetic trip needs {ia:.0f} A but only {ief:.0f} A is "
                           f"available, so disconnection within {limit_s:g} s is not "
                           f"achieved (SANS 10142-1 Cl. 5.5.6 / IEC 60364-4-41).{hint}")
+    if excluded_rcd:
+        zs_status = _worst(zs_status, "warn")
+        zs_msg += " SANS 6.7.5.4: RCD above 30 mA not credited; verify special application."
     if zs_status != "pass":
         messages.append(zs_msg)
 
@@ -1048,7 +1126,18 @@ def _check_way(way, board, board_name, v_ll, v_ph, install, z_supply, z_basis,
     # although §543.1.2 needs 0.43 mm² for it.
     k_pe = _k_pe(install)
     ecc_adiabatic = i_ad = t_ad = None
-    if required is None:
+    if sans and size > 0:
+        if required is None:
+            ecc_status = "info"
+            reason = ("integral ECC: verify the applicable cable standard (6.12.1.1b)"
+                      if construction == "integral" else "select the ECC construction")
+            ecc_msg = "SANS ECC not established — " + reason + "."
+        else:
+            rule = "Table 6.25" if construction == "separate" else "6.12.1.1(c), flexible cable"
+            ecc_status = "info" if not has_ecc else "pass" if ecc_val >= required else "fail"
+            actual = f"{ecc_val:g} mm² installed" if has_ecc else "not entered; verify installed size"
+            ecc_msg = f"SANS {rule}: minimum {required:g} mm² (same metal); {actual}."
+    elif required is None:
         ecc_status = "info"
         ecc_msg = "ECC not evaluated — no cable size on this way."
     elif not has_ecc:
@@ -1081,6 +1170,31 @@ def _check_way(way, board, board_name, v_ll, v_ph, install, z_supply, z_basis,
                        f"the adiabatic route needs the fault to be cleared "
                        f"({'no supply impedance' if zs is None else 'the protection does not operate'})"
                        f" — IEC 60364-5-54 §543.1.")
+    max_m = None
+    if sans and construction == "separate":
+        max_m = _sans_length(size, ecc_effective, install["conductor"], v_ll, ia)
+        if max_m is None or length_m <= 0:
+            ecc_status = _worst(ecc_status, "info")
+            ecc_msg += " SANS length not established: check length, 230/400 V, conductor and trip data."
+        else:
+            trip = "declared" if declared_im > 0 else f"{curve} curve"
+            ecc_msg += (f" 6.12.1.1(e)(3): {length_m:g} m; maximum {max_m:.2f} m "
+                        f"at Im {ia:g} A ({trip}).")
+            if length_m > max_m + 1e-9:
+                # (g) additional protection: no waiver of the area or loop test.
+                limit = TOUCH_VOLTAGE_LIMIT_V if earthing == "TT" else 230.
+                if idn_ma and zs is not None and zs * idn_ma / 1000 <= limit:
+                    ecc_msg += f" Additional {idn_ma:g} mA RCD credited under (g)."
+                elif idn_ma and zs is None:
+                    # An RCD is present but Zs is unavailable, so the (g) credit
+                    # cannot be verified: report not established, not a failure
+                    # (and do not enlarge the cable to clear it).
+                    ecc_status = _worst(ecc_status, "info")
+                    ecc_msg += (f" Over length; {idn_ma:g} mA RCD present but Zs "
+                                f"unavailable — additional protection not verified.")
+                else:
+                    ecc_status = "fail"
+                    ecc_msg += " Over length; no verified additional RCD protection."
     if ecc_status != "pass":
         messages.append(ecc_msg)
 
@@ -1136,9 +1250,11 @@ def _check_way(way, board, board_name, v_ll, v_ph, install, z_supply, z_basis,
         "derating_factor": _round(amp["derating"], 4),
         "derating_detail": amp["detail"],
         "ampacity_status": amp_status, "ampacity_message": amp_msg,
+        "pvc_cap_a": cap,
         "coordination_status": coord_status, "coordination_message": coord_msg,
         "alone_only": iz_two is not None, "iz_two_a": _round(iz_two, 1),
 
+        "standard": install["standard"], "vd_base_v": _round(v_base, 3),
         "vd_v": _round(vd_v, 3), "vd_pct": _round(vd_pct, 3),
         "vd_upstream_pct": _round(vd_upstream_pct, 3),
         "vd_total_pct": _round(vd_total, 3),
@@ -1146,6 +1262,7 @@ def _check_way(way, board, board_name, v_ll, v_ph, install, z_supply, z_basis,
         "vd_basis": "cumulative" if vd_total is not None else "way_only",
         "vd_status": vd_status, "vd_message": vd_msg,
 
+        "ecc_construction": construction, "ecc_max_m": _round(max_m, 3),
         "ecc_mm2": _round(ecc_val, 3), "ecc_required_mm2": _round(required, 3),
         "ecc_assumed_mm2": _round(ecc_effective, 3) if not has_ecc else None,
         "ecc_adiabatic_mm2": _round(ecc_adiabatic, 3),
@@ -1214,7 +1331,7 @@ def _envelope(rows, board_rows, warnings, req, vd_light, vd_general, lf_ok):
                 "From the origin of the installation (the bus fed by the source or "
                 "transformer): IEC 60364-5-52 Table G.52.1 — public LV supply 3 % "
                 "lighting / 5 % other, private supply 6 % / 8 % (per board 'supply'); "
-                "SANS 10142-1 Cl. 6.6."),
+                "SANS 10142-1 6.2.7.1: 5 % from point of control (origin assumed unless board selected)."),
             "c_min": C_MIN,
             "magnetic_multiples": dict(MCB_CURVE_MAGNETIC),
             "disconnect_times_s": {"final_circuit": DISCONNECT_FINAL_S,
@@ -1252,6 +1369,8 @@ def _sizing_failures(row, checks):
     bad = [k for k in checks if row.get(_CHECK_STATUS[k]) == "fail"]
     if "iz" in checks and row.get("ampacity_status") == "info":
         bad.insert(0, "iz")          # no ampacity data for this size: skip it
+    if row["standard"] == "sans" and row["ecc_status"] == "fail":
+        bad.append("ecc")
     return bad
 
 
@@ -1287,7 +1406,7 @@ def size_db_cables(project, board_id, way_ids=None, min_lighting_mm2=1.5,
         w = dict(way)
         w["cable_mm2"] = size
         if set_ecc:
-            w["ecc_mm2"] = ecc_required_mm2(size)
+            w["ecc_mm2"] = _stock_ecc(size, way, ctx["install"])
         row, _ = _check_way_in(ctx, w)
         return row
 
@@ -1320,9 +1439,11 @@ def size_db_cables(project, board_id, way_ids=None, min_lighting_mm2=1.5,
             prev_fail = bad
         if found:
             s, row = found
+            if row["standard"] == "sans" and row["ecc_status"] == "info":
+                warnings.append(f"Way {entry['way']}: {row['ecc_message']}")
             entry.update({
                 "proposed_mm2": s,
-                "ecc_mm2": ecc_required_mm2(s) if set_ecc else None,
+                "ecc_mm2": row["ecc_mm2"] if set_ecc else None,
                 "governed_by": prev_fail[0] if prev_fail else "min",
                 "iz_a": row.get("iz_derated_a"),
                 "vd_pct": row.get("vd_total_pct") if row.get("vd_total_pct") is not None else row.get("vd_pct"),
@@ -1339,7 +1460,7 @@ def size_db_cables(project, board_id, way_ids=None, min_lighting_mm2=1.5,
                     needs = s
                     break
             entry["needs_mm2"] = needs
-            names = {"iz": "current (In ≤ Iz)", "vd": "volt drop", "zs": "earth-fault loop"}
+            names = {"ecc": "ECC area or length", "iz": "current (In ≤ Iz)", "vd": "volt drop", "zs": "earth-fault loop"}
             top = tried[-1] if tried else smallest
             msg = (f"No size up to {top:g} mm² passes "
                    + " and ".join(names[k] for k in entry["failing"]) + ".")

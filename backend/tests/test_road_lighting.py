@@ -182,6 +182,20 @@ def two_lane(**kw):
         {"g": web}, spacing=kw.pop("spacing", 35), mf=0.8, **kw)
 
 
+def p_path(cd, **kw):
+    return design([{"type": "footpath", "width": 2, "cls": "P4"}],
+                  [{"y": 1, "height": 5, "photometryId": "p"}], {"p": uniform_web(cd)}, spacing=10, **kw)
+
+
+@pytest.mark.parametrize("cd, passes", [(120, False), (160, True), (240, False)])
+def test_p4_average_band(cd, passes):
+    result = RL.run_road_lighting(p_path(cd))["result"]
+    area = result["areas"][0]
+    assert area["Emin"] > 1
+    assert result["pass"] is area["pass"] is passes
+    assert area["checks"][-1]["pass"] is (cd != 240)
+
+
 def test_verify_checks_and_json():
     out = RL.run_road_lighting(two_lane())
     json.dumps(out)                                          # no numpy scalars
@@ -189,7 +203,7 @@ def test_verify_checks_and_json():
     cw = r["areas"][1]
     assert [c["key"] for c in cw["checks"]] == ["Lav", "Uo", "Ul", "TI", "REI"]
     assert cw["checks"][0]["req"] == RL.M_CLASSES["M4"]["Lav"]
-    assert [c["key"] for c in r["areas"][0]["checks"]] == ["Eav", "Emin"]
+    assert [c["key"] for c in r["areas"][0]["checks"]] == ["Eav", "Emin", "EavMax"]
     assert r["pass"] == all(a["pass"] for a in r["areas"] if a["pass"] is not None)
     e = r["energy"]
     assert e["wPerKm"] == pytest.approx(90 * 1000 / 35, abs=0.1)
@@ -204,6 +218,14 @@ def test_max_spacing_is_the_largest_passing():
     assert out["best"] == (max(passing) if passing else None)
     if out["best"] is not None:
         assert out["result"]["pass"] is True
+
+
+def test_optimise_finds_passing_band_between_overlit_and_underlit():
+    grid = {"min": 8, "max": 24, "step": 1}
+    sweep = RL.run_road_lighting(p_path(240, mode="maxSpacing", spacingSweep=grid))
+    assert 10 < sweep["best"] < 24
+    options = RL.run_road_lighting(p_path(240, mode="optimise", optimise={"spacing": grid}))["options"]
+    assert [o["spacing"] for o in options] == [sweep["best"]]
 
 
 def test_optimise_ranks_passing_options():

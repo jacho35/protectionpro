@@ -404,10 +404,18 @@ const Properties = {
       ? `R ${phases[0].toFixed(0)} / W ${phases[1].toFixed(0)} / B ${phases[2].toFixed(0)} %` : '—';
     const res = AppState.dbCheckResults;
     const r = res && Array.isArray(res.boards) ? res.boards.find(b => b.id === comp.id) : null;
+    // B1/B2 (Opus-880): an info way (unestablished ECC) and a stale cached
+    // result are never shown as a pass — same rule as Overview.boardCheckVerdict.
+    const stale = (typeof AppState.isResultStale === 'function') && AppState.isResultStale('dbCheckResults');
     let check = 'Not run';
     if (r && r.counts) {
-      check = r.counts.fail ? `${r.counts.fail} failing` + (r.counts.warn ? `, ${r.counts.warn} warning` : '')
-        : r.counts.warn ? `${r.counts.warn} warning${r.counts.warn === 1 ? '' : 's'}` : 'All ways pass';
+      const c = r.counts;
+      const standard = (r.install && r.install.standard) || 'sans';
+      if (stale) check = 'Out of date';
+      else if (c.fail) check = `${c.fail} failing` + (c.warn ? `, ${c.warn} warning` : '');
+      else if (c.warn) check = `${c.warn} warning${c.warn === 1 ? '' : 's'}`;
+      else if (c.info) check = `${c.info} not fully evaluated`;
+      else check = standard === 'sans' ? 'All ways pass' : 'All ways pass (IEC 60364)';
     }
     const row = (k, v) => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0"><span style="color:var(--text-secondary)">${k}</span><span>${escHtml(String(v))}</span></div>`;
     return `<div class="prop-board-summary" style="margin-bottom:8px">`

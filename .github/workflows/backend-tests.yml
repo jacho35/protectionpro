@@ -57,6 +57,14 @@ jobs:
         run: node testing/unit/measurearea.test.js
       - name: Help links, articles and pictures
         run: node testing/unit/helplinks.test.js
+      - name: lightreport.test.js
+        run: node testing/unit/lightreport.test.js
+      - name: emergency-lighting.test.js
+        run: node testing/unit/emergency-lighting.test.js
+      - name: dbcablesize.test.js
+        run: node testing/unit/dbcablesize.test.js
+      - name: Standards help coverage
+        run: node testing/unit/standards-help.test.js
       - name: Schedule paste, study error window, properties refresh
         run: node testing/unit/dbpaste.test.js
       - name: Plan sync keeps feeders behind a breaker, measures a new feeder
@@ -159,6 +167,10 @@ jobs:
         run: node frontend/tests/test_distance_grading.mjs
       - name: Compliance rules
         run: node frontend/tests/test_compliance.mjs
+      - name: test_compliance_board_verdict.mjs
+        run: node frontend/tests/test_compliance_board_verdict.mjs
+      - name: test_board_compliance_verdict.mjs
+        run: node frontend/tests/test_board_compliance_verdict.mjs
       - name: Phase-specific fixed demand and feeder display
         run: node testing/unit/retic-demand.test.js
       - name: Backup duration summary
