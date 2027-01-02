@@ -19,7 +19,7 @@ three fixed anchor voltages (600 V / 2700 V / 14,300 V) via per-electrode-
 -configuration (VCB/VCBB/HCB/VOA/HOA) coefficient tables, then blended by
 voltage range; incident energy additionally applies an equipment-enclosure-
 -size correction factor (CF, box configs only — VOA/HOA are always CF=1);
-arc-flash boundary has a closed-form algebraic inverse (no bisection needed).
+the boundary is solved at the anchors before voltage interpolation.
 Coefficients (Tables 1-7) were transcribed from the official IEEE 1584-2018
 validation spreadsheet via the open-source (MIT) reference implementation
 github.com/jgrimard/arc-flash-calculator. The arc flash review (2026-10-02)
@@ -630,8 +630,9 @@ def calc_incident_energy_2018(iarc_ka, ratio, ibf_ka, voc_kv, t_arc_s, gap_mm,
 
 def calc_arc_flash_boundary_2018(iarc_ka, ratio, ibf_ka, voc_kv, t_arc_s, gap_mm,
                                  config="VCB", cf=1.0, threshold_cal=1.2):
-    """Arc flash boundary (mm) per IEEE 1584-2018 — a closed-form algebraic
-    inverse of calc_incident_energy_2018 for distance D at incident energy
+    """Arc flash boundary (mm) per IEEE 1584-2018 — calculated at each anchor,
+    then interpolated. This need not exactly invert interpolated incident energy
+    at intermediate voltages. At each anchor solve for D at incident energy
     = ``threshold_cal`` (default 1.2 cal/cm², NFPA 70E bare-skin threshold),
     so unlike the 2002 model this needs no bisection. Same ``iarc_ka``/
     ``ratio``/reduced-pass semantics as calc_incident_energy_2018.

@@ -43,3 +43,12 @@ def test_not_a_relux_pdf():
     with pytest.raises(ValueError):
         parse_relux_pdf(b"not a pdf")
     assert parse_relux_text(["nothing here"])["rooms"] == {}
+
+
+@pytest.mark.parametrize("separator", ["", " "])
+def test_luminaire_count_follows_longest_numeric_room_label(separator):
+    rooms = parse_relux_text([f"Lab 2{separator}4 x Luminaires",
+                              DETAIL.replace("Office", "Lab"),
+                              DETAIL.replace("Office", "Lab 2")])["rooms"]
+    assert rooms["Lab 2"]["luminaires"] == 4
+    assert rooms["Lab"]["luminaires"] is None

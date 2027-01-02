@@ -641,10 +641,11 @@ def size_protection(req):
     # DC isolator
     voc_cold_string = n * module["voc_v"] * (1 + module.get("k_voc_pct", -0.27) / 100.0
                                              * (float(req.get("t_min_c", -5)) - 25))
+    iso_v = math.ceil(voc_cold_string - 1e-9)
     iso_a = _next_up(STANDARD_DC_ISOLATORS_A, 1.25 * isc * worst)
     items.append({"id": "dc_isolator", "ok": iso_a is not None, "rating_a": iso_a,
-                  "voltage_v": round(voc_cold_string, 0),
-                  "label": f"DC isolator {iso_a} A, at least {voc_cold_string:.0f} V DC" if iso_a else "No standard isolator fits"})
+                  "voltage_v": iso_v,
+                  "label": f"DC isolator {iso_a} A, at least {iso_v} V DC" if iso_a else "No standard isolator fits"})
     # DC string cable
     need_a = 1.25 * isc
     chosen = None

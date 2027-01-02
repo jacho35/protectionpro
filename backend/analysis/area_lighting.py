@@ -327,17 +327,18 @@ def evaluate_perimeter(p: dict, lums: _Lums) -> dict:
            "warnings": list(lums.warnings), "notes": []}
     if not lums.n:
         res["notes"].append("No luminaires on the sheet")
-    avg = float(E.mean())
-    res["vertical"] = {"Evmin": round(float(E.min()), 2), "Evavg": round(avg, 2), "Evmax": round(float(E.max()), 2),
-                       "ratio": round(float(E.min() / avg), 3) if avg > 0 else 0.0, "n": int(len(E)), "height": h, "step": step}
+    minimum, avg = float(E.min()), float(E.mean())
+    ratio = minimum / avg if avg > 0 else 0.0
+    res["vertical"] = {"Evmin": round(minimum, 2), "Evavg": round(avg, 2), "Evmax": round(float(E.max()), 2),
+                       "ratio": round(ratio, 3), "n": int(len(E)), "height": h, "step": step}
     res["profile"] = [{"s": round(float(s), 2), "x": round(float(q[0]), 3), "y": round(float(q[1]), 3), "E": round(float(e), 2)}
                       for s, q, e in zip(ss, pts, E)]
     tg = p.get("targets") or {}
     checks = []
     if tg.get("evMin") is not None:
-        checks.append(_chk("evMin", "Ev min", res["vertical"]["Evmin"], _f(tg.get("evMin"), None), ">=", "lx"))
+        checks.append(_chk("evMin", "Ev min", minimum, _f(tg.get("evMin"), None), ">=", "lx"))
     if tg.get("evRatio") is not None:
-        checks.append(_chk("evRatio", "Ev min / avg", res["vertical"]["ratio"], _f(tg.get("evRatio"), None), ">=", ""))
+        checks.append(_chk("evRatio", "Ev min / avg", ratio, _f(tg.get("evRatio"), None), ">=", ""))
     res["checks"] = checks
     known = [c for c in checks if c["pass"] is not None]
     res["pass"] = (all(c["pass"] for c in known) if known and lums.n else None)

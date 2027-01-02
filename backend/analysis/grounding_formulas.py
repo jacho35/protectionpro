@@ -421,7 +421,7 @@ def _two_layer_grid_ratios(L_x, L_y, n_x, n_y, h, d, n_R, L_r, rho1, rho2, H):
     return r2 / r1, em2 / em1, es2 / es1
 
 
-def wenner_apparent_resistivity(rho1, rho2, h1, a, n_terms=100):
+def wenner_apparent_resistivity(rho1, rho2, h1, a, n_terms=None):
     """Apparent resistivity ρa(a) a Wenner four-pin test would read over a
     two-layer earth (upper ρ1/thickness h1, semi-infinite lower ρ2) at probe
     spacing a — the classical Sunde (1949) two-layer formula, reproduced in
@@ -437,13 +437,32 @@ def wenner_apparent_resistivity(rho1, rho2, h1, a, n_terms=100):
     K = _two_layer_reflection_factor(rho1, rho2)
     if abs(K) < 1e-12:
         return rho1
-    total = 0.0
-    for n in range(1, n_terms + 1):
-        Kn = K ** n
-        if abs(Kn) < 1e-15:
-            break
-        arg = (2 * n * h1 / a) ** 2
-        total += Kn / math.sqrt(1 + arg) - Kn / math.sqrt(4 + arg)
+    # Fixed truncation is retained for callers comparing series lengths.
+    # Otherwise bound the remainder by the next geometric tail times the
+    # decreasing image kernel. For negative K use the alternating-series bound.
+    import numpy as np
+    if h1 == 0:
+        return rho2
+    limit = 262144 if n_terms is None else n_terms
+    total, start, stop = 0.0, 1, 64
+    while start <= limit:
+        stop = min(stop, limit)
+        n = np.arange(start, stop + 1)
+        u = (n * (2.0 * h1 / a)) ** 2
+        # Rationalised difference avoids loss of precision at large depths.
+        x, y = np.sqrt(1 + u), np.sqrt(4 + u)
+        kernel = 3.0 / (x * y * (x + y))
+        total += float(np.sum(np.power(K, n) * kernel))
+        if n_terms is None:
+            tail = 4 * rho1 * kernel[-1] * abs(K)**(stop + 1)
+            if K > 0:
+                tail /= max(1e-30, 1 - K)
+            if tail <= 1e-9 * max(1., abs(rho1 * (1 + 4 * total))):
+                break
+        start, stop = stop + 1, stop * 2
+    else:
+        if n_terms is None:
+            raise ValueError("Wenner series did not converge. Check soil contrast, layer thickness and spacing.")
     return rho1 * (1.0 + 4.0 * total)
 
 
@@ -477,7 +496,12 @@ def interpret_wenner_test(measurements):
 
     def residuals(x):
         rho1, rho2, h1 = x
-        model = np.array([wenner_apparent_resistivity(rho1, rho2, h1, a) for a in spacings])
+        try:
+            model = np.array([wenner_apparent_resistivity(rho1, rho2, h1, a) for a in spacings])
+        except ValueError:
+            # Reject an unresolved trial, not the entire survey. The final
+            # fitted values below must still pass the convergence check.
+            return np.full_like(measured, 1e6, dtype=float)
         return (model - measured) / measured
 
     bounds = ([0.1, 0.1, 0.01], [1.0e6, 1.0e6, 2000.0])

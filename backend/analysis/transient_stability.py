@@ -803,7 +803,7 @@ def _load_shunts(project, lf, ctx, machine_bus_idxs):
 # dip. Both are folded back into the network reduction each step.
 
 from .dynamic_motor_starting import (  # noqa: E402  (kept local to this feature)
-    _fit_motor_model, _estimate_motor_h, _load_torque_fn, _rated_slip)
+    _fit_motor_model, _estimate_motor_h, _load_torque_fn, _rated_slip, _induction_sync_rpm)
 
 _LOAD_ZIP = {
     "constant_impedance": (1.0, 0.0, 0.0),
@@ -857,9 +857,8 @@ def _build_ts_motor(comp, project, ctx, lf, freq, base, warnings):
     rpm = float(mp.get("rated_speed_rpm", 0) or 0)
     if rpm <= 0:
         rpm = round(60.0 * freq / 2.0 * 0.9867)
-    s_rated = _rated_slip(rpm, freq)
-    pole_pairs = max(1, round(60.0 * freq / rpm))
-    ns = 60.0 * freq / pole_pairs
+    s_rated = _rated_slip(rpm, freq, warnings)
+    ns = _induction_sync_rpm(rpm, freq)
     omega_sync = 2.0 * math.pi * ns / 60.0
     t_fl_pu = (eff * pf) / (1.0 - s_rated)
     lrt_pct = float(mp.get("locked_rotor_torque_pct", 150) or 150)

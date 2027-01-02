@@ -25,6 +25,8 @@ DC cables use loop resistance ``2·r·ℓ`` (two-wire go-and-return), which is t
 correct basis for DC voltage drop.
 """
 
+from collections import deque
+
 import numpy as np
 
 from ..models.schemas import (
@@ -167,6 +169,8 @@ def _find_dc_branches(components, adjacency, bus_of, bus_ids, r_of=None, l_of=No
 
 def _attached_group(comp, adjacency, components, bus_of, bus_ids):
     """DC bus group a source/load attaches to (through transparent devices)."""
+    if comp.id in bus_of:
+        return bus_of[comp.id]
     visited = {comp.id}
     queue = list(adjacency.get(comp.id, []))
     while queue:
@@ -184,6 +188,53 @@ def _attached_group(comp, adjacency, components, bus_of, bus_ids):
                 if nb not in visited:
                     queue.append(nb)
     return None
+
+
+def _terminal_groups(dc_buses, adjacency, components, bus_of, bus_ids):
+    """Build lossless DC terminal groups. Stop at open switches and non-DC buses.
+
+    A load or battery has a single electrical node, not a dead end. Join any
+    devices on that node, allowing a second cable to leave the same terminal.
+    Converter AC ports have already been removed from adjacency.
+    """
+    queue = deque((b.id, b.id) for b in dc_buses)
+    reachable = {}
+    while queue:
+        node, origin = queue.popleft()
+        comp = components.get(node)
+        if node in reachable or not comp:
+            continue
+        if not (_is_dc_bus(comp) or comp.type in SOURCE_TYPES or comp.type in ('dc_load', 'cable')
+                or _transparent_closed(comp)):
+            continue
+        reachable[node] = origin
+        queue.extend((nb, origin) for nb in adjacency.get(node, []))
+
+    terminals = {}
+    # Start with physical bus groups. Only create a terminal if the device
+    # cannot reach an existing bus without crossing cable impedance.
+    expanded = set()
+    for node, origin in reachable.items():
+        if node in expanded or components[node].type == 'cable':
+            continue
+        if node not in bus_of:
+            if components[node].type not in SOURCE_TYPES and components[node].type != 'dc_load':
+                continue
+            terminals[node] = origin
+            bus_of[node] = node
+        group = bus_of[node]
+        stack = [node]
+        while stack:
+            cur = stack.pop()
+            if cur in expanded:
+                continue
+            expanded.add(cur)
+            for nb in adjacency.get(cur, []):
+                if nb not in reachable or nb in expanded or components[nb].type == 'cable':
+                    continue
+                if bus_of.setdefault(nb, group) == group:
+                    stack.append(nb)
+    return terminals, reachable
 
 
 def _source_params(comp):
@@ -237,16 +288,37 @@ def run_dc_load_flow(project: ProjectData) -> DCLoadFlowResults:
     bus_ids = {b.id for b in project.components if b.type == "bus"}
     adjacency = {}
     for w in project.wires:
+        # Keep legacy top/bottom wires, but never bond chargers via an AC port.
+        if any(port == 'ac_in' and cid in components and components[cid].type in CONVERTER_TYPES
+               for cid, port in ((w.fromComponent, w.fromPort), (w.toComponent, w.toPort))):
+            continue
         adjacency.setdefault(w.fromComponent, []).append(w.toComponent)
         adjacency.setdefault(w.toComponent, []).append(w.fromComponent)
 
     bus_of = _build_bus_groups(dc_buses, adjacency, components, bus_ids)
-    groups = [b.id for b in dc_buses]
-    gidx = {g: i for i, g in enumerate(groups)}
-    n = len(groups)
+    terminals, reachable = _terminal_groups(dc_buses, adjacency, components, bus_of, bus_ids)
+    groups = [b.id for b in dc_buses] + list(terminals)
     nominal = {b.id: _bus_nominal_v(b) for b in dc_buses}
     name_of = {b.id: (b.props.get("name") or b.id) for b in dc_buses}
 
+    for node, origin in terminals.items():
+        nominal[node] = nominal[origin]
+        name_of[node] = components[node].props.get("name") or node
+
+    # The branch reducer models series paths, not a tee inside a cable.
+    # Reject ambiguous DC junctions rather than picking two ends by wire order.
+    for node in reachable:
+        comp = components[node]
+        if node not in bus_of and len(adjacency.get(node, [])) > 2:
+            name = comp.props.get('name') or node
+            return DCLoadFlowResults(converged=False, iterations=0, warnings=[LoadFlowWarning(
+                elementId=node, element_name=name,
+                message=f"{name}: multiple connections at a DC junction. Add an explicit DC bus at the split and rerun.")])
+
+    for comp in components.values():
+        if comp.type in SOURCE_TYPES | {'dc_load'} and comp.id not in bus_of:
+            warnings.append(LoadFlowWarning(elementId=comp.id, element_name=comp.props.get('name') or comp.id,
+                message=f"{comp.id}: no closed path to a DC bus. Excluded from DC load flow."))
     branches = _find_dc_branches(components, adjacency, bus_of, bus_ids)
 
     # Islands: union-find over branch connectivity.
@@ -435,8 +507,7 @@ def run_dc_load_flow(project: ProjectData) -> DCLoadFlowResults:
 
     # ── Assemble results ──
     out_buses = {}
-    for b in dc_buses:
-        g = b.id
+    for g in groups:
         vnom = nominal[g]
         vv = V[g] if energized[g] else 0.0
         load_kw = 0.0
@@ -496,15 +567,14 @@ def run_dc_load_flow(project: ProjectData) -> DCLoadFlowResults:
                      "DC island " + names + " did not converge — the "
                      "constant-power load is beyond what the sources can "
                      "deliver.")))
-    for b in dc_buses:
-        r = out_buses[b.id]
+    for g, r in out_buses.items():
         if not r.energized:
             warnings.append(LoadFlowWarning(
-                elementId=b.id, element_name=r.bus_name,
+                elementId=g, element_name=r.bus_name,
                 message="DC bus is in an island with no active source (de-energized)."))
         elif abs(r.drop_pct) > 5.0:
             warnings.append(LoadFlowWarning(
-                elementId=b.id, element_name=r.bus_name,
+                elementId=g, element_name=r.bus_name,
                 message=f"DC bus voltage deviates {r.drop_pct:.1f}% from nominal "
                         f"({r.voltage_v:.1f} V vs {r.nominal_v:.0f} V).",
                 expected_kv=round(r.nominal_v / 1000.0, 4),

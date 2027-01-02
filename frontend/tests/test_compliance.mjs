@@ -145,6 +145,8 @@ function lvNet({ cF = {}, cS = {}, xf = {}, extra = [], extraWires = [] } = {}) 
   state(s4);
   assert(items(/DB-Incomer/, 'Cable Short').length === 0, 'C2: a load-side incomer is not credited with the cable\'s short-circuit protection');
   // Table 43A: PVC above 300 mm²
+  assert(Compliance._kFactor('Al', 'ABC', 95) === 76, 'Existing conservative ABC check');
+  assert(Compliance._kFactor('Cu', 'unknown', 400) === 103 && Compliance._kFactor('Al', 'unknown', 400) === 68, 'Unlisted insulation uses size-specific PVC fallback');
   assert(Compliance._kFactor('Cu', 'PVC', 400) === 103 && Compliance._kFactor('Al', 'PVC', 400) === 68
     && Compliance._kFactor('Cu', 'PVC', 300) === 115, 'C2: k = 103 Cu / 68 Al for PVC above 300 mm² (Table 43A)');
 }

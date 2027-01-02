@@ -113,14 +113,22 @@ class MotorModel:
         return abs(v_pu * self.y_in(s))
 
 
-def _rated_slip(rpm, freq_hz):
-    """Rated slip from nameplate speed and the nearest synchronous speed."""
+def _induction_sync_rpm(rpm, freq_hz):
+    """Nearest synchronous speed not below rated RPM. Exact matches can be rounded nameplates."""
+    # Allow a 0.1% nameplate tolerance just above synchronous speed. The
+    # slip limiter still warns on zero or negative inferred slip.
+    pairs = max(1, math.floor(60.0 * freq_hz * 1.001 / rpm))
+    return 60.0 * freq_hz / pairs
+
+
+def _rated_slip(rpm, freq_hz, warnings=None):
     if rpm <= 0 or freq_hz <= 0:
         return 0.02
-    pole_pairs = max(1, round(60.0 * freq_hz / rpm))
-    ns = 60.0 * freq_hz / pole_pairs
-    s = 1.0 - rpm / ns
-    return min(max(s, 0.002), 0.25)
+    s = 1.0 - rpm / _induction_sync_rpm(rpm, freq_hz)
+    limited = min(max(s, 0.002), 0.25)
+    if warnings is not None and limited != s:
+        warnings.append(f"Rated speed {rpm:g} rpm implies {s:.2%} slip; limited to {limited:.2%}. Check nameplate speed.")
+    return limited
 
 
 def _fit_motor_model(m_i, t_lr_pu, t_fl_pu, s_rated, h_s, warnings, name):
@@ -432,9 +440,9 @@ def _prepare_unit(motor, comp_map, adj, freq, project, analysis_warnings,
     if is_sync:
         s_rated = 0.05  # damper-cage fit; the machine itself runs synchronously
     else:
-        s_rated = _rated_slip(rpm, freq)
-    pole_pairs = max(1, round(60.0 * freq / rpm))
-    ns_rpm = 60.0 * freq / pole_pairs
+        s_rated = _rated_slip(rpm, freq, warnings)
+    ns_rpm = (60.0 * freq / max(1, round(60.0 * freq / rpm)) if is_sync
+              else _induction_sync_rpm(rpm, freq))
     omega_sync = 2.0 * math.pi * ns_rpm / 60.0  # mechanical rad/s
 
     # Full-load torque, pu of T_base = S_base/ω_sync

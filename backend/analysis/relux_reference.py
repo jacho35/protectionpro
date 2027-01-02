@@ -39,7 +39,11 @@ def parse_relux_text(pages: list) -> dict:
                 continue
             raw = line.strip()
             hit = [n for n in names if raw.startswith(n) and re.fullmatch(r"\s*\d+ x Luminaires", raw[len(n):])]
-            counts[max(hit, key=len) if hit else m.group(1).strip()] = int(m.group(2))
+            if hit:
+                name = max(hit, key=len)
+                counts[name] = int(raw[len(name):].split()[0])
+            else:
+                counts[m.group(1).strip()] = int(m.group(2))
     for i, t in enumerate(pages):
         if out["project"] is None:
             m = re.search(r"Project number\s*\n?[:\s]*\n?(?:[:\s]*)\n?[:\s]*(R\d+)", t) or re.search(r": (R\d{3,5})\b", t)

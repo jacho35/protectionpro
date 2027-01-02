@@ -6,7 +6,7 @@ import pytest
 
 from backend.analysis.admd import (
     beta_params, herman_beta_demand, empirical_demand, kiosk_demand,
-    feeder_demand)
+    feeder_demand, run_admd)
 from backend.analysis.admd_data import LOAD_CLASSES, LOAD_CLASSES_NRS034
 
 URBAN1 = next(c for c in LOAD_CLASSES if c["id"] == "urban1")
@@ -135,3 +135,105 @@ def test_rollup_returns_per_phase_current_for_herman_beta():
     assert set(hb["phaseA"]) == {"Red", "White", "Blue"}
     assert hb["feederA"] == pytest.approx(max(hb["phaseA"].values()), abs=0.01)
     assert hb["phaseA"]["Red"] > hb["phaseA"]["White"]
+
+
+@pytest.mark.parametrize("method", ["Empirical", "Herman Beta"])
+@pytest.mark.parametrize("entry", [{"ampsOverride": 60},
+                                   {"overrideUnit": "kVA", "kvaOverride": 13.8, "ampsOverride": 99}])
+@pytest.mark.parametrize("phases, expected", [
+    (["Red"], (60, 0, 0)),
+    (["Red", "Red"], (120, 0, 0)),
+    (["Red", "White"], (60, 60, 0)),
+    (["Red", "White", "Blue"], (60, 60, 60)),
+])
+def test_fixed_erfs_use_own_phase_even_on_three_phase_class(method, entry, phases, expected):
+    erfs = [{"phase": p, "length": 10, **entry} for p in phases]
+    k = {"id": "A", "loadClass": "upmarket1_3ph", "erfs": erfs}
+    result = run_admd({"settings": {"estimationMethod": method}, "kiosks": [k]})
+    row, ms = result["kiosks"][0], result["minisubs"][0]
+    assert row["totalKVA"] == pytest.approx(13.8 * len(phases))
+    assert row["worstPhaseA"] == row["feederA"] == ms["currentA"] == max(expected)
+    assert row["calc"]["phaseA"] == row["phaseA"] == ms["phaseA"] == dict(zip(("Red", "White", "Blue"), expected))
+    assert result["total"]["currentA"] == max(expected)
+
+
+@pytest.mark.parametrize("method", ["Empirical", "Herman Beta"])
+@pytest.mark.parametrize("field", ["streetLightKVA", "customLoadKVA", "mvCustomerKVA", "bulkLvKVA"])
+@pytest.mark.parametrize("with_erf", [True, False])
+def test_minisub_direct_load_reaches_every_phase(method, field, with_erf):
+    ks = [{"id": "A", "erfs": [{"phase": "Red", "length": 1}]}] if with_erf else []
+    result = run_admd({"settings": {"estimationMethod": method}, "kiosks": ks,
+                       "minisubs": [{"id": "source", field: 6.9}]})
+    ms = result["minisubs"][0]
+    red = result["kiosks"][0]["worstPhaseA"] if with_erf else 0
+    assert ms["phaseA"] == pytest.approx({"Red": red + 10, "White": 10, "Blue": 10})
+    assert ms["worstPhaseA"] == max(ms["phaseA"].values())
+    if method == "Herman Beta":
+        assert ms["currentA"] == ms["worstPhaseA"]
+    assert result["total"][field] == 6.9
+
+
+@pytest.mark.parametrize("method", ["Empirical", "Herman Beta"])
+@pytest.mark.parametrize("entry", [{"ampsOverride": 60},
+                                   {"overrideUnit": "kVA", "kvaOverride": 60 * math.sqrt(3) * 0.4}])
+def test_three_phase_override_preserves_line_amps(method, entry):
+    k = {"id": "A", "erfs": [{"phase": "3 Phase", "length": 10, **entry}]}
+    result = run_admd({"settings": {"estimationMethod": method}, "kiosks": [k]})
+    row = result["kiosks"][0]
+    assert row["totalKVA"] == pytest.approx(60 * math.sqrt(3) * 0.4, abs=0.005)
+    assert row["phaseA"] == {"Red": 60, "White": 60, "Blue": 60}
+    assert row["worstPhaseA"] == row["feederA"] == result["minisubs"][0]["currentA"] == 60
+
+
+@pytest.mark.parametrize("method", ["Empirical", "Herman Beta"])
+def test_mixed_chain_combines_class_counts_but_not_fixed_loads(method):
+    red = {"length": 10, "phase": "Red"}
+    ks = [{"id": "A", "erfs": [red, {**red, "phase": "White", "ampsOverride": 60}]},
+          {"id": "B", "fedFrom": "A", "customLoadKVA": 6.9,
+           "erfs": [red, {**red, "ampsOverride": 20}, {**red, "length": 0, "ampsOverride": 200}]}]
+    result = run_admd({"settings": {"estimationMethod": method, "networkDiversity": 0.8},
+                       "kiosks": ks, "minisubs": [{"id": "source", "bulkLvKVA": 6.9}]})
+    head, tail = result["kiosks"]
+    ms = result["minisubs"][0]
+    demand = (lambda n: herman_beta_demand(n, URBAN1)) if method == "Herman Beta" else (
+        lambda n: empirical_demand(n, 4.04, "AMEU"))
+    one, two = demand(1)["currentA"], demand(2)["currentA"]
+    assert head["calc"]["phaseA"] == {"Red": one, "White": 60, "Blue": 0}
+    assert tail["feederA"] == pytest.approx(one + 30)
+    assert head["phaseA"] == pytest.approx({"Red": two + 30, "White": 70, "Blue": 10})
+    assert head["feederA"] == max(head["phaseA"].values())
+    assert ms["phaseA"] == pytest.approx({"Red": two + 40, "White": 80, "Blue": 20})
+    assert result["total"]["totalKVA"] == pytest.approx((demand(2)["totalKVA"] + 18.4 + 13.8) * 0.8, abs=0.005)
+
+
+@pytest.mark.parametrize("method", ["Empirical", "Herman Beta"])
+def test_r5421_fixed_tail_load_does_not_change_class_diversity(method):
+    ks = _rmb_project()
+    req = {"settings": {"estimationMethod": method, "riskZ": 1.28, "trfrConfidence": 50},
+           "kiosks": ks, "minisubs": [{"id": "ms"}]}
+    base = run_admd(req)
+    ks[3]["erfs"].append({"phase": "Red", "length": 10, "ampsOverride": 60})
+    changed = run_admd(req)
+    for i, old in enumerate(base["kiosks"]):
+        if method == "Empirical":
+            if i >= 4:
+                assert changed["kiosks"][i]["feederA"] == old["feederA"]
+                continue
+            original = _rmb_project()
+            phases = feeder_demand(original[i:4], req['settings'])["phaseA"]
+        else:
+            phases = dict(old["phaseA"])
+        if i < 4:  # Only the first string feeds A3.
+            phases["Red"] += 60
+        assert changed["kiosks"][i]["phaseA"] == pytest.approx(phases)
+    assert changed["total"]["totalKVA"] == pytest.approx(base["total"]["totalKVA"] + 13.8)
+    assert changed["total"]["currentA"] == pytest.approx(base["minisubs"][0]["worstPhaseA"] + 60)
+    if method == "Empirical":
+        assert "trfrZ" not in changed["total"]
+
+
+def test_empirical_without_fixed_erven_preserves_equivalent_current():
+    result = run_admd({'settings':{'estimationMethod':'Empirical','admd':4.04},
+                       'kiosks':[{'id':'a','erfs':[{'phase':'Red','length':10}]}]})
+    assert result['kiosks'][0]['feederA'] == 17.49
+    assert result['total']['currentA'] == 17.49

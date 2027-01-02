@@ -183,7 +183,7 @@ def _k_factor(conductor, insulation, size_mm2, warn=None, name=""):
         if warn is not None:
             warn.append(f"Cable '{name}': insulation '{insulation}' not in IEC "
                         f"60364-4-43 Table 43A — using the {cond}/PVC k (conservative).")
-        return float(K_FACTORS[(cond, "PVC")])
+        return _k_factor(cond, "PVC", size_mm2)
     return float(k)
 
 
