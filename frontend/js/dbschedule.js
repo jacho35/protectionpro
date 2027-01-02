@@ -668,8 +668,9 @@ const DBSchedule = {
     let n = 0;
     for (const c of (comp.props.circuits || [])) {
       if (c.ecc_mm2 != null && c.ecc_mm2 !== '' && Number(c.ecc_mm2) > 0) continue;
-      const req = this.eccRequiredMm2(c.cable_mm2);
-      if (req != null) { c.ecc_mm2 = req; n++; }
+      const flexible = comp.props.way_install?.standard !== 'iec' && c.ecc_construction === 'flexible';
+      const req = flexible ? Number(c.cable_mm2) : this.eccRequiredMm2(c.cable_mm2);
+      if (Number.isFinite(req) && req > 0) { c.ecc_mm2 = req; n++; }
     }
     return n;
   },
@@ -1765,7 +1766,7 @@ Magnetic trip: If ${row.ief_a >= row.ia_a ? '≥' : '<'} Ia  →  disconnection 
         ${DBSections.tabsHTML(comp)}
         <button class="btn-small" id="db-add-row" title="Add an empty way">+ Add way</button>
         <button class="btn-small" id="db-auto-balance" title="Reassign single-phase ways across R/W/B for best balance (3-phase ways untouched)">Auto balance</button>
-        <button class="btn-small" id="db-fill-ecc" title="Set every blank ECC to the IEC 60364-5-54 Table 54.7 minimum for its live conductor">Fill ECC</button>
+        <button class="btn-small" id="db-fill-ecc" title="Fill blank ECC sizes. SANS flexible cables use the full phase size. Check circuits to verify.">Fill ECC</button>
         <button class="btn-small" id="db-set-maker" title="Set every breaker to one manufacturer — a range and curve per circuit type (lighting, sockets, fixed appliances, motors), previewed before anything changes">Set manufacturer…</button>
         <button class="btn-small" id="db-size-cables" title="Pick the smallest cable for each way that passes the circuit check — current, volt drop, earth loop and I²t — with a preview before anything changes">Size cables</button>
         <span class="db-tools-end">
@@ -1798,7 +1799,7 @@ Magnetic trip: If ${row.ief_a >= row.ia_a ? '≥' : '<'} Ia  →  disconnection 
             <th data-grp="el" title="Standing earth leakage of the way's devices (mA). Cable insulation leakage is added automatically from the length.">Leak (mA)</th>
             <th class="db-grp-sum" data-sum="el">Group · mA</th>
             <th data-grp="cab">Cable mm²</th>
-            <th data-grp="cab" title="Earth continuity conductor size. Blank = the IEC 60364-5-54 Table 54.7 minimum for the live conductor.">ECC mm²</th>
+            <th data-grp="cab" title="Earth continuity conductor size. Leave blank to use the circuit checker’s assumed size.">ECC mm²</th>
             <th data-grp="cab" title="How the ECC is formed (SANS 10142-1 6.12.1.1). Separate uses Table 6.25 + the length limit; integral uses the cable standard; flexible matches the phase. Unknown is not credited as a pass.">ECC const.</th>
             <th data-grp="cab">Len (m)</th>
             <th class="db-grp-sum" data-sum="cab">Live / ECC · Len</th>
@@ -1815,7 +1816,7 @@ Magnetic trip: If ${row.ief_a >= row.ia_a ? '≥' : '<'} Ia  →  disconnection 
             <th class="db-fla-h" title="Full-load current — the connected load (Load VA) at this way's own voltage, WITHOUT the demand factor. This is what the circuit draws with everything on it running. Hover a cell for the diversified design current Ib the cable check is graded against.">FLA (A)</th>
             <th class="db-res-h" data-res="iz" title="Derated current-carrying capacity Iz (IEC 60364-5-52) — compared against the breaker rating In, since SANS 10142-1 / IEC 60364-433 requires Ib ≤ In ≤ Iz. Tooltip also carries the earth-loop (Zs) verdict.">Iz (A)</th>
             <th class="db-res-h" data-res="vd" title="Voltage drop over this way's own length, plus upstream drop when Load Flow has been run. SANS 10142-1 Cl. 6.2.7.1: 5 % from the point of control.">%VD</th>
-            <th class="db-res-h" data-res="ecc" title="Earth continuity conductor verdict against IEC 60364-5-54 Table 54.7. '&lt;n&gt; min' means no ECC is specified and the table minimum is assumed.">ECC ✓</th>
+            <th class="db-res-h" data-res="ecc" title="Earth continuity conductor verdict for the selected standard and construction. '&lt;n&gt; min' means no ECC is specified and the table minimum is assumed.">ECC ✓</th>
             <th class="db-res-h" title="Coordination of the way's breaker with the devices above it: discrimination, cable I²t protection and breaking capacity. Needs the circuit check; click a cell for the mini TCC.">Coord</th>
             <th></th>
           </tr></thead>
@@ -1980,7 +1981,7 @@ Magnetic trip: If ${row.ief_a >= row.ia_a ? '≥' : '<'} Ia  →  disconnection 
       this.render();
       this._notifyEdited();
       this._status(n > 0
-        ? `Set the Table 54.7 minimum ECC on ${n} way(s).`
+        ? `Filled the ECC on ${n} way(s).`
         : 'Every way already has an ECC size.');
     });
     this.body.querySelector('#db-size-cables').addEventListener('click', () => CableSize.open(comp));

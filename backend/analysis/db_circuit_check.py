@@ -1385,7 +1385,7 @@ def size_db_cables(project, board_id, way_ids=None, min_lighting_mm2=1.5,
     Per way: the smallest preferred size ≥ the minimum for its type (lighting
     or power) and ≤ ``max_mm2`` whose check passes every check in ``checks``
     ("iz": Ib ≤ In ≤ Iz, "vd": volt drop from the origin, "zs": earth-fault
-    loop). ``set_ecc`` judges each size with the Table 54.7 ECC for it (and
+    loop). ``set_ecc`` uses the stock ECC for the standard and construction (and
     proposes that ECC); otherwise the way's own ECC is kept. ``governed_by``
     names what set the size: the check that fails one size down, or "min".
     A way no size passes gets ``proposed_mm2`` None, the checks that still
@@ -1428,6 +1428,17 @@ def size_db_cables(project, board_id, way_ids=None, min_lighting_mm2=1.5,
             entry["message"] = "No breaker rating or load — nothing to size against."
             out.append(entry)
             continue
+        # The dialog may retain the installed phase or raise it for I²t.
+        # Use the same construction and standard as trial(), even above the search cap.
+        if set_ecc:
+            phases = set(tried)
+            if current and current > 0:
+                phases.add(current)
+                installed, _ = _check_way_in(ctx, way)
+                entry["installed_ecc_status"] = installed["ecc_status"]
+            entry["ecc_by_phase"] = {
+                f"{s:g}": _stock_ecc(s, way, ctx["install"]) for s in sorted(phases)
+            }
         prev_fail = None
         found = None
         for s in tried:

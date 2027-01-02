@@ -80,7 +80,7 @@ const CableSize = {
     if (next) {
       e.proposed_mm2 = next;
       e.governed_by = 'i2t';
-      if (o.setEcc) e.ecc_mm2 = DBSchedule.eccRequiredMm2(next);
+      if (o.setEcc) e.ecc_mm2 = e.ecc_by_phase?.[next] ?? null;
     } else {
       e.proposed_mm2 = null;
       e.failing = ['i2t'];
@@ -102,41 +102,30 @@ const CableSize = {
       // A kept (locked) or kept-larger phase stays at its installed size, so the
       // ECC is sized for THAT size, not for the smaller size the sizer would
       // have down-sized to.
-      if (o.setEcc && (kind === 'kept' || e.keptLarger)) e.ecc_mm2 = this._eccFor(now);
+      if (o.setEcc && (kind === 'kept' || e.keptLarger)) e.ecc_mm2 = e.ecc_by_phase?.[now] ?? null;
       const eccChange = this._eccChange(c, e, kind, o, comp);
       return { e, c, now, kind, eccChange };
     });
   },
 
-  // Table 54.7 ECC for a phase size (the frontend copy of ecc_required_mm2).
-  _eccFor(phaseMm2) {
-    if (typeof DBSchedule !== 'undefined' && DBSchedule.eccRequiredMm2) {
-      return DBSchedule.eccRequiredMm2(phaseMm2);
-    }
-    const s = Number(phaseMm2);
-    if (!(s > 0)) return null;
-    const required = s <= 16 ? s : (s <= 35 ? 16 : s / 2);
-    for (const size of this._sizes()) if (size >= required - 1e-9) return size;
-    return null;
-  },
-
-  // A tickable ECC change is only an UP-size of a declared ECC. A blank ECC is
-  // "info", not a failure, so it is never filled on its own; an ECC that
-  // already passes (IEC adiabatic) is left alone; and an ECC is never made
-  // smaller.
+  // Preview and Apply share one decision. A new phase can require a larger
+  // ECC even if the old pairing passed. Never shrink a declared ECC.
   _eccChange(c, e, kind, o, comp) {
     if (!o.setEcc || !c || e.ecc_mm2 == null || kind === 'none') return false;
     const target = Number(e.ecc_mm2);
     const installed = Number(c.ecc_mm2);
-    if (!(target > 0) || !(installed > 0)) return false;   // blank or no target
+    if (!(target > 0)) return false;
+    if (kind === 'up' || kind === 'down') return !(installed > 0) || target > installed;
+    if (!(installed > 0)) return false;
     if (installed >= target - 1e-9) return false;           // not an up-size
-    const st = this._eccStatus(comp, e.way_id);
+    const st = e.installed_ecc_status ?? this._eccStatus(comp, e.way_id);
     return st !== 'pass' && st !== 'info';                  // failing or unknown
   },
 
   // The circuit check's ECC verdict for a way, if the check has been run.
   _eccStatus(comp, wayId) {
     const res = (typeof AppState !== 'undefined' && AppState.dbCheckResults) || null;
+    if (res && AppState.isResultStale?.('dbCheckResults')) return undefined;
     const w = res && Array.isArray(res.ways)
       ? res.ways.find(x => x.way_id === wayId && (!comp || !x.board_id || x.board_id === comp.id))
       : null;
@@ -190,7 +179,7 @@ const CableSize = {
           <section><h4>Leave alone</h4>
             ${opt('keepLocked', 'Cables set by hand', 'Typed into the grid — shown with a lock')}
             ${opt('noSmaller', 'Never make a cable smaller', 'Off: an oversized cable is brought down too')}
-            ${opt('setEcc', 'Also set the ECC', 'Table 54.7 size for the new live conductor')}
+            ${opt('setEcc', 'Also set the ECC', 'Use the selected standard and construction. Never reduce an existing ECC.')}
           </section>
         </div>
         <div class="csz-preview">
@@ -331,7 +320,7 @@ const CableSize = {
       if (this._changed(p) && !on.has(e.way_id)) continue;
       if (this._changed(p)) {
         p.c.cable_mm2 = e.proposed_mm2;
-        if (o.setEcc && e.ecc_mm2) p.c.ecc_mm2 = e.ecc_mm2;
+        if (p.eccChange && o.setEcc) p.c.ecc_mm2 = e.ecc_mm2;
         changed++;
       }
       if (!e.keptLarger) p.c.cable_by = e.governed_by;
@@ -357,7 +346,7 @@ const CableSize = {
         return;
       }
       c.cable_mm2 = e.proposed_mm2;
-      if (o.setEcc && e.ecc_mm2) c.ecc_mm2 = e.ecc_mm2;
+      if (o.setEcc && e.ecc_mm2 && Number(e.ecc_mm2) > (Number(c.ecc_mm2) || 0)) c.ecc_mm2 = e.ecc_mm2;
       c.cable_by = e.governed_by;
       delete c.cable_locked;
       DBSchedule.render();
